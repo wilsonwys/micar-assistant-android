@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.4",
-            commit = "PENDING_COMMIT",
+            commit = "7f87e35",
             date = "2026-12-25",
             changes = listOf(
                 "里程曲线支持左右滑动查看每日累计里程",
