@@ -8,6 +8,12 @@ object Constants {
     const val APP_PACKAGE = "com.mi.car.mobile"
 
     const val UA_HTTP = "Runner/25121723 CFNetwork/3860.300.31 Darwin/25.2.0"
+    // 业务接口设备信息（与登录 UA 中的设备保持一致，对齐公开实现 xiaomicartoken / micar_homeassistant）
+    const val DEVICE_MODEL = "25128PNA1C"
+    const val DEVICE_OS_VERSION = "BP2A.250605.031.A3"
+    const val ANDROID_SDK = "36"
+    const val APP_VERSION = "2.3.25"
+    const val APP_VERSION_CODE = "26040914"
     const val UA_PASSPORT =
         "Dalvik/2.1.0 (Linux; U; Android 15; 25128PNA1C Build/BP2A.250605.031.A3) " +
             "APP/car.mobile APPV/26040914 MK/WGlhb21pIDE1IFVsdHJh " +

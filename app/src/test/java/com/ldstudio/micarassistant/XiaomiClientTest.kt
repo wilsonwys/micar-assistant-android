@@ -59,6 +59,27 @@ class XiaomiClientTest {
     }
 
     @Test
+    fun clientSignMatchesSha1Base64() {
+        val raw = "nonce=n123&sec456"
+        val expected = Base64.getEncoder().encodeToString(
+            java.security.MessageDigest.getInstance("SHA-1").digest(raw.toByteArray(Charsets.UTF_8))
+        )
+        assertEquals(expected, client.computeClientSign("n123", "sec456"))
+    }
+
+    @Test
+    fun diagSanitizesTokens() {
+        val line = com.ldstudio.micarassistant.core.Diag.sanitize(
+            "Cookie: serviceToken=abcdefghijklmnop;cUserId=1234567890123456789 passToken=xyz123"
+        )
+        org.junit.Assert.assertFalse(line.contains("abcdefghijklmnop"))
+        org.junit.Assert.assertFalse(line.contains("1234567890123456789"))
+        org.junit.Assert.assertTrue(line.contains("serviceToken=<16>"))
+        assertEquals("空", com.ldstudio.micarassistant.core.Diag.brief(""))
+        assertEquals("abcd…(6)", com.ldstudio.micarassistant.core.Diag.brief("abcdef"))
+    }
+
+    @Test
     fun decodesVidFromEncodeVin() {
         val vid = "XMVID1234567890"
         val encoded = Base64.getEncoder().encodeToString(vid.toByteArray())

@@ -28,8 +28,7 @@ class SyncWorker(
         return try {
             val res = container.syncEngine.runSync(
                 maxSteps = 2000,
-                timeBudgetMs = 8 * 60 * 1000L,
-                refreshAuth = true
+                timeBudgetMs = 8 * 60 * 1000L
             )
             if (!res.completed && !res.busy) {
                 SyncScheduler.enqueueBackfill(applicationContext)

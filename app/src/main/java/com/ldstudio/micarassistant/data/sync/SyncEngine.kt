@@ -2,6 +2,7 @@ package com.ldstudio.micarassistant.data.sync
 
 import android.os.SystemClock
 import com.ldstudio.micarassistant.core.Constants
+import com.ldstudio.micarassistant.core.Diag
 import com.ldstudio.micarassistant.core.Sources
 import com.ldstudio.micarassistant.core.SyncPhases
 import com.ldstudio.micarassistant.core.TimeUtil
@@ -495,11 +496,13 @@ class SyncEngine(
     /**
      * 推进同步。maxSteps 控制最多推进多少个阶段批次；timeBudgetMs>0 时到点即返回未完成状态，
      * 由 WorkManager 继续排程。返回 completed=true 表示这一轮增量检查已跑完。
+     *
+     * 默认直接使用现有 serviceToken（扫码刚拿到的 token 优先）；遇到 401 时再走恢复阶梯：
+     * loginDevice → 设备列表补设备号 → 带 clientSign 静默续期 → 逐个尝试备用 cUserId。
      */
     suspend fun runSync(
         maxSteps: Int = 1000,
-        timeBudgetMs: Long = 0L,
-        refreshAuth: Boolean = true
+        timeBudgetMs: Long = 0L
     ): SyncRunResult {
         if (!mutex.tryLock()) {
             return SyncRunResult(completed = false, busy = true, cursor = loadCursor())
@@ -508,19 +511,6 @@ class SyncEngine(
             val originalAuth = credentials.load() ?: throw NotBoundException()
             var auth = originalAuth
             _state.value = _state.value.copy(running = true, lastError = null, message = "准备同步…", completed = false)
-            var refreshed = false
-            if (refreshAuth) {
-                try {
-                    val next = client.refreshAuth(auth)
-                    if (next.serviceToken.isNotBlank() && next.serviceToken != auth.serviceToken) {
-                        auth = next
-                        credentials.save(auth)
-                        refreshed = true
-                    }
-                } catch (_: Exception) {
-                    // passToken 可能被其他端顶掉；保留现有 serviceToken 继续尝试业务接口
-                }
-            }
             var cursor = loadCursor()
             val start = SystemClock.elapsedRealtime()
             var count = 0
@@ -532,15 +522,15 @@ class SyncEngine(
                 val outcome = try {
                     stepOnce(auth, cursor)
                 } catch (e: AuthExpiredException) {
-                    // 续期得到的 token 若不可用，回退到续期前的凭据再试一次，避免误清登录态
-                    if (refreshed && originalAuth.serviceToken.isNotBlank()) {
-                        auth = originalAuth
-                        credentials.save(originalAuth)
-                        refreshed = false
-                        stepOnce(auth, cursor)
-                    } else {
+                    Diag.log("SYNC", "401（phase=${cursor.phase}）开始凭据恢复")
+                    val recovered = recoverFrom401(auth, originalAuth, cursor)
+                    if (recovered == null) {
+                        Diag.log("SYNC", "凭据恢复失败，需重新扫码")
                         throw e
                     }
+                    auth = recovered.first
+                    credentials.save(auth)
+                    recovered.second
                 }
                 cursor = outcome.cursor
                 count++
@@ -568,6 +558,96 @@ class SyncEngine(
         } finally {
             mutex.unlock()
         }
+    }
+
+    /**
+     * 401 恢复阶梯，返回可用的新凭据与成功推进的结果。
+     * 每一步都只做真实协议请求并记录诊断日志，失败后继续尝试下一候选。
+     */
+    private suspend fun recoverFrom401(
+        current: XiaomiAuth,
+        original: XiaomiAuth,
+        cursor: SyncCursor
+    ): Pair<XiaomiAuth, StepOutcome>? {
+        val candidates = mutableListOf<XiaomiAuth>()
+        fun add(a: XiaomiAuth) {
+            if (a.serviceToken.isBlank()) return
+            if (a.xiaomiUserId.isBlank()) return
+            val dup = candidates.any {
+                it.serviceToken == a.serviceToken && it.xiaomiUserId == a.xiaomiUserId
+            }
+            if (!dup) candidates.add(a)
+        }
+
+        var cur = current
+        // 1) 调用 loginDevice 注册设备会话（公开参考实现称部分 ICCC 接口需要先注册）
+        if (!cur.deviceRegistered) {
+            val ok = client.loginDevice(cur)
+            cur = cur.copy(deviceRegistered = true)
+            credentials.save(cur)
+            if (ok) add(cur)
+        }
+        // 2) 设备列表取手机 App 设备号，供续期绑定
+        if (cur.phoneDeviceId.isBlank()) {
+            val pid = client.fetchPhoneDeviceId(cur)
+            if (pid.isNotBlank()) {
+                cur = cur.copy(phoneDeviceId = pid)
+                credentials.save(cur)
+                add(cur)
+            }
+        }
+        // 3) 带 clientSign 的静默续期
+        val refreshed = try {
+            val r = client.refreshAuth(cur)
+            val mergedAlt = (cur.cUserIdAlt + r.cUserIdAlt + listOfNotNull(cur.cUserId, r.cUserId))
+                .filter { it.isNotBlank() }.distinct()
+            r.copy(
+                cUserIdAlt = mergedAlt,
+                phoneDeviceId = r.phoneDeviceId.ifBlank { cur.phoneDeviceId },
+                deviceRegistered = cur.deviceRegistered
+            )
+        } catch (e: Exception) {
+            Diag.log("AUTH", "refresh 失败 ${e.message}")
+            null
+        }
+        if (refreshed != null) {
+            Diag.log(
+                "AUTH",
+                "refresh 后 token=${Diag.brief(refreshed.serviceToken)} cUserId=${Diag.brief(refreshed.cUserId)}"
+            )
+            add(refreshed)
+            cur = refreshed
+        }
+        // 4) 备用 cUserId 候选（lp 响应 / 回调 Cookie / 响应体）
+        val alts = (cur.cUserIdAlt + original.cUserIdAlt +
+            listOfNotNull(original.cUserId, original.xiaomiUserId, cur.cUserId, cur.xiaomiUserId))
+            .filter { it.isNotBlank() }.distinct()
+        for (alt in alts) {
+            add(cur.copy(cUserId = alt, xiaomiUserId = alt))
+            if (cur.serviceToken != original.serviceToken) {
+                add(original.copy(cUserId = alt, xiaomiUserId = alt, phoneDeviceId = cur.phoneDeviceId))
+            }
+        }
+
+        Diag.log("SYNC", "恢复候选 ${candidates.size} 个")
+        for (cand in candidates.take(8)) {
+            try {
+                val outcome = stepOnce(cand, cursor)
+                Diag.log(
+                    "SYNC",
+                    "恢复成功 token=${Diag.brief(cand.serviceToken)} cUserId=${Diag.brief(cand.xiaomiUserId)}"
+                )
+                return cand to outcome
+            } catch (e: AuthExpiredException) {
+                Diag.log(
+                    "SYNC",
+                    "候选仍 401 token=${Diag.brief(cand.serviceToken)} cUserId=${Diag.brief(cand.xiaomiUserId)}"
+                )
+            } catch (e: Exception) {
+                Diag.log("SYNC", "候选异常 ${e.message}")
+            }
+        }
+        return null
     }
 
     suspend fun resetCursor() {

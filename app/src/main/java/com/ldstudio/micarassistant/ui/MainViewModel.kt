@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.ldstudio.micarassistant.MicarApp
+import com.ldstudio.micarassistant.QrSessionService
 import com.ldstudio.micarassistant.data.local.RawRecordEntity
 import com.ldstudio.micarassistant.data.remote.AuthExpiredException
 import com.ldstudio.micarassistant.data.remote.NotBoundException
@@ -187,7 +188,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (syncJob?.isActive == true || _state.value.syncState.running) return
         syncJob = viewModelScope.launch(Dispatchers.IO) {
             try {
-                val res = syncEngine.runSync(maxSteps = 10000, timeBudgetMs = 0L, refreshAuth = true)
+                val res = syncEngine.runSync(maxSteps = 10000, timeBudgetMs = 0L)
                 if (res.completed) {
                     toast("同步完成")
                 } else if (res.busy) {
@@ -254,6 +255,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
             val q = init
+            // 前台服务保活：用户切到小米汽车 App 扫码时不被系统冻结，避免二维码被判过期
+            QrSessionService.start(getApplication())
             val expiresAt = System.currentTimeMillis() + q.timeout * 1000L
             _state.update {
                 it.copy(
@@ -284,6 +287,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         return@launch
                     }
                     if (r.scanned && r.auth != null) {
+                        QrSessionService.stop(getApplication())
                         credentials.save(r.auth)
                         _state.update { it.copy(bound = true, qr = QrState(scanned = true), globalError = null) }
                         toast("绑定成功，开始同步")
@@ -294,10 +298,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     delay(1200)
                 }
+                QrSessionService.stop(getApplication())
                 _state.update {
                     it.copy(qr = it.qr.copy(active = false, loading = false, error = "二维码已过期，请刷新"))
                 }
             } catch (e: Exception) {
+                QrSessionService.stop(getApplication())
                 if (isActive) {
                     _state.update {
                         it.copy(qr = it.qr.copy(active = false, loading = false, error = e.message ?: "轮询失败"))
@@ -309,10 +315,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun cancelQr() {
         qrJob?.cancel()
+        QrSessionService.stop(getApplication())
         _state.update { it.copy(qr = QrState()) }
     }
 
     fun logout() {
+        QrSessionService.stop(getApplication())
         credentials.clear()
         qrJob?.cancel()
         _state.update {
