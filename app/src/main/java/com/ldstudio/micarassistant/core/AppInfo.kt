@@ -25,6 +25,16 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.1",
+            commit = "d91b19f",
+            date = "2026-12-24",
+            changes = listOf(
+                "修复登录态续期时丢失凭据 Cookie 导致的 401",
+                "修复长轮询超时导致二维码会话提前中断",
+                "cUserId 优先使用长 ID，HTTP 401 时提示重新扫码"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.0",
             commit = "80025e2",
             date = "2026-12-24",

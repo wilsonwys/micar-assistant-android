@@ -1,19 +1,19 @@
 # 米车助手 Android · 开发进度
 
-> 最后更新：2026-12-24（v1.0.0）
+> 最后更新：2026-12-24（v1.0.1）
 
 ## 1. 当前状态
 
 | 项 | 状态 |
 |---|---|
-| 版本 | 1.0.0（versionCode 1） |
+| 版本 | 1.0.1（versionCode 2） |
 | 构建 | `assembleDebug` / `assembleRelease` 通过 |
-| 单元测试 | 11 项通过（时间/车况/里程曲线/行程之最/协议解析） |
+| 单元测试 | 13 项通过（时间/车况/里程曲线/行程之最/协议解析） |
 | 真机扫码联调 | 未完成（沙箱无小米账号与真机，需要安装 APK 实测） |
 | 高德官方 SDK 实机验证 | 未完成（需要用户 Key 与绑定 SHA1 的真机验证） |
 | 签名 | 已生成本地 release keystore（不入 git），产出正式签名 APK（v2 签名校验通过） |
 | Git | 本地仓库，已提交源码/文档，排除敏感文件（首个提交 `80025e2`） |
-| 交付 APK | `/workspace/米车助手-v1.0.0.apk`（每次构建删除旧 APK，只保留最新版本） |
+| 交付 APK | `/workspace/米车助手-v1.0.1.apk`（每次构建删除旧 APK，只保留最新版本） |
 
 ## 2. 已完成的开发阶段
 
@@ -51,7 +51,13 @@
 - 高德 SDK 初始化前调用 `MapsInitializer.updatePrivacyShow/updatePrivacyAgree/setApiKey`。
 - 高德 Key 绑定包名与签名 SHA1，设置页实时读取当前包名与签名 SHA1 展示。
 
-### 3.4 构建环境注意
+### 3.4 登录与鉴权要点（v1.0.1 修复）
+- `refreshAuth` 跟随 `location` 时必须携带 `passToken/userId/deviceId` Cookie；只跟随不带 Cookie 会把有效 `serviceToken` 覆盖为无效值，业务接口全部 HTTP 401。
+- 跳转链路里只以最终响应的 `Set-Cookie` 优先，`cUserId` 需取长 ID（非 `passToken` 的短数字 uid）。
+- `lp` 长轮询会被挂起约 1 分钟，使用独立 58s 超时客户端；超时/网络异常继续轮询，不要终止二维码会话。
+- 续期后的 `serviceToken` 若被业务接口判定 401，先回退续期前的凭据重试一次；仍失败才清空凭据并回到登录页。
+
+### 3.5 构建环境注意
 - 本沙箱 `/root/.gradle/init.gradle` 存在语法错误（`mavelCentral()`），因此构建时设置 `GRADLE_USER_HOME=/opt/gradle-home` 隔离。
 - `local.properties` 写入 `sdk.dir=/opt/android-sdk`，不入 git。
 - 高德 3dmap Maven 制品为 jar，已确认原生库会打进 APK（arm64-v8a / armeabi-v7a）。
@@ -59,7 +65,7 @@
 ## 4. 测试与验证
 
 已通过：
-- `./gradlew :app:testDebugUnitTest`：11 项测试通过。
+- `./gradlew :app:testDebugUnitTest`：13 项测试通过。
 - `./gradlew :app:assembleDebug`：Debug APK 构建通过。
 - `./gradlew :app:assembleRelease`：Release 签名 APK 构建通过。
 
@@ -101,4 +107,5 @@
 
 | 日期 | 版本 | commit | 内容 |
 |---|---|---|---|
+| 2026-12-24 | 1.0.1 | d91b19f | 修复登录续期丢失 Cookie 与长轮询中断导致的 401/二维码失效；401 提示重新扫码 |
 | 2026-12-24 | 1.0.0 | 80025e2 | 首个正式版本：登录/同步/全部只读页面/地图/备份/主题/关于与更新日志 |
