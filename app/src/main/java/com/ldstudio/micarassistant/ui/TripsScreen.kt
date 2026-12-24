@@ -1,12 +1,14 @@
 package com.ldstudio.micarassistant.ui
 
 import android.os.SystemClock
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,13 +22,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,6 +40,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -53,8 +54,8 @@ import com.ldstudio.micarassistant.domain.TripsData
 import com.ldstudio.micarassistant.ui.components.EmptyBox
 import com.ldstudio.micarassistant.ui.components.ErrorBanner
 import com.ldstudio.micarassistant.ui.components.FilterChipButton
-import com.ldstudio.micarassistant.ui.components.InfoCard
-import com.ldstudio.micarassistant.ui.components.InfoTone
+import com.ldstudio.micarassistant.ui.components.InfoGrid
+import com.ldstudio.micarassistant.ui.components.InfoItem
 import com.ldstudio.micarassistant.ui.components.KpiCard
 import com.ldstudio.micarassistant.ui.components.LoadingBox
 import com.ldstudio.micarassistant.ui.components.MicarCard
@@ -69,7 +70,6 @@ import kotlinx.coroutines.isActive
 @Composable
 fun TripsScreen(state: AppUiState, vm: MainViewModel) {
     LaunchedEffect(Unit) { vm.ensureTrips() }
-    val c = LocalMicarColors.current
     var subTab by rememberSaveable { mutableStateOf(0) }
     Column(modifier = Modifier.fillMaxSize()) {
         if (!state.globalError.isNullOrBlank()) {
@@ -227,7 +227,7 @@ private fun TripsListTab(state: AppUiState, vm: MainViewModel, data: TripsData) 
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -296,15 +296,51 @@ private fun TripsListTab(state: AppUiState, vm: MainViewModel, data: TripsData) 
                 fullTrackSize = fullTrack.size
             )
         }
-        if (filtered.isEmpty()) {
-            item { EmptyBox(if (details.isEmpty()) "暂无行程明细，请先同步" else "当前筛选范围内暂无行程") }
-        } else {
-            items(filtered, key = { it.tripId }) { trip ->
-                TripCard(
-                    trip = trip,
-                    selected = trip.tripId == selectedId,
-                    onClick = { vm.selectTrip(trip.tripId) }
-                )
+        item {
+            MicarCard(modifier = Modifier.fillMaxWidth(), padding = 10.dp) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("行程列表", style = MaterialTheme.typography.titleMedium, color = c.text, maxLines = 1)
+                        Text(
+                            "共 ${filtered.size} 条" + if (filtered.size > 4) " · 上下滑动查看" else "",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = c.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (selectedDetail != null) {
+                        Text(
+                            "已选 1 条",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = c.accent,
+                            maxLines = 1
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                if (filtered.isEmpty()) {
+                    NoteText(if (details.isEmpty()) "暂无行程明细，请先同步" else "当前筛选范围内暂无行程")
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 380.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(vertical = 2.dp)
+                    ) {
+                        items(filtered, key = { "trip-${it.tripId}" }) { trip ->
+                            TripCard(
+                                trip = trip,
+                                selected = trip.tripId == selectedId,
+                                onClick = { vm.selectTrip(trip.tripId) }
+                            )
+                        }
+                    }
+                }
             }
         }
         item {
@@ -325,22 +361,27 @@ private fun TripCard(trip: TripDetail, selected: Boolean, onClick: () -> Unit) {
         onClick = onClick
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = TimeUtil.formatDay(trip.dayKey),
                     style = MaterialTheme.typography.titleMedium,
-                    color = c.text
+                    color = c.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = "${TimeUtil.hourMinute(trip.startTimeRaw)} - ${TimeUtil.hourMinute(trip.endTimeRaw)}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = c.muted
+                    color = c.muted,
+                    maxLines = 1
                 )
             }
+            Spacer(Modifier.width(8.dp))
             Text(
                 text = "${fmtNum(trip.km, 1)} km",
                 style = MaterialTheme.typography.titleLarge,
-                color = c.data
+                color = c.data,
+                maxLines = 1
             )
         }
         Spacer(Modifier.height(8.dp))
@@ -381,11 +422,17 @@ private fun TripCard(trip: TripDetail, selected: Boolean, onClick: () -> Unit) {
         }
         Spacer(Modifier.height(8.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("用时 ${fmtDurationMinutes(trip.durationMs)}", style = MaterialTheme.typography.bodySmall, color = c.muted)
+            Text(
+                "用时 ${fmtDurationMinutes(trip.durationMs)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = c.muted,
+                maxLines = 1
+            )
             Text(
                 "平均 ${fmtNum(trip.avgSpeed ?: if (trip.minutes > 0) trip.km / (trip.minutes / 60.0) else null, 0)} km/h",
                 style = MaterialTheme.typography.bodySmall,
-                color = c.muted
+                color = c.muted,
+                maxLines = 1
             )
         }
     }
@@ -450,7 +497,7 @@ private fun TripMapCard(
     val statusText = when {
         playing -> "回放中 ${(progress * 100).toInt()}%"
         ended || progress >= 1f -> "回放结束"
-        progress > 0f -> "已暂停"
+        progress > 0f -> "已暂停 ${(progress * 100).toInt()}%"
         else -> "点击播放"
     }
 
@@ -484,7 +531,12 @@ private fun TripMapCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("轨迹回放", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                Text(
+                    "轨迹回放",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.muted,
+                    maxLines = 1
+                )
                 SecondaryButton(
                     text = if (playing) "暂停" else if (ended || progress >= 1f) "重播" else "播放",
                     onClick = {
@@ -512,8 +564,29 @@ private fun TripMapCard(
                 Text(
                     statusText,
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (playing) c.data else c.muted
+                    color = if (playing) c.data else c.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
+            }
+            Spacer(Modifier.height(6.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(c.surface3)
+            ) {
+                if (progress > 0f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progress.coerceIn(0f, 1f))
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(if (playing) c.accent else c.data)
+                    )
+                }
             }
         }
     }
@@ -521,7 +594,6 @@ private fun TripMapCard(
 
 @Composable
 private fun TripDetailCard(detail: TripDetail?, loading: Boolean, fullTrackSize: Int) {
-    val c = LocalMicarColors.current
     MicarCard(modifier = Modifier.fillMaxWidth()) {
         SectionTitle("选中行程详情")
         Spacer(Modifier.height(8.dp))
@@ -534,22 +606,20 @@ private fun TripDetailCard(detail: TripDetail?, loading: Boolean, fullTrackSize:
             return@MicarCard
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(
-                "开始" to TimeUtil.formatDateTime(detail.startTimeRaw),
-                "结束" to TimeUtil.formatDateTime(detail.endTimeRaw),
-                "起点" to detail.startLocation.ifBlank { "—" },
-                "终点" to detail.endLocation.ifBlank { "—" },
-                "里程 / 时长" to "${fmtNum(detail.km, 2)} km · ${fmtNum(detail.minutes, 1)} 分钟",
-                "平均 / 最高车速" to "${fmtNum(detail.avgSpeed, 1)} / ${fmtNum(detail.maxSpeed, 0)} km/h",
-                "能耗 / NOA" to "${fmtNum(detail.energyConsumption, 1)} kWh · ${fmtNum(detail.noaKm, 1)} km"
-            ).chunked(2).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { (k, v) ->
-                        InfoCard(k, v, modifier = Modifier.weight(1f))
-                    }
-                    if (row.size == 1) Spacer(Modifier.weight(1f))
-                }
-            }
+            InfoGrid(
+                listOf(
+                    InfoItem("开始", detailDateTime(detail.startTimeRaw), maxLines = 2),
+                    InfoItem("结束", detailDateTime(detail.endTimeRaw), maxLines = 2),
+                    InfoItem("起点", detail.startLocation.ifBlank { "—" }),
+                    InfoItem("终点", detail.endLocation.ifBlank { "—" }),
+                    InfoItem("里程", fmtNum(detail.km, 2), unit = "km"),
+                    InfoItem("时长", fmtNum(detail.minutes, 1), unit = "分钟"),
+                    InfoItem("平均车速", fmtNum(detail.avgSpeed, 1), unit = "km/h"),
+                    InfoItem("最高车速", fmtNum(detail.maxSpeed, 0), unit = "km/h"),
+                    InfoItem("能耗", fmtNum(detail.energyConsumption, 1), unit = "kWh"),
+                    InfoItem("NOA 里程", fmtNum(detail.noaKm, 1), unit = "km")
+                )
+            )
             if (detail.drivingPerformance.isNotEmpty()) {
                 PerfRow("驾驶评分", detail.drivingPerformance.map { "${it.item} ${it.score}" })
             }
@@ -561,6 +631,11 @@ private fun TripDetailCard(detail: TripDetail?, loading: Boolean, fullTrackSize:
             }
         }
     }
+}
+
+private fun detailDateTime(raw: String): String {
+    val full = TimeUtil.formatDateTime(raw)
+    return if (full.length >= 16) "${full.take(10)}\n${full.substring(11, 16)}" else full
 }
 
 @Composable
@@ -578,6 +653,7 @@ private fun PerfRow(title: String, items: List<String>) {
                     text = item,
                     style = MaterialTheme.typography.labelSmall,
                     color = c.text2,
+                    maxLines = 1,
                     modifier = Modifier
                         .border(1.dp, c.border, RoundedCornerShape(8.dp))
                         .padding(horizontal = 8.dp, vertical = 4.dp)
@@ -621,14 +697,25 @@ private fun FootprintDayRow(
                     "${TimeUtil.formatDay(day)}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = c.text,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
-                Text("${fmtNum(gKm, 1)} km", style = MaterialTheme.typography.bodyMedium, color = c.data)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "${fmtNum(gKm, 1)} km",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.data,
+                    maxLines = 1
+                )
             }
             Text(
                 "${group.size} 次行程 · 平均 ${fmtNum(gAvg, 1)} km/h · 最高 ${fmtNum(gMax, 0)} km/h",
                 style = MaterialTheme.typography.labelSmall,
-                color = c.muted
+                color = c.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -670,11 +757,11 @@ private fun FootprintTab(state: AppUiState, data: TripsData) {
                 (day == "all" || d == day)
         }
     }
-    var selectedDays by remember { mutableStateOf<Set<String>>(emptySet()) }
-    LaunchedEffect(year, month, day, allDays.size) {
-        selectedDays = filteredDays.toSet()
+    // 首次进入即默认全选，避免第一帧轨迹为空导致地图停在空白状态
+    var selectedDays by remember(year, month, day, allDays) {
+        mutableStateOf(filteredDays.toSet())
     }
-    val effectiveSelected = selectedDays.filter { filteredDays.contains(it) }.toSet()
+    val effectiveSelected = selectedDays
     val selectedDetails = effectiveSelected.flatMap { dayGroups[it] ?: emptyList() }
     val tracks = remember(data, effectiveSelected) {
         GeoUtils.buildTrackLines(details, data.tracks, days = effectiveSelected)
@@ -694,33 +781,27 @@ private fun FootprintTab(state: AppUiState, data: TripsData) {
         m.entries.sortedByDescending { it.value }.take(12)
     }
     val dayScroll = rememberScrollState()
+    val placesScroll = rememberScrollState()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
             MicarCard(modifier = Modifier.fillMaxWidth()) {
                 SectionTitle("行程统计")
                 Spacer(Modifier.height(8.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                InfoGrid(
                     listOf(
-                        Triple("行程总里程", fmtNum(km, 1), "km"),
-                        Triple("行程总时长", fmtNum(hours, 1), "h"),
-                        Triple("平均速度", fmtNum(avg, 1), "km/h"),
-                        Triple("最高速度", fmtNum(maxSpd, 0), "km/h"),
-                        Triple("行程次数", selectedDetails.size.toString(), "次"),
-                        Triple("用车天数", usedDays.toString(), "天")
-                    ).chunked(2).forEach { row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            row.forEach { (label, value, unit) ->
-                                InfoCard(label, value, unit, modifier = Modifier.weight(1f))
-                            }
-                            if (row.size == 1) Spacer(Modifier.weight(1f))
-                        }
-                    }
-                }
+                        InfoItem("行程总里程", fmtNum(km, 1), unit = "km"),
+                        InfoItem("行程总时长", fmtNum(hours, 1), unit = "h"),
+                        InfoItem("平均速度", fmtNum(avg, 1), unit = "km/h"),
+                        InfoItem("最高速度", fmtNum(maxSpd, 0), unit = "km/h"),
+                        InfoItem("行程次数", selectedDetails.size.toString(), unit = "次"),
+                        InfoItem("用车天数", usedDays.toString(), unit = "天")
+                    )
+                )
             }
         }
         item {
@@ -754,6 +835,24 @@ private fun FootprintTab(state: AppUiState, data: TripsData) {
                 }
             }
         }
+        // 地图放在每日行程列表上方，进入足迹页即可看到
+        item {
+            MicarCard(modifier = Modifier.fillMaxWidth()) {
+                SectionTitle(
+                    "足迹地图",
+                    meta = if (state.settings.mapEnabled) "已选 ${effectiveSelected.size} 天 · ${tracks.size} 条轨迹" else "已关闭"
+                )
+                Spacer(Modifier.height(8.dp))
+                MicarMap(
+                    lines = tracks,
+                    mapEnabled = state.settings.mapEnabled,
+                    mapProvider = state.settings.mapProvider,
+                    amapKey = state.settings.amapKey,
+                    amapPrivacyAgreed = state.settings.amapPrivacyAgreed,
+                    height = 240
+                )
+            }
+        }
         if (filteredDays.isEmpty()) {
             item { EmptyBox("当前筛选范围内暂无行程") }
         } else {
@@ -765,11 +864,13 @@ private fun FootprintTab(state: AppUiState, data: TripsData) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("每日行程", style = MaterialTheme.typography.titleMedium, color = c.text)
+                            Text("每日行程", style = MaterialTheme.typography.titleMedium, color = c.text, maxLines = 1)
                             Text(
                                 "共 ${filteredDays.size} 天" + if (filteredDays.size > 5) " · 上下滑动查看" else "",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = c.muted
+                                color = c.muted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -777,12 +878,14 @@ private fun FootprintTab(state: AppUiState, data: TripsData) {
                                 "全选",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = c.accent,
+                                maxLines = 1,
                                 modifier = Modifier.clickable { selectedDays = filteredDays.toSet() }
                             )
                             Text(
                                 "反选",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = c.accent,
+                                maxLines = 1,
                                 modifier = Modifier.clickable {
                                     selectedDays = filteredDays.filter { !effectiveSelected.contains(it) }.toSet()
                                 }
@@ -791,6 +894,7 @@ private fun FootprintTab(state: AppUiState, data: TripsData) {
                                 "取消",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = c.accent,
+                                maxLines = 1,
                                 modifier = Modifier.clickable { selectedDays = emptySet() }
                             )
                         }
@@ -812,7 +916,7 @@ private fun FootprintTab(state: AppUiState, data: TripsData) {
                                 }
                             )
                             if (idx < filteredDays.lastIndex) {
-                                androidx.compose.material3.HorizontalDivider(color = c.borderSoft)
+                                HorizontalDivider(color = c.borderSoft)
                             }
                         }
                     }
@@ -820,55 +924,54 @@ private fun FootprintTab(state: AppUiState, data: TripsData) {
             }
         }
         item {
-            MicarCard(modifier = Modifier.fillMaxWidth()) {
+            MicarCard(modifier = Modifier.fillMaxWidth(), padding = 10.dp) {
                 SectionTitle(
-                    "足迹地图",
-                    meta = if (state.settings.mapEnabled) "已选 ${effectiveSelected.size} 天 · ${tracks.size} 条轨迹" else "已关闭"
+                    "常去地点",
+                    meta = if (places.isNotEmpty()) "共 ${places.size} 处" + if (places.size > 5) " · 上下滑动查看" else "" else null
                 )
-                Spacer(Modifier.height(8.dp))
-                MicarMap(
-                    lines = tracks,
-                    mapEnabled = state.settings.mapEnabled,
-                    mapProvider = state.settings.mapProvider,
-                    amapKey = state.settings.amapKey,
-                    amapPrivacyAgreed = state.settings.amapPrivacyAgreed,
-                    height = 240
-                )
-            }
-        }
-        item {
-            MicarCard(modifier = Modifier.fillMaxWidth()) {
-                SectionTitle("常去地点")
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
                 if (places.isEmpty()) {
                     NoteText("暂无地点数据")
                 } else {
-                    places.forEachIndexed { idx, entry ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "${idx + 1}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = c.muted,
-                                modifier = Modifier.width(22.dp)
-                            )
-                            Text(
-                                text = entry.key,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = c.text2,
-                                modifier = Modifier.weight(1f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${entry.value} 次",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = c.text
-                            )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 220.dp)
+                            .verticalScroll(placesScroll)
+                    ) {
+                        places.forEachIndexed { idx, entry ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${idx + 1}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = c.muted,
+                                    modifier = Modifier.width(22.dp),
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = entry.key,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = c.text2,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "${entry.value} 次",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = c.text,
+                                    maxLines = 1
+                                )
+                            }
+                            if (idx < places.lastIndex) {
+                                HorizontalDivider(color = c.borderSoft)
+                            }
                         }
                     }
                 }

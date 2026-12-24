@@ -27,6 +27,7 @@ import com.ldstudio.micarassistant.ui.components.EmptyBox
 import com.ldstudio.micarassistant.ui.components.ErrorBanner
 import com.ldstudio.micarassistant.ui.components.InfoCard
 import com.ldstudio.micarassistant.ui.components.InfoGrid
+import com.ldstudio.micarassistant.ui.components.InfoItem
 import com.ldstudio.micarassistant.ui.components.InfoTone
 import com.ldstudio.micarassistant.ui.components.KpiCard
 import com.ldstudio.micarassistant.ui.components.LoadingBox
@@ -108,7 +109,7 @@ private fun DashboardContent(
             } else ""
         ) to "kWh/100km",
         Triple("充电次数", data.charges.size.toString(), "累计 ${fmtNum(chargeEnergy, 1)} kWh") to "次",
-        Triple("近期行程", data.trips.size.toString(), latestTrip?.let { TimeUtil.formatDateTime(it.tripStartTime) } ?: "按活跃日逐日补拉") to "条"
+        Triple("近期行程", data.trips.size.toString(), latestTrip?.let { fmtShortDateTime(it.tripStartTime) } ?: "按活跃日逐日补拉") to "条"
     )
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -150,13 +151,7 @@ private fun DashboardContent(
     MicarCard(modifier = Modifier.fillMaxWidth()) {
         SectionTitle(
             text = "累计里程增长曲线",
-            meta = buildString {
-                data.mileage.current?.let { append("当前 ${fmtNum(it, 0)} km") }
-                data.mileage.statsThrough?.let {
-                    if (isNotEmpty()) append(" · ")
-                    append("统计至 $it")
-                }
-            }
+            meta = data.mileage.statsThrough?.let { "统计至 $it" }
         )
         Spacer(Modifier.height(8.dp))
         MileageChart(data.mileage)
@@ -201,16 +196,18 @@ private fun DashboardContent(
                 if (st.targetTemp != null) append(" · 设定 ${fmtNum(st.targetTemp, 0)}°C")
             }
         } else "—"
+        val carModel = data.vehicle?.carModel?.ifBlank { "—" } ?: "—"
+        val carPlate = data.vehicle?.carPlate?.ifBlank { "—" } ?: "—"
         InfoGrid(
             listOf(
-                "车辆" to (data.vehicle?.let { v -> v.carName.ifBlank { v.carModel } }?.ifBlank { "未绑定" } ?: "未绑定"),
-                "车型 / 车牌" to "${data.vehicle?.carModel?.ifBlank { "—" } ?: "—"} · ${data.vehicle?.carPlate?.ifBlank { "—" } ?: "—"}",
-                "智驾占比" to noaText,
-                "座舱温度" to tempText,
-                "同步状态" to SyncPhases.label(data.cursor.phase),
-                "最后同步" to TimeUtil.formatSync(data.cursor.lastOk ?: data.cursor.lastRun),
-                "停车位" to data.parking.ifBlank { "—" },
-                "原始记录" to "${data.counts.sumOf { it.second }} 条"
+                InfoItem("车辆", data.vehicle?.let { v -> v.carName.ifBlank { v.carModel } }?.ifBlank { "未绑定" } ?: "未绑定"),
+                InfoItem("车型 / 车牌", "$carModel\n$carPlate", maxLines = 2),
+                InfoItem("智驾占比", noaText),
+                InfoItem("座舱温度", tempText),
+                InfoItem("同步状态", SyncPhases.label(data.cursor.phase)),
+                InfoItem("最后同步", TimeUtil.formatSync(data.cursor.lastOk ?: data.cursor.lastRun)),
+                InfoItem("停车位", data.parking.ifBlank { "—" }),
+                InfoItem("原始记录", "${data.counts.sumOf { it.second }} 条")
             )
         )
         if (!data.cursor.lastError.isNullOrBlank()) {
@@ -230,10 +227,10 @@ private fun DashboardContent(
         Spacer(Modifier.height(8.dp))
         InfoGrid(
             listOf(
-                "今日行程" to "$todayTrips 次",
-                "近 30 天行程" to "${trips30.size} 次",
-                "近 30 天里程" to "${fmtNum(km30, 1)} km",
-                "最近充电" to (latestCharge?.let { TimeUtil.formatDateTime(it.startTime) } ?: "—")
+                InfoItem("今日行程", "$todayTrips 次"),
+                InfoItem("近 30 天行程", "${trips30.size} 次"),
+                InfoItem("近 30 天里程", "${fmtNum(km30, 1)} km"),
+                InfoItem("最近充电", latestCharge?.let { fmtShortDateTime(it.startTime) } ?: "—")
             )
         )
     }
@@ -243,10 +240,10 @@ private fun DashboardContent(
         Spacer(Modifier.height(8.dp))
         InfoGrid(
             listOf(
-                "最近行程" to (latestTrip?.let { TimeUtil.formatDateTime(it.tripStartTime) } ?: "—"),
-                "最近行程里程" to (latestTrip?.let { "${fmtNum(it.km, 1)} km" } ?: "—"),
-                "最近行程用时" to (latestTrip?.let { fmtDurationMinutes(it.durationMs) } ?: "—"),
-                "最近充电电量" to (latestCharge?.let { "${fmtNum(it.energy, 1)} kWh" } ?: "—")
+                InfoItem("最近行程", latestTrip?.let { fmtShortDateTime(it.tripStartTime) } ?: "—"),
+                InfoItem("最近行程里程", latestTrip?.let { "${fmtNum(it.km, 1)} km" } ?: "—"),
+                InfoItem("最近行程用时", latestTrip?.let { fmtDurationMinutes(it.durationMs) } ?: "—"),
+                InfoItem("最近充电电量", latestCharge?.let { "${fmtNum(it.energy, 1)} kWh" } ?: "—")
             )
         )
     }

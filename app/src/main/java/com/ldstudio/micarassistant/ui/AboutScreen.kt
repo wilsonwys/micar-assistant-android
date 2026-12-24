@@ -28,7 +28,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ldstudio.micarassistant.R
 import com.ldstudio.micarassistant.core.AppInfo
-import com.ldstudio.micarassistant.ui.components.InfoCard
+import com.ldstudio.micarassistant.ui.components.InfoGrid
+import com.ldstudio.micarassistant.ui.components.InfoItem
 import com.ldstudio.micarassistant.ui.components.MicarCard
 import com.ldstudio.micarassistant.ui.components.NoteText
 import com.ldstudio.micarassistant.ui.components.Pill
@@ -128,15 +129,14 @@ fun AboutScreen() {
         MicarCard(modifier = Modifier.fillMaxWidth()) {
             SectionTitle("版本信息")
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                InfoCard("版本号", AppInfo.VERSION_NAME, modifier = Modifier.weight(1f))
-                InfoCard("版本码", AppInfo.VERSION_CODE.toString(), modifier = Modifier.weight(1f))
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                InfoCard("数据来源", "小米汽车接口（直连）", modifier = Modifier.weight(1f))
-                InfoCard("数据位置", "本机 Room 数据库", modifier = Modifier.weight(1f))
-            }
+            InfoGrid(
+                listOf(
+                    InfoItem("版本号", AppInfo.VERSION_NAME),
+                    InfoItem("版本码", AppInfo.VERSION_CODE.toString()),
+                    InfoItem("数据来源", "小米汽车接口（直连）"),
+                    InfoItem("数据位置", "本机 Room 数据库")
+                )
+            )
         }
 
         MicarCard(modifier = Modifier.fillMaxWidth()) {

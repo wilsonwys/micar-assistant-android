@@ -2,8 +2,10 @@ package com.ldstudio.micarassistant.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,7 +30,8 @@ import com.ldstudio.micarassistant.domain.MonthStats
 import com.ldstudio.micarassistant.ui.components.BarChart
 import com.ldstudio.micarassistant.ui.components.EmptyBox
 import com.ldstudio.micarassistant.ui.components.ErrorBanner
-import com.ldstudio.micarassistant.ui.components.InfoCard
+import com.ldstudio.micarassistant.ui.components.InfoGrid
+import com.ldstudio.micarassistant.ui.components.InfoItem
 import com.ldstudio.micarassistant.ui.components.LoadingBox
 import com.ldstudio.micarassistant.ui.components.MicarCard
 import com.ldstudio.micarassistant.ui.components.NoteText
@@ -114,9 +117,16 @@ private fun ExtremeGroup(title: String, keys: List<String>, ex: ExtremeResult, o
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(title, style = MaterialTheme.typography.labelMedium, color = c.muted)
         list.chunked(2).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 row.forEach { item ->
-                    ExtremeCard(item = item, onClick = { onOpenTrip(item.tripId) }, modifier = Modifier.weight(1f))
+                    ExtremeCard(
+                        item = item,
+                        onClick = { onOpenTrip(item.tripId) },
+                        modifier = Modifier.weight(1f).fillMaxHeight()
+                    )
                 }
                 if (row.size == 1) Spacer(Modifier.weight(1f))
             }
@@ -133,16 +143,25 @@ private fun ExtremeCard(item: ExtremeItem, onClick: () -> Unit, modifier: Modifi
         fmtNum(item.numericValue, item.digits)
     }
     MicarCard(modifier = modifier, padding = 10.dp, onClick = onClick) {
-        Text(item.label, style = MaterialTheme.typography.labelSmall, color = c.muted)
+        Text(item.label, style = MaterialTheme.typography.labelSmall, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(3.dp))
         Row(verticalAlignment = Alignment.Bottom) {
-            Text(valueText, style = MaterialTheme.typography.titleLarge, color = c.data, fontWeight = FontWeight.Bold)
+            Text(
+                valueText,
+                style = MaterialTheme.typography.titleLarge,
+                color = c.data,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
             if (item.unit.isNotBlank()) {
                 Spacer(Modifier.height(1.dp))
                 Text(
                     " ${item.unit}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = c.muted
+                    color = c.muted,
+                    maxLines = 1
                 )
             }
         }
@@ -162,26 +181,33 @@ private fun MonthCard(m: MonthStats) {
     val c = LocalMicarColors.current
     MicarCard(modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text("月度统计", style = MaterialTheme.typography.bodySmall, color = c.muted)
-                Text(TimeUtil.monthLabel(m.month), style = MaterialTheme.typography.titleMedium, color = c.text)
+                Text(
+                    TimeUtil.monthLabel(m.month),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = c.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
-            Text("${fmtNum(m.monthMileage, 1)} km", style = MaterialTheme.typography.titleLarge, color = c.data)
+            Spacer(Modifier.height(1.dp))
+            Text(
+                "${fmtNum(m.monthMileage, 1)} km",
+                style = MaterialTheme.typography.titleLarge,
+                color = c.data,
+                maxLines = 1
+            )
         }
         Spacer(Modifier.height(8.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        InfoGrid(
             listOf(
-                "活跃天数" to (m.availDays?.let { "${fmtNum(it, 0)} 天" } ?: "—"),
-                "平均能耗" to fmtNum(m.avgEnergyConsumption, 1),
-                "最佳能耗" to fmtNum(m.bestEnergyConsumption, 1),
-                "总耗电" to "${fmtNum(m.totalEnergyConsumption, 1)} kWh",
-                "单次最远" to "${fmtNum(m.maxTripMileage, 1)} km"
-            ).chunked(2).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { (k, v) -> InfoCard(k, v, modifier = Modifier.weight(1f)) }
-                    if (row.size == 1) Spacer(Modifier.weight(1f))
-                }
-            }
-        }
+                InfoItem("活跃天数", m.availDays?.let { "${fmtNum(it, 0)} 天" } ?: "—"),
+                InfoItem("平均能耗", fmtNum(m.avgEnergyConsumption, 1)),
+                InfoItem("最佳能耗", fmtNum(m.bestEnergyConsumption, 1)),
+                InfoItem("总耗电", "${fmtNum(m.totalEnergyConsumption, 1)} kWh"),
+                InfoItem("单次最远", "${fmtNum(m.maxTripMileage, 1)} km")
+            )
+        )
     }
 }

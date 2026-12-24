@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -21,6 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ldstudio.micarassistant.core.TimeUtil
 import com.ldstudio.micarassistant.domain.ChargeRecord
@@ -137,24 +139,29 @@ private fun ChargeCard(x: ChargeRecord) {
     val c = LocalMicarColors.current
     MicarCard(modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = TimeUtil.formatDay(TimeUtil.dayKey(x.startTime) .ifBlank { x.date }),
                     style = MaterialTheme.typography.titleMedium,
-                    color = c.text
+                    color = c.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 val end = x.endTime
                 Text(
                     text = "${TimeUtil.hourMinute(x.startTime?.toString())}" +
                         if (end != null) " - ${TimeUtil.hourMinute(end.toString())}" else "",
                     style = MaterialTheme.typography.bodySmall,
-                    color = c.muted
+                    color = c.muted,
+                    maxLines = 1
                 )
             }
+            Spacer(Modifier.width(8.dp))
             Text(
                 text = "${fmtNum(x.energy, 1)} kWh",
                 style = MaterialTheme.typography.titleLarge,
-                color = c.data
+                color = c.data,
+                maxLines = 1
             )
         }
         Spacer(Modifier.height(8.dp))
@@ -167,16 +174,21 @@ private fun ChargeCard(x: ChargeRecord) {
             Text(
                 "入电池 ${fmtNum(x.batteryEnergy, 1)} kWh",
                 style = MaterialTheme.typography.bodySmall,
-                color = c.muted
+                color = c.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
         }
         Spacer(Modifier.height(8.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("时长 ${fmtChargeDuration(x.durationSec)}", style = MaterialTheme.typography.bodySmall, color = c.muted)
+            Text("时长 ${fmtChargeDuration(x.durationSec)}", style = MaterialTheme.typography.bodySmall, color = c.muted, maxLines = 1)
+            Spacer(Modifier.width(8.dp))
             Text(
                 "充电效率 ${x.efficiencyPercent?.let { fmtNum(it, 0) + "%" } ?: "—"}",
                 style = MaterialTheme.typography.bodySmall,
-                color = c.muted
+                color = c.muted,
+                maxLines = 1
             )
         }
     }

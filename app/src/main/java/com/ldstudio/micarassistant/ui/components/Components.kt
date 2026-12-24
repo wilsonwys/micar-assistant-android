@@ -8,11 +8,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -71,12 +74,25 @@ fun SectionTitle(text: String, meta: String? = null, modifier: Modifier = Modifi
     val c = LocalMicarColors.current
     Row(
         modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(text = text, style = MaterialTheme.typography.titleMedium, color = c.text)
+        Text(
+            text = text,
+            style = MaterialTheme.typography.titleMedium,
+            color = c.text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
         if (!meta.isNullOrBlank()) {
-            Text(text = meta, style = MaterialTheme.typography.bodySmall, color = c.muted)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = meta,
+                style = MaterialTheme.typography.bodySmall,
+                color = c.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -91,8 +107,14 @@ fun KpiCard(
     dataAccent: Boolean = false
 ) {
     val c = LocalMicarColors.current
-    MicarCard(modifier = modifier, padding = 12.dp) {
-        Text(text = label, style = MaterialTheme.typography.bodySmall, color = c.muted)
+    MicarCard(modifier = modifier.heightIn(min = 92.dp), padding = 12.dp) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = c.muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
         Spacer(Modifier.height(4.dp))
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
@@ -100,7 +122,8 @@ fun KpiCard(
                 style = MaterialTheme.typography.headlineSmall,
                 color = if (dataAccent) c.data else c.text,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
             )
             if (unit.isNotBlank() && value != "—") {
                 Spacer(Modifier.width(3.dp))
@@ -108,6 +131,7 @@ fun KpiCard(
                     text = unit,
                     style = MaterialTheme.typography.bodySmall,
                     color = c.muted,
+                    maxLines = 1,
                     modifier = Modifier.padding(bottom = 3.dp)
                 )
             }
@@ -127,13 +151,22 @@ fun KpiCard(
 
 enum class InfoTone { Normal, Data, Ok, Warn, Danger }
 
+data class InfoItem(
+    val label: String,
+    val value: String,
+    val unit: String = "",
+    val tone: InfoTone = InfoTone.Normal,
+    val maxLines: Int = 1
+)
+
 @Composable
 fun InfoCard(
     label: String,
     value: String,
     unit: String = "",
     tone: InfoTone = InfoTone.Normal,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    maxLines: Int = 1
 ) {
     val c = LocalMicarColors.current
     val valueColor = when (tone) {
@@ -147,17 +180,25 @@ fun InfoCard(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
             .background(c.surface2)
+            .heightIn(min = 58.dp)
             .padding(horizontal = 10.dp, vertical = 9.dp)
     ) {
-        Text(text = label, style = MaterialTheme.typography.labelSmall, color = c.muted, maxLines = 1)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = c.muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
         Spacer(Modifier.height(3.dp))
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
                 text = value.ifBlank { "—" },
                 style = MaterialTheme.typography.titleMedium,
                 color = valueColor,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                maxLines = maxLines,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
             )
             if (unit.isNotBlank() && value.isNotBlank() && value != "—") {
                 Spacer(Modifier.width(2.dp))
@@ -165,6 +206,7 @@ fun InfoCard(
                     text = unit,
                     style = MaterialTheme.typography.labelSmall,
                     color = c.muted,
+                    maxLines = 1,
                     modifier = Modifier.padding(bottom = 2.dp)
                 )
             }
@@ -173,16 +215,24 @@ fun InfoCard(
 }
 
 @Composable
-fun InfoGrid(items: List<Pair<String, String>>, modifier: Modifier = Modifier) {
+fun InfoGrid(items: List<InfoItem>, modifier: Modifier = Modifier) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items.chunked(2).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                InfoCard(label = row[0].first, value = row[0].second, modifier = Modifier.weight(1f))
-                if (row.size > 1) {
-                    InfoCard(label = row[1].first, value = row[1].second, modifier = Modifier.weight(1f))
-                } else {
-                    Spacer(Modifier.weight(1f))
+            Row(
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                row.forEach { item ->
+                    InfoCard(
+                        label = item.label,
+                        value = item.value,
+                        unit = item.unit,
+                        tone = item.tone,
+                        maxLines = item.maxLines,
+                        modifier = Modifier.weight(1f).fillMaxHeight()
+                    )
                 }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }

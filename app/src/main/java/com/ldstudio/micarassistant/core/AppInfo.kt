@@ -25,6 +25,18 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.5",
+            commit = "PENDING_COMMIT",
+            date = "2026-12-25",
+            changes = listOf(
+                "行程列表、常去地点支持限高独立滚动",
+                "足迹地图移至每日行程上方，进入页面即可显示",
+                "修复切换行程后地图不显示，轨迹回放更清晰",
+                "地图起点显示蓝点、终点显示红点",
+                "优化卡片布局与字号，车型与车牌分行显示不折行"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.4",
             commit = "7f87e35",
             date = "2026-12-25",

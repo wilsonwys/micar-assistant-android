@@ -22,7 +22,8 @@ import com.ldstudio.micarassistant.domain.StatusCalculator
 import com.ldstudio.micarassistant.domain.StatusInfo
 import com.ldstudio.micarassistant.ui.components.EmptyBox
 import com.ldstudio.micarassistant.ui.components.ErrorBanner
-import com.ldstudio.micarassistant.ui.components.InfoCard
+import com.ldstudio.micarassistant.ui.components.InfoGrid
+import com.ldstudio.micarassistant.ui.components.InfoItem
 import com.ldstudio.micarassistant.ui.components.InfoTone
 import com.ldstudio.micarassistant.ui.components.LoadingBox
 import com.ldstudio.micarassistant.ui.components.MicarCard
@@ -159,21 +160,15 @@ private fun StatusGroup(title: String, cells: List<StatusCell>, meta: String = "
     MicarCard(modifier = Modifier.fillMaxWidth()) {
         SectionTitle(text = title, meta = meta.ifBlank { null })
         Spacer(Modifier.height(8.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            cells.chunked(2).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { cell ->
-                        InfoCard(
-                            label = cell.label,
-                            value = cell.value,
-                            unit = cell.unit,
-                            tone = cell.tone,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    if (row.size == 1) Spacer(Modifier.weight(1f))
-                }
+        InfoGrid(
+            items = cells.map { cell ->
+                InfoItem(
+                    label = cell.label,
+                    value = cell.value,
+                    unit = cell.unit,
+                    tone = cell.tone
+                )
             }
-        }
+        )
     }
 }

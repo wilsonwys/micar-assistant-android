@@ -58,6 +58,8 @@ import com.ldstudio.micarassistant.ui.components.EmptyBox
 import com.ldstudio.micarassistant.ui.components.ErrorBanner
 import com.ldstudio.micarassistant.ui.components.FilterChipButton
 import com.ldstudio.micarassistant.ui.components.InfoCard
+import com.ldstudio.micarassistant.ui.components.InfoGrid
+import com.ldstudio.micarassistant.ui.components.InfoItem
 import com.ldstudio.micarassistant.ui.components.LoadingBox
 import com.ldstudio.micarassistant.ui.components.MicarCard
 import com.ldstudio.micarassistant.ui.components.NoteText
@@ -126,10 +128,12 @@ fun SettingsScreen(
         MicarCard(modifier = Modifier.fillMaxWidth()) {
             SectionTitle("小米账号绑定")
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                InfoCard("绑定状态", if (state.bound) "已绑定" else "未绑定", modifier = Modifier.weight(1f))
-                InfoCard("登录态", if (state.bound) "本地加密存储" else "—", modifier = Modifier.weight(1f))
-            }
+            InfoGrid(
+                listOf(
+                    InfoItem("绑定状态", if (state.bound) "已绑定" else "未绑定"),
+                    InfoItem("登录态", if (state.bound) "本地加密存储" else "—")
+                )
+            )
             Spacer(Modifier.height(8.dp))
             NoteText("凭据使用 Android Keystore AES-GCM 加密后保存在本机，不进入备份文件、日志或 git。其他端重新扫码可能顶替 passToken，失效时在此重新绑定。")
             Spacer(Modifier.height(10.dp))
@@ -152,11 +156,13 @@ fun SettingsScreen(
         MicarCard(modifier = Modifier.fillMaxWidth()) {
             SectionTitle("同步设置")
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                InfoCard("最后同步", TimeUtil.formatSync(state.syncState.lastOk ?: dashboard?.cursor?.lastOk), modifier = Modifier.weight(1f))
-                InfoCard("当前阶段", SyncPhases.label(state.syncState.phase.ifBlank { dashboard?.cursor?.phase }), modifier = Modifier.weight(1f))
-                InfoCard("原始记录", "${dashboard?.counts?.sumOf { it.second } ?: 0} 条", modifier = Modifier.weight(1f))
-            }
+            InfoGrid(
+                listOf(
+                    InfoItem("最后同步", TimeUtil.formatSync(state.syncState.lastOk ?: dashboard?.cursor?.lastOk)),
+                    InfoItem("当前阶段", SyncPhases.label(state.syncState.phase.ifBlank { dashboard?.cursor?.phase })),
+                    InfoItem("原始记录", "${dashboard?.counts?.sumOf { it.second } ?: 0} 条")
+                )
+            )
             if (!state.syncState.lastError.isNullOrBlank()) {
                 Spacer(Modifier.height(8.dp))
                 ErrorBanner("同步异常：${state.syncState.lastError}")
@@ -284,7 +290,10 @@ fun SettingsScreen(
                 )
             }
             Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScrollCompat(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 FilterChipButton("高德公开瓦片（免 Key）", settings.mapProvider != "amap", { vm.setMapProvider("tiles") })
                 FilterChipButton("高德官方 SDK + Key", settings.mapProvider == "amap", { vm.setMapProvider("amap") })
             }
@@ -294,7 +303,7 @@ fun SettingsScreen(
                 Spacer(Modifier.height(6.dp))
                 InfoCard("包名", context.packageName, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(6.dp))
-                InfoCard("签名 SHA1", signatureSha1(context), modifier = Modifier.fillMaxWidth())
+                InfoCard("签名 SHA1", signatureSha1(context), modifier = Modifier.fillMaxWidth(), maxLines = 2)
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = amapKeyInput,

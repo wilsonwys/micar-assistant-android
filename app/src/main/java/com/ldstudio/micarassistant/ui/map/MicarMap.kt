@@ -1,19 +1,25 @@
 package com.ldstudio.micarassistant.ui.map
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color as AndroidColor
-import android.graphics.drawable.GradientDrawable
+import android.graphics.Paint
+import android.graphics.drawable.BitmapDrawable
+import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -21,6 +27,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.amap.api.maps.AMap
 import com.amap.api.maps.CameraUpdateFactory
 import com.amap.api.maps.MapView as AMapView
@@ -39,12 +48,13 @@ import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
 import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.util.MapTileIndex
-import org.osmdroid.views.MapView as OsmMapView
 import org.osmdroid.views.CustomZoomButtonsController
+import org.osmdroid.views.MapView as OsmMapView
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Overlay
 import org.osmdroid.views.overlay.Polyline
 import java.io.File
+import kotlin.math.roundToInt
 
 class AMapPublicTileSource : OnlineTileSourceBase(
     "高德公开瓦片",
@@ -81,16 +91,35 @@ private fun initOsmConfig(context: Context) {
     }
 }
 
-private fun circleDrawable(context: Context, color: String, sizeDp: Int = 12): GradientDrawable {
+/**
+ * 生成带白边的圆点图标位图。
+ * 注意：osmdroid 的 Marker 依赖 Drawable 的固有宽高，GradientDrawable 固有尺寸为 -1 会导致点不可见，
+ * 因此统一用 Bitmap 绘制，osmdroid 与高德 SDK 共用。
+ */
+private fun dotBitmap(context: Context, colorHex: String, sizeDp: Int): Bitmap {
     val density = context.resources.displayMetrics.density
-    val size = (sizeDp * density).toInt().coerceAtLeast(12)
-    val stroke = (if (sizeDp >= 16) 3 else 2) * density
-    return GradientDrawable().apply {
-        shape = GradientDrawable.OVAL
-        setColor(AndroidColor.parseColor(color))
-        setStroke(stroke.toInt().coerceAtLeast(2), AndroidColor.WHITE)
-        setBounds(0, 0, size, size)
+    val size = (sizeDp * density).roundToInt().coerceAtLeast(12)
+    val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bmp)
+    val center = size / 2f
+    val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = AndroidColor.parseColor(colorHex)
     }
+    val shade = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = AndroidColor.argb(60, 0, 0, 0)
+    }
+    val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = AndroidColor.WHITE
+        strokeWidth = (if (sizeDp >= 18) 3f else 2f) * density
+    }
+    val radius = center - ring.strokeWidth / 2f
+    canvas.drawCircle(center, center + ring.strokeWidth * 0.6f, radius, shade)
+    canvas.drawCircle(center, center, radius, fill)
+    canvas.drawCircle(center, center, radius, ring)
+    return bmp
 }
 
 private fun linesKey(lines: List<TrackLine>): String {
@@ -103,17 +132,25 @@ private fun linesKey(lines: List<TrackLine>): String {
     }
 }
 
+private fun samePoint(a: TrackPoint, b: TrackPoint): Boolean =
+    a.lat == b.lat && a.lng == b.lng
+
 private class OsmOverlayHolder {
     var geometryKey: String? = null
     val geometryOverlays = mutableListOf<Overlay>()
     var replayMarker: Marker? = null
     var lastReplay: TrackPoint? = null
+    var pendingFit: List<TrackPoint>? = null
+    var mapView: OsmMapView? = null
 }
 
 private class AMapOverlayHolder {
     var geometryKey: String? = null
     var replayMarker: AMapMarker? = null
     var lastReplay: TrackPoint? = null
+    var pendingFit: List<TrackPoint>? = null
+    var mapView: AMapView? = null
+    var map: AMap? = null
 }
 
 @Composable
@@ -137,19 +174,29 @@ fun MicarMap(
         return
     }
     val useAmap = mapProvider == "amap" && amapKey.isNotBlank() && amapPrivacyAgreed
-    if (useAmap) {
-        AMapComposable(
-            lines = lines,
-            amapKey = amapKey,
-            replayPoint = replayPoint,
-            modifier = boxModifier
-        )
-    } else {
-        OSMDroidComposable(
-            lines = lines,
-            replayPoint = replayPoint,
-            modifier = boxModifier
-        )
+    Box(boxModifier) {
+        if (useAmap) {
+            AMapComposable(
+                lines = lines,
+                amapKey = amapKey,
+                replayPoint = replayPoint,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            OSMDroidComposable(
+                lines = lines,
+                replayPoint = replayPoint,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        if (lines.isEmpty()) {
+            Box(
+                modifier = Modifier.fillMaxSize().background(c.surface2),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("暂无轨迹数据", style = MaterialTheme.typography.bodySmall, color = c.muted)
+            }
+        }
     }
 }
 
@@ -170,6 +217,7 @@ private fun OSMDroidComposable(
             OsmMapView(ctx).apply {
                 setTileSource(AMapPublicTileSource())
                 setMultiTouchControls(true)
+                setTilesScaledToDpi(true)
                 setBuiltInZoomControls(false)
                 zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
                 controller.setZoom(14.0)
@@ -177,6 +225,13 @@ private fun OSMDroidComposable(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
                 )
+                holder.mapView = this
+                // 首帧布局完成前 width/height 为 0，zoomToBoundingBox 会静默失效导致地图停在空白海域；
+                // 这里在尺寸就绪后补做一次定位。
+                addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                    if (v.width > 0 && v.height > 0) fitOsm(v as OsmMapView, holder)
+                }
+                runCatching { onResume() }
             }
         },
         update = { map ->
@@ -203,32 +258,21 @@ private fun OSMDroidComposable(
                             map.overlays.add(poly)
                             holder.geometryOverlays.add(poly)
                         }
-                        val startMarker = newOsmMarker(map, line.start, line.startLabel.ifBlank { "起点" }, "#2F7CF6", 12)
+                        val startMarker = newOsmMarker(map, line.start, line.startLabel.ifBlank { "起点" }, "#2F7CF6", 14)
                         map.overlays.add(startMarker)
                         holder.geometryOverlays.add(startMarker)
-                        if (line.end != line.start) {
-                            val endMarker = newOsmMarker(map, line.end, line.endLabel.ifBlank { "终点" }, "#E5484D", 12)
+                        if (!samePoint(line.end, line.start)) {
+                            val endMarker = newOsmMarker(map, line.end, line.endLabel.ifBlank { "终点" }, "#E5484D", 14)
                             map.overlays.add(endMarker)
                             holder.geometryOverlays.add(endMarker)
                         }
                     }
                     holder.geometryKey = key
                     if (all.isNotEmpty()) {
-                        map.post {
-                            runCatching {
-                                if (map.isAttachedToWindow && map.width > 0 && map.height > 0) {
-                                    val first = all.first()
-                                    val same = all.all { it.latitude == first.latitude && it.longitude == first.longitude }
-                                    if (same) {
-                                        map.controller.setCenter(first)
-                                        map.controller.setZoom(15.0)
-                                    } else {
-                                        val box = BoundingBox.fromGeoPoints(all)
-                                        map.zoomToBoundingBox(box, true, 64)
-                                    }
-                                }
-                            }
-                        }
+                        holder.pendingFit = all.map { TrackPoint(it.longitude, it.latitude) }
+                        fitOsm(map, holder)
+                    } else {
+                        holder.pendingFit = null
                     }
                     map.invalidate()
                 }
@@ -238,7 +282,7 @@ private fun OSMDroidComposable(
                     if (holder.lastReplay != rp) {
                         val marker = holder.replayMarker
                         if (marker == null) {
-                            val created = newOsmMarker(map, rp, "回放位置", "#00B8A9", 18)
+                            val created = newOsmMarker(map, rp, "回放位置", "#00B8A9", 22)
                             map.overlays.add(created)
                             holder.replayMarker = created
                         } else {
@@ -256,9 +300,31 @@ private fun OSMDroidComposable(
             }
         },
         onRelease = { map ->
-            runCatching { map.onDetach() }
+            holder.mapView = null
+            runCatching {
+                map.onPause()
+                map.onDetach()
+            }
         }
     )
+}
+
+private fun fitOsm(map: OsmMapView, holder: OsmOverlayHolder) {
+    val points = holder.pendingFit ?: return
+    if (!map.isAttachedToWindow || map.width <= 0 || map.height <= 0) return
+    holder.pendingFit = null
+    runCatching {
+        val first = points.first()
+        val same = points.all { it.lat == first.lat && it.lng == first.lng }
+        if (same) {
+            map.controller.setCenter(GeoPoint(first.lat, first.lng))
+            map.controller.setZoom(15.0)
+        } else {
+            val box = BoundingBox.fromGeoPoints(points.map { GeoPoint(it.lat, it.lng) })
+            map.zoomToBoundingBox(box, false, 64)
+        }
+        map.invalidate()
+    }
 }
 
 private fun newOsmMarker(
@@ -271,7 +337,10 @@ private fun newOsmMarker(
     val marker = Marker(map)
     marker.position = GeoPoint(p.lat, p.lng)
     marker.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-    marker.icon = circleDrawable(map.context, color, sizeDp)
+    val bmp = dotBitmap(map.context, color, sizeDp)
+    marker.icon = BitmapDrawable(map.resources, bmp).apply {
+        setBounds(0, 0, intrinsicWidth, intrinsicHeight)
+    }
     marker.title = title
     return marker
 }
@@ -287,6 +356,20 @@ private fun AMapComposable(
     val dark = LocalMicarColors.current.isDark
     val density = context.resources.displayMetrics.density
     val holder = remember { AMapOverlayHolder() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val lifecycle = lifecycleOwner.lifecycle
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> holder.mapView?.let { runCatching { it.onResume() } }
+                Lifecycle.Event.ON_PAUSE -> holder.mapView?.let { runCatching { it.onPause() } }
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
 
     AndroidView(
         modifier = modifier,
@@ -295,13 +378,23 @@ private fun AMapComposable(
                 MapsInitializer.updatePrivacyShow(ctx, true, true)
                 MapsInitializer.updatePrivacyAgree(ctx, true)
                 MapsInitializer.setApiKey(amapKey)
-                AMapView(ctx).apply {
-                    onCreate(null)
-                    layoutParams = ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
+                val view = AMapView(ctx)
+                view.onCreate(null)
+                view.layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+                holder.mapView = view
+                view.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                    if (v.width > 0 && v.height > 0) {
+                        val m = holder.map ?: return@addOnLayoutChangeListener
+                        fitAMap(v as AMapView, m, holder)
+                    }
                 }
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                    runCatching { view.onResume() }
+                }
+                view
             }.getOrElse { e ->
                 FrameLayout(ctx).apply {
                     addView(
@@ -320,6 +413,7 @@ private fun AMapComposable(
         update = { view ->
             if (view !is AMapView) return@AndroidView
             val map: AMap = runCatching { view.map }.getOrNull() ?: return@AndroidView
+            holder.map = map
             runCatching {
                 map.uiSettings.isZoomControlsEnabled = false
                 map.uiSettings.isCompassEnabled = false
@@ -349,24 +443,27 @@ private fun AMapComposable(
                             MarkerOptions()
                                 .position(LatLng(line.start.lat, line.start.lng))
                                 .title(line.startLabel.ifBlank { "起点" })
+                                .icon(BitmapDescriptorFactory.fromBitmap(dotBitmap(context, "#2F7CF6", 14)))
+                                .anchor(0.5f, 0.5f)
+                                .zIndex(20f)
                         )
-                        if (line.end != line.start) {
+                        if (!samePoint(line.end, line.start)) {
                             map.addMarker(
                                 MarkerOptions()
                                     .position(LatLng(line.end.lat, line.end.lng))
                                     .title(line.endLabel.ifBlank { "终点" })
+                                    .icon(BitmapDescriptorFactory.fromBitmap(dotBitmap(context, "#E5484D", 14)))
+                                    .anchor(0.5f, 0.5f)
+                                    .zIndex(20f)
                             )
                         }
                     }
                     holder.geometryKey = key
                     if (all.isNotEmpty()) {
-                        if (all.size == 1) {
-                            map.moveCamera(CameraUpdateFactory.newLatLngZoom(all.first(), 15f))
-                        } else {
-                            val builder = LatLngBounds.Builder()
-                            all.forEach { builder.include(it) }
-                            map.moveCamera(CameraUpdateFactory.newLatLngBounds(builder.build(), 80))
-                        }
+                        holder.pendingFit = all.map { TrackPoint(it.longitude, it.latitude) }
+                        fitAMap(view, map, holder)
+                    } else {
+                        holder.pendingFit = null
                     }
                 }
 
@@ -380,7 +477,8 @@ private fun AMapComposable(
                                 MarkerOptions()
                                     .position(pos)
                                     .title("回放位置")
-                                    .icon(BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_CYAN))
+                                    .icon(BitmapDescriptorFactory.fromBitmap(dotBitmap(context, "#00B8A9", 22)))
+                                    .anchor(0.5f, 0.5f)
                                     .zIndex(200f)
                             )
                         } else {
@@ -396,7 +494,31 @@ private fun AMapComposable(
             }
         },
         onRelease = { view ->
-            if (view is AMapView) runCatching { view.onDestroy() }
+            if (view is AMapView) {
+                holder.map = null
+                holder.mapView = null
+                runCatching {
+                    view.onPause()
+                    view.onDestroy()
+                }
+            }
         }
     )
+}
+
+private fun fitAMap(view: AMapView, map: AMap, holder: AMapOverlayHolder) {
+    val points = holder.pendingFit ?: return
+    if (view.width <= 0 || view.height <= 0) return
+    holder.pendingFit = null
+    runCatching {
+        val first = points.first()
+        val same = points.all { it.lat == first.lat && it.lng == first.lng }
+        if (same) {
+            map.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(first.lat, first.lng), 15f))
+        } else {
+            val builder = LatLngBounds.Builder()
+            points.forEach { builder.include(LatLng(it.lat, it.lng)) }
+            map.moveCamera(CameraUpdateFactory.newLatLngBounds(builder.build(), 72))
+        }
+    }
 }

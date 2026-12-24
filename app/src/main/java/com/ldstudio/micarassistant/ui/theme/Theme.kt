@@ -78,13 +78,13 @@ fun MicarTheme(
     val typography = Typography(
         displaySmall = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold, lineHeight = 32.sp),
         headlineSmall = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold, lineHeight = 26.sp),
-        titleLarge = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, lineHeight = 24.sp),
+        titleLarge = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold, lineHeight = 25.sp),
         titleMedium = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 21.sp),
         bodyLarge = TextStyle(fontSize = 14.sp, lineHeight = 21.sp),
-        bodyMedium = TextStyle(fontSize = 13.sp, lineHeight = 19.sp),
+        bodyMedium = TextStyle(fontSize = 13.5.sp, lineHeight = 20.sp),
         bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 17.sp),
-        labelMedium = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium, lineHeight = 16.sp),
-        labelSmall = TextStyle(fontSize = 11.sp, lineHeight = 15.sp)
+        labelMedium = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.Medium, lineHeight = 17.sp),
+        labelSmall = TextStyle(fontSize = 11.5.sp, lineHeight = 16.sp)
     )
 
     val view = LocalView.current
