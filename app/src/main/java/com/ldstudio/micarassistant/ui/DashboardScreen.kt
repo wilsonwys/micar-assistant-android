@@ -170,7 +170,7 @@ private fun DashboardContent(
                 if (tail != null && data.mileage.current != null) {
                     append("，累计 ${fmtNum(last, 0)} km；当月月报未生成，末段虚线按实时总里程 ${fmtNum(data.mileage.current, 0)} km 衔接（差额 ${fmtNum(data.mileage.current - last, 0)} km 为当月尚未汇总的里程）")
                 }
-                append("。")
+                append("。在曲线上按住或左右滑动可查看每日累计里程。")
             }
         } else "同步月度统计后即可生成累计里程曲线。"
         NoteText(note)
@@ -178,13 +178,13 @@ private fun DashboardContent(
 
     // 近 12 个月里程
     MicarCard(modifier = Modifier.fillMaxWidth()) {
-        SectionTitle("近 12 个月里程（km）")
+        SectionTitle("月度里程趋势（km）")
         Spacer(Modifier.height(6.dp))
-        val bars = data.months.takeLast(12).map { m ->
+        val bars = data.months.map { m ->
             val label = if (m.month.length >= 6) "${m.month.substring(2, 4)}/${m.month.substring(4, 6)}" else m.month
             label to (m.monthMileage ?: 0.0)
         }
-        BarChart(items = bars, unit = " km", maxBars = 12)
+        BarChart(items = bars, unit = " km")
     }
 
     // 车辆与同步

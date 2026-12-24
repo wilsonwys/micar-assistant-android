@@ -80,7 +80,7 @@ class DataRepository(
             val obj = parseObj(row.rawJson) ?: return@mapNotNull null
             val parsed = DataParsers.parseMonthStats(obj)
             if (parsed.month.isBlank()) parsed.copy(month = row.bizKey) else parsed
-        }.sortedBy { it.month }
+        }.sortedBy { it.month }.distinctBy { it.month }
     }
 
     suspend fun loadCharges(limit: Int = 400): List<ChargeRecord> {
@@ -88,6 +88,7 @@ class DataRepository(
             val obj = parseObj(row.rawJson) ?: return@mapNotNull null
             DataParsers.parseChargeRecord(obj, row.occurredOn)
         }.sortedByDescending { it.startTime ?: 0L }
+            .distinctBy { if (it.chargeId.isNotBlank()) it.chargeId else "${it.startTime}_${it.energy}" }
     }
 
     suspend fun loadTripSummaries(limit: Int = 60): List<TripSummary> {
@@ -108,7 +109,7 @@ class DataRepository(
             val obj = parseObj(row.rawJson) ?: return@mapNotNull null
             val parsed = DataParsers.parseTripDetail(obj)
             if (parsed.tripId.isBlank()) parsed.copy(tripId = row.bizKey) else parsed
-        }.sortedByDescending { it.startTime ?: 0L }
+        }.sortedByDescending { it.startTime ?: 0L }.distinctBy { it.tripId }
     }
 
     private suspend fun loadSlimTracks(limit: Int = 2000): Map<String, List<TrackPoint>> {

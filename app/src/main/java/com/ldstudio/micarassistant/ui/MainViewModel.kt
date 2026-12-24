@@ -89,6 +89,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private var qrJob: Job? = null
     private var syncJob: Job? = null
+    private var detailJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -175,8 +176,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectTrip(tripId: String) {
+        detailJob?.cancel()
         _state.update { it.copy(selectedTripId = tripId, selectedTripData = null, selectedTripLoading = true) }
-        viewModelScope.launch(Dispatchers.IO) {
+        detailJob = viewModelScope.launch(Dispatchers.IO) {
             val data = runCatching { repo.loadTripDetail(tripId) }.getOrNull()
             if (_state.value.selectedTripId == tripId) {
                 _state.update { it.copy(selectedTripData = data, selectedTripLoading = false) }

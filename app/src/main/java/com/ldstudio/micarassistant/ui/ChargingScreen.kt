@@ -81,7 +81,7 @@ private fun ChargingContent(state: AppUiState, data: ChargingData) {
         m.entries.sortedBy { it.key }.map { (k, v) ->
             val label = if (k.length >= 7) "${k.substring(2, 4)}/${k.substring(5, 7)}" else k
             label to v
-        }.takeLast(12)
+        }
     }
 
     LazyColumn(
@@ -115,7 +115,7 @@ private fun ChargingContent(state: AppUiState, data: ChargingData) {
             MicarCard(modifier = Modifier.fillMaxWidth()) {
                 SectionTitle("月度充电电量（kWh）")
                 Spacer(Modifier.height(6.dp))
-                BarChart(items = byMonth, unit = " kWh", maxBars = 12)
+                BarChart(items = byMonth, unit = " kWh")
             }
         }
         if (shown.isEmpty()) {

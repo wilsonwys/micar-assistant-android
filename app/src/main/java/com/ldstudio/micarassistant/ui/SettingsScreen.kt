@@ -82,6 +82,7 @@ fun SettingsScreen(
     val dashboard = state.dashboard
     var amapKeyInput by remember(settings.amapKey) { mutableStateOf(settings.amapKey) }
     var showClearConfirm by remember { mutableStateOf(false) }
+    var clearConfirmInput by remember { mutableStateOf("") }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -248,7 +249,10 @@ fun SettingsScreen(
                 )
                 SecondaryButton(
                     text = "清空本地数据",
-                    onClick = { showClearConfirm = true },
+                    onClick = {
+                        clearConfirmInput = ""
+                        showClearConfirm = true
+                    },
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -413,18 +417,65 @@ fun SettingsScreen(
     }
 
     if (showClearConfirm) {
+        val confirmPhrase = "确认清空本地数据"
+        val canClear = clearConfirmInput.trim() == confirmPhrase
         AlertDialog(
-            onDismissRequest = { showClearConfirm = false },
+            onDismissRequest = {
+                showClearConfirm = false
+                clearConfirmInput = ""
+            },
             containerColor = c.surface,
             title = { Text("清空本地数据", color = c.text) },
-            text = { Text("将删除全部已同步的原始记录、车辆快照与同步游标，保留小米账号绑定。此操作不可恢复，建议先导出备份。", color = c.text2) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "将删除全部已同步的原始记录、车辆快照与同步游标，保留小米账号绑定。此操作不可恢复，建议先导出备份。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = c.text2
+                    )
+                    Text(
+                        "请输入「$confirmPhrase」以确认：",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.muted
+                    )
+                    OutlinedTextField(
+                        value = clearConfirmInput,
+                        onValueChange = { clearConfirmInput = it },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text(confirmPhrase, color = c.muted) },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = c.danger,
+                            unfocusedBorderColor = c.border,
+                            focusedTextColor = c.text,
+                            unfocusedTextColor = c.text,
+                            cursorColor = c.danger,
+                            focusedLabelColor = c.danger,
+                            unfocusedLabelColor = c.muted
+                        )
+                    )
+                }
+            },
             confirmButton = {
-                TextButton(onClick = { showClearConfirm = false; vm.clearData() }) {
-                    Text("确认清空", color = c.danger)
+                TextButton(
+                    enabled = canClear,
+                    onClick = {
+                        showClearConfirm = false
+                        clearConfirmInput = ""
+                        vm.clearData()
+                    }
+                ) {
+                    Text(
+                        "确认清空",
+                        color = if (canClear) c.danger else c.muted.copy(alpha = 0.5f)
+                    )
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showClearConfirm = false }) { Text("取消", color = c.muted) }
+                TextButton(onClick = {
+                    showClearConfirm = false
+                    clearConfirmInput = ""
+                }) { Text("取消", color = c.muted) }
             }
         )
     }

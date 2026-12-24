@@ -57,7 +57,7 @@ private fun EfficiencyContent(state: AppUiState, data: EfficiencyData, onOpenTri
     val c = LocalMicarColors.current
     val ex = data.extremes
     val monthsAsc = data.months.sortedBy { it.month }
-    val bars = monthsAsc.takeLast(14).map { m ->
+    val bars = monthsAsc.map { m ->
         val label = if (m.month.length >= 6) "${m.month.substring(2, 4)}/${m.month.substring(4, 6)}" else m.month
         label to (m.monthMileage ?: 0.0)
     }
@@ -89,7 +89,7 @@ private fun EfficiencyContent(state: AppUiState, data: EfficiencyData, onOpenTri
             MicarCard(modifier = Modifier.fillMaxWidth()) {
                 SectionTitle("月度里程趋势（km）")
                 Spacer(Modifier.height(6.dp))
-                BarChart(items = bars, unit = " km", maxBars = 14)
+                BarChart(items = bars, unit = " km")
             }
         }
         if (monthsAsc.isEmpty()) {

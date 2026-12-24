@@ -1,5 +1,6 @@
 package com.ldstudio.micarassistant.ui
 
+import android.os.SystemClock
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -31,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ldstudio.micarassistant.core.TimeUtil
 import com.ldstudio.micarassistant.domain.GeoUtils
+import com.ldstudio.micarassistant.domain.ReplayPath
 import com.ldstudio.micarassistant.domain.TrackLine
 import com.ldstudio.micarassistant.domain.TrackPoint
 import com.ldstudio.micarassistant.domain.TripDetail
@@ -196,45 +199,26 @@ private fun TripsListTab(state: AppUiState, vm: MainViewModel, data: TripsData) 
 
     // 选中行程轨迹（优先全量轨迹）
     val fullTrack = state.selectedTripData?.takeIf { it.detail?.tripId == selectedId }?.fullTrack ?: emptyList()
-    val trackPts = if (fullTrack.isNotEmpty()) fullTrack else data.tracks[selectedId] ?: emptyList()
-    val lines = if (trackPts.isNotEmpty()) {
-        listOf(
-            TrackLine(
-                tripId = selectedId,
-                points = trackPts,
-                start = trackPts.first(),
-                end = trackPts.last(),
-                startLabel = selectedDetail?.startLocation ?: "",
-                endLabel = selectedDetail?.endLocation ?: "",
-                selected = true,
-                weight = 3f,
-                opacity = 1f
-            )
-        )
-    } else emptyList()
-
-    // 轨迹回放
-    var replaying by remember { mutableStateOf(false) }
-    var replayPoint by remember { mutableStateOf<TrackPoint?>(null) }
-    var replayNonce by remember { mutableIntStateOf(0) }
-    LaunchedEffect(replaying, selectedId, replayNonce) {
-        if (!replaying) return@LaunchedEffect
-        val pts = trackPts
-        if (pts.size < 2) {
-            replaying = false
-            return@LaunchedEffect
-        }
-        var i = 0
-        while (isActive && i < pts.size) {
-            replayPoint = pts[i]
-            i++
-            delay(120)
-        }
-        replaying = false
+    val trackPts = remember(fullTrack, data.tracks, selectedId) {
+        if (fullTrack.isNotEmpty()) fullTrack else data.tracks[selectedId] ?: emptyList()
     }
-    LaunchedEffect(selectedId) {
-        replaying = false
-        replayPoint = null
+    val displayPts = remember(trackPts) { limitTrackForMap(trackPts, 4000) }
+    val lines = remember(displayPts, selectedId, selectedDetail?.startLocation, selectedDetail?.endLocation) {
+        if (displayPts.isNotEmpty()) {
+            listOf(
+                TrackLine(
+                    tripId = selectedId,
+                    points = displayPts,
+                    start = displayPts.first(),
+                    end = displayPts.last(),
+                    startLabel = selectedDetail?.startLocation ?: "",
+                    endLabel = selectedDetail?.endLocation ?: "",
+                    selected = true,
+                    weight = 3f,
+                    opacity = 1f
+                )
+            )
+        } else emptyList()
     }
 
     val totalKm = filtered.sumOf { it.km }
@@ -298,67 +282,12 @@ private fun TripsListTab(state: AppUiState, vm: MainViewModel, data: TripsData) 
             }
         }
         item {
-            MicarCard(modifier = Modifier.fillMaxWidth()) {
-                SectionTitle(
-                    "行程轨迹地图",
-                    meta = if (state.settings.mapEnabled) {
-                        if (state.settings.mapProvider == "amap" && state.settings.amapKey.isNotBlank() && state.settings.amapPrivacyAgreed) "高德官方 SDK" else "高德公开瓦片"
-                    } else "已关闭"
-                )
-                Spacer(Modifier.height(8.dp))
-                MicarMap(
-                    lines = lines,
-                    mapEnabled = state.settings.mapEnabled,
-                    mapProvider = state.settings.mapProvider,
-                    amapKey = state.settings.amapKey,
-                    amapPrivacyAgreed = state.settings.amapPrivacyAgreed,
-                    replayPoint = replayPoint,
-                    height = 240
-                )
-                if (state.settings.mapEnabled && state.settings.mapProvider == "amap" &&
-                    (state.settings.amapKey.isBlank() || !state.settings.amapPrivacyAgreed)
-                ) {
-                    Spacer(Modifier.height(6.dp))
-                    NoteText("高德官方 SDK 未配置 Key 或未同意隐私合规，已自动使用公开瓦片。")
-                }
-                if (state.settings.mapEnabled && state.settings.replayEnabled && trackPts.size >= 2) {
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text("轨迹回放", style = MaterialTheme.typography.bodySmall, color = c.muted)
-                        SecondaryButton(
-                            text = if (replaying) "暂停" else "播放",
-                            onClick = {
-                                if (replaying) {
-                                    replaying = false
-                                } else {
-                                    replayPoint = null
-                                    replayNonce++
-                                    replaying = true
-                                }
-                            }
-                        )
-                        SecondaryButton(
-                            text = "重播",
-                            onClick = {
-                                replayPoint = null
-                                replayNonce++
-                                replaying = true
-                            }
-                        )
-                        if (replayPoint != null) {
-                            Text(
-                                "回放中",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = c.data
-                            )
-                        }
-                    }
-                }
-            }
+            TripMapCard(
+                state = state,
+                selectedId = selectedId,
+                lines = lines,
+                trackPts = trackPts
+            )
         }
         item {
             TripDetailCard(
@@ -462,6 +391,134 @@ private fun TripCard(trip: TripDetail, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
+private fun limitTrackForMap(points: List<TrackPoint>, maxPoints: Int): List<TrackPoint> {
+    if (points.size <= maxPoints || maxPoints < 2) return points
+    val out = ArrayList<TrackPoint>(maxPoints)
+    val step = (points.size - 1).toDouble() / (maxPoints - 1).toDouble()
+    for (i in 0 until maxPoints) {
+        out.add(points[(i * step).toInt().coerceIn(0, points.lastIndex)])
+    }
+    if (out.last() != points.last()) out[out.lastIndex] = points.last()
+    return out
+}
+
+@Composable
+private fun TripMapCard(
+    state: AppUiState,
+    selectedId: String,
+    lines: List<TrackLine>,
+    trackPts: List<TrackPoint>
+) {
+    val c = LocalMicarColors.current
+    val replayPath = remember(trackPts) { ReplayPath.build(trackPts) }
+    var playing by remember { mutableStateOf(false) }
+    var progress by remember { mutableFloatStateOf(0f) }
+    var replayNonce by remember { mutableIntStateOf(0) }
+    var ended by remember { mutableStateOf(false) }
+
+    LaunchedEffect(selectedId, replayPath) {
+        playing = false
+        progress = 0f
+        ended = false
+    }
+    LaunchedEffect(playing, replayNonce) {
+        if (!playing) return@LaunchedEffect
+        val path = replayPath
+        if (path == null || path.size < 2) {
+            playing = false
+            return@LaunchedEffect
+        }
+        ended = false
+        val duration = (path.size * 120L).coerceIn(4000L, 20000L)
+        val base = progress.coerceIn(0f, 0.999f)
+        val start = SystemClock.elapsedRealtime()
+        while (isActive && playing) {
+            delay(33)
+            val elapsed = SystemClock.elapsedRealtime() - start
+            val next = base + elapsed.toFloat() / duration.toFloat()
+            progress = next.coerceAtMost(1f)
+            if (progress >= 1f) {
+                playing = false
+                ended = true
+                break
+            }
+        }
+    }
+    val canReplay = replayPath != null && replayPath.size >= 2
+    val showMarker = canReplay && (playing || progress > 0f)
+    val replayPoint = if (showMarker) replayPath?.pointAt(progress) else null
+    val statusText = when {
+        playing -> "回放中 ${(progress * 100).toInt()}%"
+        ended || progress >= 1f -> "回放结束"
+        progress > 0f -> "已暂停"
+        else -> "点击播放"
+    }
+
+    MicarCard(modifier = Modifier.fillMaxWidth()) {
+        SectionTitle(
+            "行程轨迹地图",
+            meta = if (state.settings.mapEnabled) {
+                if (state.settings.mapProvider == "amap" && state.settings.amapKey.isNotBlank() && state.settings.amapPrivacyAgreed) "高德官方 SDK" else "高德公开瓦片"
+            } else "已关闭"
+        )
+        Spacer(Modifier.height(8.dp))
+        MicarMap(
+            lines = lines,
+            mapEnabled = state.settings.mapEnabled,
+            mapProvider = state.settings.mapProvider,
+            amapKey = state.settings.amapKey,
+            amapPrivacyAgreed = state.settings.amapPrivacyAgreed,
+            replayPoint = replayPoint,
+            height = 240
+        )
+        if (state.settings.mapEnabled && state.settings.mapProvider == "amap" &&
+            (state.settings.amapKey.isBlank() || !state.settings.amapPrivacyAgreed)
+        ) {
+            Spacer(Modifier.height(6.dp))
+            NoteText("高德官方 SDK 未配置 Key 或未同意隐私合规，已自动使用公开瓦片。")
+        }
+        if (state.settings.mapEnabled && state.settings.replayEnabled && canReplay) {
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("轨迹回放", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                SecondaryButton(
+                    text = if (playing) "暂停" else if (ended || progress >= 1f) "重播" else "播放",
+                    onClick = {
+                        if (playing) {
+                            playing = false
+                        } else {
+                            if (ended || progress >= 1f) {
+                                progress = 0f
+                                ended = false
+                            }
+                            replayNonce++
+                            playing = true
+                        }
+                    }
+                )
+                SecondaryButton(
+                    text = "重播",
+                    onClick = {
+                        progress = 0f
+                        ended = false
+                        replayNonce++
+                        playing = true
+                    }
+                )
+                Text(
+                    statusText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (playing) c.data else c.muted
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun TripDetailCard(detail: TripDetail?, loading: Boolean, fullTrackSize: Int) {
     val c = LocalMicarColors.current
@@ -531,6 +588,53 @@ private fun PerfRow(title: String, items: List<String>) {
 }
 
 @Composable
+private fun FootprintDayRow(
+    day: String,
+    group: List<TripDetail>,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val c = LocalMicarColors.current
+    val gKm = group.sumOf { it.km }
+    val gMin = group.sumOf { it.minutes }
+    val gAvg = if (gMin > 0) gKm / (gMin / 60.0) else 0.0
+    val gMax = group.maxOfOrNull { it.maxSpeed ?: 0.0 } ?: 0.0
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Checkbox(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = CheckboxDefaults.colors(
+                checkedColor = c.accent,
+                uncheckedColor = c.border,
+                checkmarkColor = c.accentInk
+            )
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    "${TimeUtil.formatDay(day)}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.text,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text("${fmtNum(gKm, 1)} km", style = MaterialTheme.typography.bodyMedium, color = c.data)
+            }
+            Text(
+                "${group.size} 次行程 · 平均 ${fmtNum(gAvg, 1)} km/h · 最高 ${fmtNum(gMax, 0)} km/h",
+                style = MaterialTheme.typography.labelSmall,
+                color = c.muted
+            )
+        }
+    }
+}
+
+@Composable
 private fun FootprintTab(state: AppUiState, data: TripsData) {
     val c = LocalMicarColors.current
     val details = data.details
@@ -589,6 +693,7 @@ private fun FootprintTab(state: AppUiState, data: TripsData) {
         }
         m.entries.sortedByDescending { it.value }.take(12)
     }
+    val dayScroll = rememberScrollState()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -647,79 +752,68 @@ private fun FootprintTab(state: AppUiState, data: TripsData) {
                         enabled = days.isNotEmpty()
                     )
                 }
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("每日行程", style = MaterialTheme.typography.titleMedium, color = c.text)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            "全选",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = c.accent,
-                            modifier = Modifier.clickable { selectedDays = filteredDays.toSet() }
-                        )
-                        Text(
-                            "反选",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = c.accent,
-                            modifier = Modifier.clickable {
-                                selectedDays = filteredDays.filter { !effectiveSelected.contains(it) }.toSet()
-                            }
-                        )
-                        Text(
-                            "取消",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = c.accent,
-                            modifier = Modifier.clickable { selectedDays = emptySet() }
-                        )
-                    }
-                }
             }
         }
         if (filteredDays.isEmpty()) {
             item { EmptyBox("当前筛选范围内暂无行程") }
         } else {
-            items(filteredDays, key = { it }) { d ->
-                val group = dayGroups[d] ?: emptyList()
-                val gKm = group.sumOf { it.km }
-                val gMin = group.sumOf { it.minutes }
-                val gAvg = if (gMin > 0) gKm / (gMin / 60.0) else 0.0
-                val gMax = group.maxOfOrNull { it.maxSpeed ?: 0.0 } ?: 0.0
-                val checked = effectiveSelected.contains(d)
+            item {
                 MicarCard(modifier = Modifier.fillMaxWidth(), padding = 10.dp) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(
-                            checked = checked,
-                            onCheckedChange = { on ->
-                                selectedDays = if (on) effectiveSelected + d else effectiveSelected - d
-                            },
-                            colors = CheckboxDefaults.colors(
-                                checkedColor = c.accent,
-                                uncheckedColor = c.border,
-                                checkmarkColor = c.accentInk
-                            )
-                        )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    "${TimeUtil.formatDay(d)}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = c.text,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text("${fmtNum(gKm, 1)} km", style = MaterialTheme.typography.bodyMedium, color = c.data)
-                            }
+                            Text("每日行程", style = MaterialTheme.typography.titleMedium, color = c.text)
                             Text(
-                                "${group.size} 次行程 · 平均 ${fmtNum(gAvg, 1)} km/h · 最高 ${fmtNum(gMax, 0)} km/h",
+                                "共 ${filteredDays.size} 天" + if (filteredDays.size > 5) " · 上下滑动查看" else "",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = c.muted
                             )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                "全选",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = c.accent,
+                                modifier = Modifier.clickable { selectedDays = filteredDays.toSet() }
+                            )
+                            Text(
+                                "反选",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = c.accent,
+                                modifier = Modifier.clickable {
+                                    selectedDays = filteredDays.filter { !effectiveSelected.contains(it) }.toSet()
+                                }
+                            )
+                            Text(
+                                "取消",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = c.accent,
+                                modifier = Modifier.clickable { selectedDays = emptySet() }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 340.dp)
+                            .verticalScroll(dayScroll)
+                    ) {
+                        filteredDays.forEachIndexed { idx, d ->
+                            FootprintDayRow(
+                                day = d,
+                                group = dayGroups[d] ?: emptyList(),
+                                checked = effectiveSelected.contains(d),
+                                onCheckedChange = { on ->
+                                    selectedDays = if (on) effectiveSelected + d else effectiveSelected - d
+                                }
+                            )
+                            if (idx < filteredDays.lastIndex) {
+                                androidx.compose.material3.HorizontalDivider(color = c.borderSoft)
+                            }
                         }
                     }
                 }
