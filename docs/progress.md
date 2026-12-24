@@ -1,19 +1,19 @@
 # 米车助手 Android · 开发进度
 
-> 最后更新：2026-12-24（v1.0.2）
+> 最后更新：2026-12-24（v1.0.3）
 
 ## 1. 当前状态
 
 | 项 | 状态 |
 |---|---|
-| 版本 | 1.0.2（versionCode 3） |
+| 版本 | 1.0.3（versionCode 4） |
 | 构建 | `assembleDebug` / `assembleRelease` 通过 |
-| 单元测试 | 14 项通过（时间/车况/里程曲线/行程之最/协议解析） |
+| 单元测试 | 16 项通过（时间/车况/里程曲线/行程之最/协议解析） |
 | 真机扫码联调 | 未完成（沙箱无小米账号与真机，需要安装 APK 实测） |
 | 高德官方 SDK 实机验证 | 未完成（需要用户 Key 与绑定 SHA1 的真机验证） |
 | 签名 | 已生成本地 release keystore（不入 git），产出正式签名 APK（v2 签名校验通过） |
 | Git | 本地仓库，已提交源码/文档，排除敏感文件（首个提交 `80025e2`） |
-| 交付 APK | `/workspace/米车助手-v1.0.2.apk`（每次构建删除旧 APK，只保留最新版本） |
+| 交付 APK | `/workspace/米车助手-v1.0.3.apk`（每次构建删除旧 APK，只保留最新版本） |
 
 ## 2. 已完成的开发阶段
 
@@ -51,7 +51,12 @@
 - 高德 SDK 初始化前调用 `MapsInitializer.updatePrivacyShow/updatePrivacyAgree/setApiKey`。
 - 高德 Key 绑定包名与签名 SHA1，设置页实时读取当前包名与签名 SHA1 展示。
 
-### 3.4 登录与鉴权要点（v1.0.1 修复）
+### 3.4 登录与鉴权要点（v1.0.1–v1.0.3 修复）
+- 真机验证发现：生成二维码后把 App 切到后台再扫码会提示"二维码已过期"，小窗不切后台则可扫码成功 → 原因是系统冻结后台进程/网络导致 `lp` 长轮询中断，二维码票据被服务端作废。v1.0.3 起扫码等待期间启动 `QrSessionService`（dataSync 前台服务）保活，成功/取消/过期时停止。
+- 业务请求已对齐公开实现 `xiaomicartoken` 与 `micar_homeassistant`：Cookie 补 `mobileId/ph/slh/ssecurity`，请求头补 `request-source: app`、`mobileid` 与 `device*` 设备信息。
+- 401 恢复阶梯（`SyncEngine.recoverFrom401`）：`loginDevice` 注册设备 → 设备列表 `/v3/device/user/list` 取手机设备号 → 带 `clientSign=Base64(SHA1("nonce=<nonce>&<ssecurity>"))` 的静默续期 → 逐个尝试备用 `cUserId` 候选。不再在同步开始前主动续期覆盖刚扫码拿到的 token。
+- `qrPoll` 以会话方式把 `lp` 响应 Cookie 带入后续跳转；`cUserId` 优先级与网页版一致（最终回调 Cookie → `lp` 响应字段），其余来源仅作 401 备用候选。
+- 登录页底部"诊断日志"：记录请求状态、Cookie 名与长度、token 前缀长度、错误响应体片段（均已脱敏），排查时可复制发给开发者。
 - `qrInit` 的 `qs` 必须与网页版一致：传预编码值 `%3Fsid%3D...%26_json%3Dtrue`，经 URL 编码后最终为 `qs=%253F...`（单次编码会导致扫码/换票失败）。
 - `refreshAuth` 跟随 `location` 时必须携带 `passToken/userId/deviceId` Cookie；只跟随不带 Cookie 会把有效 `serviceToken` 覆盖为无效值，业务接口全部 HTTP 401。
 - 跳转链路里只以最终响应的 `Set-Cookie` 优先，`cUserId` 需取长 ID（非 `passToken` 的短数字 uid）。
@@ -66,7 +71,7 @@
 ## 4. 测试与验证
 
 已通过：
-- `./gradlew :app:testDebugUnitTest`：14 项测试通过。
+- `./gradlew :app:testDebugUnitTest`：16 项测试通过。
 - `./gradlew :app:assembleDebug`：Debug APK 构建通过。
 - `./gradlew :app:assembleRelease`：Release 签名 APK 构建通过。
 
@@ -108,6 +113,7 @@
 
 | 日期 | 版本 | commit | 内容 |
 |---|---|---|---|
+| 2026-12-24 | 1.0.3 | 938a0fe | 扫码后台保活；业务请求补齐设备头与 Cookie；401 自动恢复阶梯；脱敏诊断日志 |
 | 2026-12-24 | 1.0.2 | a562fa0 | 对齐网页版 qrInit：qs 双重编码与 Accept 请求头，修复扫码提示过期；新增 URL 单测 |
 | 2026-12-24 | 1.0.1 | d91b19f | 修复登录续期丢失 Cookie 与长轮询中断导致的 401/二维码失效；401 提示重新扫码 |
 | 2026-12-24 | 1.0.0 | 80025e2 | 首个正式版本：登录/同步/全部只读页面/地图/备份/主题/关于与更新日志 |

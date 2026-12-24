@@ -25,6 +25,17 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.3",
+            commit = "938a0fe",
+            date = "2026-12-24",
+            changes = listOf(
+                "扫码等待期间前台保活，切到小米汽车 App 扫码不再提示二维码过期",
+                "业务请求补齐设备信息与 Cookie，对齐手机 App 请求方式",
+                "登录后 401 自动恢复：设备注册、设备号续期、clientSign 与备用 cUserId 重试",
+                "新增脱敏诊断日志，可在登录页查看和复制"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.2",
             commit = "a562fa0",
             date = "2026-12-24",
