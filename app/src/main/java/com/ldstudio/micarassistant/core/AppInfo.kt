@@ -25,6 +25,15 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.2",
+            commit = "a562fa0",
+            date = "2026-12-24",
+            changes = listOf(
+                "扫码登录参数 qs 与网页版完全对齐，修复扫码提示已过期",
+                "请求头补齐 Accept，与网页版请求保持一致"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.1",
             commit = "d91b19f",
             date = "2026-12-24",
