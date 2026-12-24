@@ -1,0 +1,562 @@
+package com.ldstudio.micarassistant.data.sync
+
+import android.os.SystemClock
+import com.ldstudio.micarassistant.core.Constants
+import com.ldstudio.micarassistant.core.Sources
+import com.ldstudio.micarassistant.core.SyncPhases
+import com.ldstudio.micarassistant.core.TimeUtil
+import com.ldstudio.micarassistant.core.arr
+import com.ldstudio.micarassistant.core.long
+import com.ldstudio.micarassistant.core.num
+import com.ldstudio.micarassistant.core.obj
+import com.ldstudio.micarassistant.core.str
+import com.ldstudio.micarassistant.data.local.MicarDatabase
+import com.ldstudio.micarassistant.data.local.RawRecordEntity
+import com.ldstudio.micarassistant.data.local.SyncStateEntity
+import com.ldstudio.micarassistant.data.local.VehicleEntity
+import com.ldstudio.micarassistant.data.remote.NotBoundException
+import com.ldstudio.micarassistant.data.remote.XiaomiAuth
+import com.ldstudio.micarassistant.data.remote.XiaomiClient
+import com.ldstudio.micarassistant.data.secure.CredentialStore
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import java.util.UUID
+
+@Serializable
+data class SyncCursor(
+    val phase: String = SyncPhases.CARS,
+    val vid: String = "",
+    val months: List<String> = emptyList(),
+    val monthIdx: Int = 0,
+    val chargeMonths: List<String> = emptyList(),
+    val chargeIdx: Int = 0,
+    val doneChargeMonths: List<String> = emptyList(),
+    val activeDays: List<String> = emptyList(),
+    val dayIdx: Int = 0,
+    val pendingTrips: List<String> = emptyList(),
+    val emptyDays: List<String> = emptyList(),
+    val lastRun: Long? = null,
+    val lastOk: Long? = null,
+    val lastError: String? = null,
+    val records: Int = 0
+)
+
+data class SyncUiState(
+    val running: Boolean = false,
+    val phase: String = SyncPhases.CARS,
+    val message: String = "",
+    val records: Int = 0,
+    val lastOk: Long? = null,
+    val lastRun: Long? = null,
+    val lastError: String? = null,
+    val completed: Boolean = false
+)
+
+data class SyncRunResult(
+    val completed: Boolean,
+    val busy: Boolean = false,
+    val cursor: SyncCursor
+)
+
+class SyncEngine(
+    private val db: MicarDatabase,
+    private val client: XiaomiClient,
+    private val credentials: CredentialStore
+) {
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val mutex = Mutex()
+    private val rawDao = db.rawRecordDao()
+    private val stateDao = db.syncStateDao()
+    private val vehicleDao = db.vehicleDao()
+
+    private val _state = MutableStateFlow(SyncUiState())
+    val state: StateFlow<SyncUiState> = _state.asStateFlow()
+
+    fun hasAuth(): Boolean = credentials.load() != null
+
+    fun currentAuth(): XiaomiAuth? = credentials.load()
+
+    suspend fun loadCursor(): SyncCursor {
+        val raw = stateDao.get(CURSOR_KEY) ?: return SyncCursor()
+        return runCatching { json.decodeFromString<SyncCursor>(raw) }.getOrDefault(SyncCursor())
+    }
+
+    private suspend fun saveCursor(cursor: SyncCursor) {
+        stateDao.put(SyncStateEntity(CURSOR_KEY, json.encodeToString(cursor), System.currentTimeMillis()))
+    }
+
+    private suspend fun exists(source: String, bizKey: String): Boolean = rawDao.byKey(source, bizKey) != null
+
+    private fun formatDate(raw: String?): String? {
+        if (raw.isNullOrBlank()) return null
+        val s = raw.trim()
+        if (Regex("^\\d{8}$").matches(s)) return "${s.take(4)}-${s.substring(4, 6)}-${s.substring(6, 8)}"
+        if (Regex("^\\d{6}$").matches(s)) return "${s.take(4)}-${s.substring(4, 6)}"
+        if (Regex("^\\d{4}-\\d{2}-\\d{2}").containsMatchIn(s)) return s.take(10)
+        if (Regex("^\\d{4}-\\d{2}$").matches(s)) return s
+        val t = TimeUtil.parseTime(s) ?: return null
+        return TimeUtil.formatDate(t)
+    }
+
+    private fun metaFor(source: String, obj: JsonObject, vid: String?): Pair<String, String?> {
+        val d = obj.obj("data") ?: obj
+        var bizKey = ""
+        var occurredOn: String? = null
+        when (source) {
+            Sources.CARS -> {
+                bizKey = client.decodeVid(obj).ifBlank {
+                    obj.str("carPlate") ?: obj.str("carName") ?: ""
+                }
+            }
+            Sources.TRIP_MONTHS -> bizKey = "catalog"
+            Sources.MONTH_STATS -> {
+                bizKey = obj.str("month") ?: d.str("month") ?: vid ?: ""
+                occurredOn = formatDate(bizKey)
+            }
+            Sources.DATA_PAGE -> bizKey = "summary"
+            Sources.TRIP_LIST -> {
+                bizKey = obj.str("dayStr") ?: obj.str("tripId") ?: ""
+                occurredOn = formatDate(obj.str("dayStr") ?: obj.str("tripStartTime") ?: obj.str("startTime"))
+            }
+            Sources.TRIP_DETAIL, Sources.TRIP_TRACK -> {
+                bizKey = obj.str("tripId") ?: d.str("tripId") ?: ""
+                occurredOn = formatDate(obj.str("tripStartTime") ?: obj.str("startTime") ?: obj.str("createTime"))
+            }
+            Sources.CHARGE_MONTHS -> bizKey = "months"
+            Sources.CHARGE_MONTH -> {
+                bizKey = obj.str("month") ?: ""
+                occurredOn = formatDate(bizKey)
+            }
+            Sources.CHARGE_RECORD -> {
+                bizKey = obj.str("chargeId") ?: "${obj.str("startTime")}_${obj.str("energy")}"
+                occurredOn = formatDate(obj.str("startTime"))
+            }
+            Sources.PARKING -> bizKey = "parking"
+            Sources.STATUS -> bizKey = "latest"
+            else -> {
+                for (k in listOf("tripId", "chargeId", "id", "recordId", "month", "date")) {
+                    val v = obj.str(k)
+                    if (!v.isNullOrBlank()) {
+                        bizKey = v
+                        break
+                    }
+                }
+                occurredOn = formatDate(
+                    obj.str("date") ?: obj.str("startTime") ?: obj.str("day")
+                        ?: obj.str("month") ?: obj.str("statisticsMonth")
+                )
+            }
+        }
+        if (bizKey.isBlank()) bizKey = "${vid ?: ""}:${occurredOn ?: UUID.randomUUID()}"
+        return bizKey to occurredOn
+    }
+
+    suspend fun saveRaw(source: String, obj: JsonObject, vid: String? = null): String {
+        val (bizKey, occurredOn) = metaFor(source, obj, vid)
+        val now = System.currentTimeMillis()
+        rawDao.upsert(
+            RawRecordEntity(
+                source = source,
+                bizKey = bizKey,
+                vid = vid,
+                occurredOn = occurredOn,
+                rawJson = obj.toString(),
+                firstSeen = now,
+                updatedAt = now
+            )
+        )
+        return bizKey
+    }
+
+    suspend fun saveRawElement(source: String, element: JsonElement, vid: String? = null) {
+        if (element is JsonObject) saveRaw(source, element, vid)
+    }
+
+    suspend fun saveVehicle(car: JsonObject): String {
+        val vid = client.decodeVid(car)
+        if (vid.isBlank()) return ""
+        val now = System.currentTimeMillis()
+        vehicleDao.upsert(
+            VehicleEntity(
+                vid = vid,
+                carModel = car.str("carModel") ?: "",
+                carPlate = car.str("carPlate") ?: "",
+                vin = car.str("vin") ?: "",
+                rawJson = car.toString(),
+                updatedAt = now
+            )
+        )
+        return vid
+    }
+
+    private fun expandTripMonths(list: List<JsonElement>): List<String> {
+        val out = mutableListOf<String>()
+        for (e in list) {
+            val y = e as? JsonObject ?: continue
+            val year = y.str("year") ?: continue
+            for (m in y.arr("months")) {
+                val mv = m.toString().trim('"')
+                if (mv.isNotBlank()) out.add(year + mv.padStart(2, '0'))
+            }
+        }
+        return out.distinct().sorted()
+    }
+
+    private fun expandChargeMonths(d: JsonObject?): List<String> {
+        if (d == null) return emptyList()
+        val beginYear = d.long("beginYear") ?: return emptyList()
+        val endYear = d.long("endYear") ?: return emptyList()
+        val beginMonth = d.long("beginMonth") ?: 1L
+        val endMonth = d.long("endMonth") ?: 12L
+        val begin = beginYear * 12 + beginMonth
+        val end = endYear * 12 + endMonth
+        val out = mutableListOf<String>()
+        var v = minOf(begin, end)
+        while (v <= maxOf(begin, end)) {
+            val y = (v - 1) / 12
+            val m = ((v - 1) % 12) + 1
+            out.add("$y${m.toString().padStart(2, '0')}")
+            v++
+        }
+        return out.reversed()
+    }
+
+    private fun activeDaysFromStats(rows: List<JsonObject>): List<String> {
+        val out = mutableListOf<String>()
+        for (row in rows) {
+            val list = row.obj("dayStats")?.arr("dayMileages") ?: continue
+            for (e in list) {
+                val d = e as? JsonObject ?: continue
+                val date = d.str("date") ?: continue
+                if ((d.num("mileage") ?: 0.0) > 0.0 && Regex("^\\d{8}$").matches(date)) out.add(date)
+            }
+        }
+        return out
+    }
+
+    private fun emit(cursor: SyncCursor, message: String, running: Boolean = true, completed: Boolean = false) {
+        _state.value = SyncUiState(
+            running = running,
+            phase = cursor.phase,
+            message = message,
+            records = cursor.records,
+            lastOk = cursor.lastOk,
+            lastRun = cursor.lastRun,
+            lastError = cursor.lastError,
+            completed = completed
+        )
+    }
+
+    private data class StepOutcome(val cursor: SyncCursor, val completed: Boolean)
+
+    private suspend fun stepOnce(auth: XiaomiAuth, cursor: SyncCursor): StepOutcome {
+        var steps = 0
+        val budget = { steps < Constants.SYNC_BATCH }
+        val now = System.currentTimeMillis()
+
+        suspend fun commit(next: SyncCursor, message: String): StepOutcome {
+            val c = next.copy(lastError = null, lastOk = now, lastRun = now)
+            saveCursor(c)
+            emit(c, message)
+            return StepOutcome(c, false)
+        }
+
+        when (cursor.phase) {
+            SyncPhases.CARS -> {
+                val resp = client.getCarList(auth)
+                val data = resp.obj("data")
+                val cars = mutableListOf<JsonObject>()
+                data?.arr("ownCarList")?.filterIsInstance<JsonObject>()?.let { cars.addAll(it) }
+                data?.arr("authorizedCarList")?.filterIsInstance<JsonObject>()?.let { cars.addAll(it) }
+                val vids = mutableListOf<String>()
+                for (c in cars) {
+                    val vid = client.decodeVid(c)
+                    saveRaw(Sources.CARS, c, vid)
+                    val saved = saveVehicle(c)
+                    if (saved.isNotBlank()) vids.add(saved)
+                }
+                if (vids.isEmpty()) throw IllegalStateException("账号下未找到车辆")
+                return commit(cursor.copy(vid = vids.first(), phase = SyncPhases.MONTHS), "检查车辆完成")
+            }
+
+            SyncPhases.MONTHS -> {
+                val vid = cursor.vid
+                val resp = client.getTripMonths(auth, vid)
+                val data = resp.obj("data")
+                saveRaw(Sources.TRIP_MONTHS, data ?: resp, vid)
+                val months = expandTripMonths(data?.arr("list") ?: emptyList())
+                return commit(cursor.copy(months = months, monthIdx = 0, phase = SyncPhases.MONTH_STATS), "月份目录已更新")
+            }
+
+            SyncPhases.MONTH_STATS -> {
+                val vid = cursor.vid
+                var idx = cursor.monthIdx
+                var records = cursor.records
+                val months = cursor.months
+                while (budget() && idx < months.size) {
+                    val month = months[idx++]
+                    if (!exists(Sources.MONTH_STATS, month)) {
+                        val resp = client.getMonthStats(auth, vid, month)
+                        val data = resp.obj("data")
+                        if (data != null) {
+                            val merged = LinkedHashMap<String, JsonElement>()
+                            merged["month"] = JsonPrimitive(month)
+                            data.forEach { (k, v) -> merged[k] = v }
+                            saveRaw(Sources.MONTH_STATS, JsonObject(merged), vid)
+                            records++
+                        }
+                        steps++
+                    }
+                }
+                var next = cursor.copy(monthIdx = idx, records = records)
+                if (idx >= months.size) {
+                    val rows = rawDao.bySource(Sources.MONTH_STATS, 200).mapNotNull {
+                        runCatching { client.parseElement(it.rawJson) as? JsonObject }.getOrNull()
+                    }
+                    val active = activeDaysFromStats(rows)
+                    val days = (active + TimeUtil.recentCompactDays(7)).distinct().sorted()
+                    next = next.copy(activeDays = days, dayIdx = 0, phase = SyncPhases.DATA_PAGE)
+                }
+                return commit(next, if (idx < months.size) "补拉月度统计 $idx/${months.size}" else "月度统计完成")
+            }
+
+            SyncPhases.DATA_PAGE -> {
+                val vid = cursor.vid
+                val resp = client.getDataPage(auth, vid)
+                val data = resp.obj("data")
+                if (data != null) saveRaw(Sources.DATA_PAGE, data, vid)
+                runCatching {
+                    val spot = client.getParkingSpot(auth, vid)
+                    spot.obj("data")?.let { saveRaw(Sources.PARKING, it, vid) }
+                }
+                return commit(cursor.copy(phase = SyncPhases.CHARGE_MONTHS), "总览统计完成")
+            }
+
+            SyncPhases.CHARGE_MONTHS -> {
+                val vid = cursor.vid
+                val resp = client.getChargeMonths(auth, vid)
+                val data = resp.obj("data")
+                if (data != null) saveRaw(Sources.CHARGE_MONTHS, data, vid)
+                val months = expandChargeMonths(data)
+                return commit(
+                    cursor.copy(chargeMonths = months, chargeIdx = 0, doneChargeMonths = emptyList(), phase = SyncPhases.CHARGES),
+                    "充电月份已更新"
+                )
+            }
+
+            SyncPhases.CHARGES -> {
+                val vid = cursor.vid
+                var idx = cursor.chargeIdx
+                var records = cursor.records
+                val done = cursor.doneChargeMonths.toMutableList()
+                val months = cursor.chargeMonths
+                while (budget() && idx < months.size) {
+                    val month = months[idx++]
+                    if (done.contains(month) || exists(Sources.CHARGE_MONTH, month)) {
+                        if (!done.contains(month)) done.add(month)
+                        continue
+                    }
+                    val resp = client.getChargeList(auth, vid, month)
+                    val list = resp.arr("data").filterIsInstance<JsonObject>()
+                    for (m in list) {
+                        val mm = m.str("month") ?: continue
+                        saveRaw(Sources.CHARGE_MONTH, m, vid)
+                        if (!done.contains(mm)) done.add(mm)
+                        val recs = m.arr("list").filterIsInstance<JsonObject>()
+                        for (r in recs) saveRaw(Sources.CHARGE_RECORD, r, vid)
+                        records += recs.size
+                    }
+                    if (!done.contains(month)) done.add(month)
+                    steps++
+                }
+                val next = cursor.copy(
+                    chargeIdx = idx,
+                    doneChargeMonths = done.distinct(),
+                    records = records,
+                    phase = if (idx < months.size) SyncPhases.CHARGES else SyncPhases.STATUS
+                )
+                return commit(next, if (idx < months.size) "补拉充电记录 $idx/${months.size}" else "充电记录完成")
+            }
+
+            SyncPhases.STATUS -> {
+                val vid = cursor.vid
+                val resp = client.getRefreshResults(auth, vid)
+                val data = resp.obj("data")
+                if (data != null) saveRaw(Sources.STATUS, data, vid)
+                return commit(cursor.copy(phase = SyncPhases.TRIP_DAYS), "实时车况已刷新")
+            }
+
+            SyncPhases.TRIP_DAYS -> {
+                val vid = cursor.vid
+                var idx = cursor.dayIdx
+                val activeDays = cursor.activeDays.ifEmpty { TimeUtil.recentCompactDays(7) }
+                val emptyDays = cursor.emptyDays.toMutableList()
+                val pending = cursor.pendingTrips.toMutableList()
+                val cutoff = TimeUtil.compactDay(-Constants.TRIP_RETENTION_DAYS)
+                while (budget() && idx < activeDays.size) {
+                    val day = activeDays[idx++]
+                    val expired = day < cutoff
+                    if (expired && emptyDays.contains(day)) continue
+                    if (!exists(Sources.TRIP_LIST, day)) {
+                        val resp = client.getTripList(auth, vid, day)
+                        val list = resp.arr("data").filterIsInstance<JsonObject>()
+                        for (d in list) {
+                            saveRaw(Sources.TRIP_LIST, d, vid)
+                            for (t in d.arr("carTripList").filterIsInstance<JsonObject>()) {
+                                val id = t.str("tripId")
+                                if (!id.isNullOrBlank()) pending.add(id)
+                            }
+                        }
+                        if (expired && list.isEmpty()) emptyDays.add(day)
+                        steps++
+                    }
+                }
+                val next = cursor.copy(
+                    activeDays = activeDays,
+                    dayIdx = idx,
+                    emptyDays = emptyDays.distinct(),
+                    pendingTrips = pending.distinct(),
+                    phase = if (idx < activeDays.size) SyncPhases.TRIP_DAYS else SyncPhases.DETAILS
+                )
+                return commit(next, if (idx < activeDays.size) "补拉行程列表 $idx/${activeDays.size}" else "行程列表完成")
+            }
+
+            SyncPhases.DETAILS -> {
+                val vid = cursor.vid
+                val pending = cursor.pendingTrips.toMutableList()
+                var records = cursor.records
+                while (budget() && pending.isNotEmpty()) {
+                    val tripId = pending.removeAt(0)
+                    if (!exists(Sources.TRIP_DETAIL, tripId)) {
+                        val d = client.getTripDetail(auth, vid, tripId)
+                        val data = d.obj("data")
+                        if (data != null) {
+                            val merged = LinkedHashMap<String, JsonElement>()
+                            merged["tripId"] = JsonPrimitive(tripId)
+                            data.forEach { (k, v) -> merged[k] = v }
+                            saveRaw(Sources.TRIP_DETAIL, JsonObject(merged), vid)
+                            records++
+                        }
+                        steps++
+                    }
+                    if (!exists(Sources.TRIP_TRACK, tripId)) {
+                        val t = client.getTripTrack(auth, vid, tripId)
+                        val data = t.obj("data")
+                        if (data != null) {
+                            val merged = LinkedHashMap<String, JsonElement>()
+                            merged["tripId"] = JsonPrimitive(tripId)
+                            data.forEach { (k, v) -> merged[k] = v }
+                            saveRaw(Sources.TRIP_TRACK, JsonObject(merged), vid)
+                            records++
+                        }
+                        steps++
+                    }
+                }
+                if (pending.isNotEmpty()) {
+                    val next = cursor.copy(pendingTrips = pending, records = records, phase = SyncPhases.DETAILS)
+                    return commit(next, "补拉行程详情与轨迹（剩余 ${pending.size} 条）")
+                }
+                val done = cursor.copy(
+                    pendingTrips = emptyList(),
+                    records = records,
+                    phase = SyncPhases.CARS
+                ).copy(lastError = null, lastOk = now, lastRun = now)
+                saveCursor(done)
+                emit(done, "同步完成", running = false, completed = true)
+                return StepOutcome(done, true)
+            }
+
+            SyncPhases.DONE -> {
+                val done = cursor.copy(phase = SyncPhases.CARS, lastError = null, lastOk = now, lastRun = now)
+                saveCursor(done)
+                emit(done, "同步完成", running = false, completed = true)
+                return StepOutcome(done, true)
+            }
+
+            else -> {
+                val reset = cursor.copy(phase = SyncPhases.CARS)
+                saveCursor(reset)
+                return StepOutcome(reset, false)
+            }
+        }
+    }
+
+    /**
+     * 推进同步。maxSteps 控制最多推进多少个阶段批次；timeBudgetMs>0 时到点即返回未完成状态，
+     * 由 WorkManager 继续排程。返回 completed=true 表示这一轮增量检查已跑完。
+     */
+    suspend fun runSync(
+        maxSteps: Int = 1000,
+        timeBudgetMs: Long = 0L,
+        refreshAuth: Boolean = true
+    ): SyncRunResult {
+        if (!mutex.tryLock()) {
+            return SyncRunResult(completed = false, busy = true, cursor = loadCursor())
+        }
+        try {
+            var auth = credentials.load() ?: throw NotBoundException()
+            _state.value = _state.value.copy(running = true, lastError = null, message = "准备同步…", completed = false)
+            if (refreshAuth) {
+                try {
+                    auth = client.refreshAuth(auth)
+                    credentials.save(auth)
+                } catch (_: Exception) {
+                    // passToken 可能被其他端顶掉；保留现有 serviceToken 继续尝试业务接口
+                }
+            }
+            var cursor = loadCursor()
+            val start = SystemClock.elapsedRealtime()
+            var count = 0
+            while (count < maxSteps) {
+                if (timeBudgetMs > 0 && SystemClock.elapsedRealtime() - start >= timeBudgetMs) {
+                    emit(cursor, "已暂停，稍后继续", running = false, completed = false)
+                    return SyncRunResult(false, cursor = cursor)
+                }
+                val outcome = stepOnce(auth, cursor)
+                cursor = outcome.cursor
+                count++
+                if (outcome.completed) {
+                    return SyncRunResult(true, cursor = cursor)
+                }
+            }
+            emit(cursor, "已推进一批同步", running = false, completed = false)
+            return SyncRunResult(false, cursor = cursor)
+        } catch (e: Exception) {
+            val cur = loadCursor()
+            val failed = cur.copy(lastError = e.message ?: "同步失败", lastRun = System.currentTimeMillis())
+            saveCursor(failed)
+            _state.value = SyncUiState(
+                running = false,
+                phase = failed.phase,
+                message = e.message ?: "同步失败",
+                records = failed.records,
+                lastOk = failed.lastOk,
+                lastRun = failed.lastRun,
+                lastError = failed.lastError,
+                completed = false
+            )
+            throw e
+        } finally {
+            mutex.unlock()
+        }
+    }
+
+    suspend fun resetCursor() {
+        stateDao.delete(CURSOR_KEY)
+        _state.value = SyncUiState()
+    }
+
+    companion object {
+        const val CURSOR_KEY = "sync_cursor"
+    }
+}

@@ -1,0 +1,433 @@
+package com.ldstudio.micarassistant.ui
+
+import android.app.Application
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.ldstudio.micarassistant.MicarApp
+import com.ldstudio.micarassistant.data.local.RawRecordEntity
+import com.ldstudio.micarassistant.data.remote.AuthExpiredException
+import com.ldstudio.micarassistant.data.remote.NotBoundException
+import com.ldstudio.micarassistant.data.remote.QrInit
+import com.ldstudio.micarassistant.data.settings.UserSettings
+import com.ldstudio.micarassistant.data.sync.SyncUiState
+import com.ldstudio.micarassistant.domain.ChargingData
+import com.ldstudio.micarassistant.domain.DashboardData
+import com.ldstudio.micarassistant.domain.EfficiencyData
+import com.ldstudio.micarassistant.domain.StatusInfo
+import com.ldstudio.micarassistant.domain.TripDetailData
+import com.ldstudio.micarassistant.domain.TripsData
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.io.BufferedReader
+import java.io.InputStreamReader
+
+data class QrState(
+    val active: Boolean = false,
+    val loading: Boolean = false,
+    val qrUrl: String = "",
+    val loginUrl: String = "",
+    val timeoutSec: Int = 300,
+    val expiresAt: Long = 0L,
+    val error: String? = null,
+    val scanned: Boolean = false
+)
+
+data class AppUiState(
+    val bound: Boolean = false,
+    val bootLoading: Boolean = true,
+    val settings: UserSettings = UserSettings(),
+    val syncState: SyncUiState = SyncUiState(),
+    val dashboard: DashboardData? = null,
+    val dashboardLoading: Boolean = false,
+    val status: StatusInfo? = null,
+    val statusLoading: Boolean = false,
+    val trips: TripsData? = null,
+    val tripsLoading: Boolean = false,
+    val selectedTripId: String = "",
+    val selectedTripData: TripDetailData? = null,
+    val selectedTripLoading: Boolean = false,
+    val charging: ChargingData? = null,
+    val chargingLoading: Boolean = false,
+    val efficiency: EfficiencyData? = null,
+    val efficiencyLoading: Boolean = false,
+    val records: List<RawRecordEntity> = emptyList(),
+    val recordSource: String = "",
+    val recordTotal: Int = 0,
+    val recordsLoading: Boolean = false,
+    val qr: QrState = QrState(),
+    val globalError: String? = null,
+    val busyMessage: String? = null
+)
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+    private val container = (application as MicarApp).container
+    private val repo = container.repository
+    private val syncEngine = container.syncEngine
+    private val settingsRepo = container.settings
+    private val credentials = container.credentials
+    private val client = container.client
+
+    private val _state = MutableStateFlow(AppUiState())
+    val state: StateFlow<AppUiState> = _state.asStateFlow()
+
+    private val _events = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val events: SharedFlow<String> = _events.asSharedFlow()
+
+    private var qrJob: Job? = null
+    private var syncJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            settingsRepo.settings.collectLatest { s ->
+                _state.update { it.copy(settings = s) }
+            }
+        }
+        viewModelScope.launch {
+            syncEngine.state.collectLatest { s ->
+                _state.update { it.copy(syncState = s) }
+            }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val bound = syncEngine.hasAuth()
+            _state.update { it.copy(bound = bound, bootLoading = false) }
+            if (bound) {
+                loadDashboardInternal()
+                loadStatusInternal()
+            }
+        }
+    }
+
+    private fun toast(msg: String) {
+        _events.tryEmit(msg)
+    }
+
+    private suspend fun loadDashboardInternal() {
+        _state.update { it.copy(dashboardLoading = true) }
+        runCatching { repo.loadDashboard() }
+            .onSuccess { d -> _state.update { it.copy(dashboard = d, dashboardLoading = false, globalError = null) } }
+            .onFailure { e -> _state.update { it.copy(dashboardLoading = false, globalError = e.message) } }
+    }
+
+    private suspend fun loadStatusInternal() {
+        _state.update { it.copy(statusLoading = true) }
+        runCatching { repo.loadStatus() }
+            .onSuccess { s -> _state.update { it.copy(status = s, statusLoading = false) } }
+            .onFailure { e -> _state.update { it.copy(statusLoading = false, globalError = e.message) } }
+    }
+
+    fun ensureDashboard() {
+        if (_state.value.dashboard == null && !_state.value.dashboardLoading) {
+            viewModelScope.launch(Dispatchers.IO) { loadDashboardInternal() }
+        }
+    }
+
+    fun ensureStatus() {
+        if (_state.value.status == null && !_state.value.statusLoading) {
+            viewModelScope.launch(Dispatchers.IO) { loadStatusInternal() }
+        }
+    }
+
+    fun ensureTrips() {
+        if (_state.value.trips == null && !_state.value.tripsLoading) {
+            viewModelScope.launch(Dispatchers.IO) {
+                _state.update { it.copy(tripsLoading = true) }
+                runCatching { repo.loadTripsData() }
+                    .onSuccess { t -> _state.update { it.copy(trips = t, tripsLoading = false) } }
+                    .onFailure { e -> _state.update { it.copy(tripsLoading = false, globalError = e.message) } }
+            }
+        }
+    }
+
+    fun ensureCharging() {
+        if (_state.value.charging == null && !_state.value.chargingLoading) {
+            viewModelScope.launch(Dispatchers.IO) {
+                _state.update { it.copy(chargingLoading = true) }
+                runCatching { repo.loadCharging() }
+                    .onSuccess { c -> _state.update { it.copy(charging = c, chargingLoading = false) } }
+                    .onFailure { e -> _state.update { it.copy(chargingLoading = false, globalError = e.message) } }
+            }
+        }
+    }
+
+    fun ensureEfficiency() {
+        if (_state.value.efficiency == null && !_state.value.efficiencyLoading) {
+            viewModelScope.launch(Dispatchers.IO) {
+                _state.update { it.copy(efficiencyLoading = true) }
+                runCatching { repo.loadEfficiency() }
+                    .onSuccess { e -> _state.update { it.copy(efficiency = e, efficiencyLoading = false) } }
+                    .onFailure { err -> _state.update { it.copy(efficiencyLoading = false, globalError = err.message) } }
+            }
+        }
+    }
+
+    fun selectTrip(tripId: String) {
+        _state.update { it.copy(selectedTripId = tripId, selectedTripData = null, selectedTripLoading = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val data = runCatching { repo.loadTripDetail(tripId) }.getOrNull()
+            if (_state.value.selectedTripId == tripId) {
+                _state.update { it.copy(selectedTripData = data, selectedTripLoading = false) }
+            }
+        }
+    }
+
+    fun syncNow() {
+        if (syncJob?.isActive == true || _state.value.syncState.running) return
+        syncJob = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val res = syncEngine.runSync(maxSteps = 10000, timeBudgetMs = 0L, refreshAuth = true)
+                if (res.completed) {
+                    toast("同步完成")
+                } else if (res.busy) {
+                    toast("正在同步中")
+                    return@launch
+                }
+                reloadAllLoaded()
+            } catch (e: AuthExpiredException) {
+                _state.update { it.copy(globalError = e.message) }
+                toast(e.message ?: "登录态失效")
+            } catch (e: NotBoundException) {
+                _state.update { it.copy(bound = false) }
+            } catch (e: Exception) {
+                _state.update { it.copy(globalError = e.message) }
+                toast("同步失败：${e.message}")
+            }
+        }
+    }
+
+    private suspend fun reloadAllLoaded() {
+        loadDashboardInternal()
+        loadStatusInternal()
+        if (_state.value.trips != null) {
+            runCatching { repo.loadTripsData() }.onSuccess { t -> _state.update { it.copy(trips = t) } }
+        }
+        if (_state.value.charging != null) {
+            runCatching { repo.loadCharging() }.onSuccess { c -> _state.update { it.copy(charging = c) } }
+        }
+        if (_state.value.efficiency != null) {
+            runCatching { repo.loadEfficiency() }.onSuccess { e -> _state.update { it.copy(efficiency = e) } }
+        }
+        val sel = _state.value.selectedTripId
+        if (sel.isNotBlank()) {
+            runCatching { repo.loadTripDetail(sel) }.onSuccess { d ->
+                _state.update { it.copy(selectedTripData = d) }
+            }
+        }
+    }
+
+    fun startQr() {
+        qrJob?.cancel()
+        _state.update { it.copy(qr = QrState(active = true, loading = true)) }
+        qrJob = viewModelScope.launch(Dispatchers.IO) {
+            var init: QrInit? = null
+            try {
+                init = client.qrInit()
+            } catch (e: Exception) {
+                _state.update { it.copy(qr = QrState(error = e.message ?: "获取二维码失败")) }
+                return@launch
+            }
+            val q = init
+            val expiresAt = System.currentTimeMillis() + q.timeout * 1000L
+            _state.update {
+                it.copy(
+                    qr = QrState(
+                        active = true,
+                        loading = false,
+                        qrUrl = q.qr,
+                        loginUrl = q.loginUrl,
+                        timeoutSec = q.timeout,
+                        expiresAt = expiresAt
+                    )
+                )
+            }
+            try {
+                while (isActive && System.currentTimeMillis() < expiresAt) {
+                    val r = client.qrPoll(q.lp, q.deviceId)
+                    if (r.scanned && r.auth != null) {
+                        credentials.save(r.auth)
+                        _state.update { it.copy(bound = true, qr = QrState(scanned = true), globalError = null) }
+                        toast("绑定成功，开始同步")
+                        loadDashboardInternal()
+                        loadStatusInternal()
+                        syncNow()
+                        return@launch
+                    }
+                    delay(1200)
+                }
+                _state.update {
+                    it.copy(qr = it.qr.copy(active = false, loading = false, error = "二维码已过期，请刷新"))
+                }
+            } catch (e: Exception) {
+                if (isActive) {
+                    _state.update {
+                        it.copy(qr = it.qr.copy(active = false, loading = false, error = e.message ?: "轮询失败"))
+                    }
+                }
+            }
+        }
+    }
+
+    fun cancelQr() {
+        qrJob?.cancel()
+        _state.update { it.copy(qr = QrState()) }
+    }
+
+    fun logout() {
+        credentials.clear()
+        qrJob?.cancel()
+        _state.update {
+            it.copy(
+                bound = false,
+                dashboard = null,
+                trips = null,
+                selectedTripId = "",
+                selectedTripData = null,
+                charging = null,
+                efficiency = null,
+                status = null,
+                records = emptyList(),
+                qr = QrState(),
+                globalError = null
+            )
+        }
+    }
+
+    fun dismissError() {
+        _state.update { it.copy(globalError = null) }
+    }
+
+    // 设置
+    fun setTheme(v: String) = launchIo { settingsRepo.setTheme(v) }
+    fun setMapEnabled(v: Boolean) = launchIo { settingsRepo.setMapEnabled(v) }
+    fun setMapProvider(v: String) = launchIo { settingsRepo.setMapProvider(v) }
+    fun setAmapKey(v: String) = launchIo { settingsRepo.setAmapKey(v) }
+    fun setAmapPrivacyAgreed(v: Boolean) = launchIo { settingsRepo.setAmapPrivacyAgreed(v) }
+    fun setReplayEnabled(v: Boolean) = launchIo { settingsRepo.setReplayEnabled(v) }
+    fun setAutoSyncEnabled(v: Boolean) = launchIo { settingsRepo.setAutoSyncEnabled(v) }
+    fun setSyncIntervalMinutes(v: Long) = launchIo { settingsRepo.setSyncIntervalMinutes(v) }
+
+    private fun launchIo(block: suspend () -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { block() }.onFailure { toast(it.message ?: "保存失败") }
+        }
+    }
+
+    // 原始记录
+    fun loadRecords(source: String) {
+        _state.update { it.copy(recordSource = source, recordsLoading = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val rows = repo.rawRecords(source, PAGE_SIZE, 0)
+                val total = repo.countBySource(source)
+                _state.update { it.copy(records = rows, recordTotal = total, recordsLoading = false) }
+            }.onFailure { e ->
+                _state.update { it.copy(recordsLoading = false, globalError = e.message) }
+            }
+        }
+    }
+
+    fun loadMoreRecords() {
+        val s = _state.value
+        if (s.recordsLoading) return
+        _state.update { it.copy(recordsLoading = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val rows = repo.rawRecords(s.recordSource, PAGE_SIZE, s.records.size)
+                _state.update { it.copy(records = it.records + rows, recordsLoading = false) }
+            }.onFailure { e ->
+                _state.update { it.copy(recordsLoading = false, globalError = e.message) }
+            }
+        }
+    }
+
+    // 导入导出
+    fun exportTo(uri: Uri) {
+        _state.update { it.copy(busyMessage = "正在导出备份…") }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val text = repo.exportJson()
+                getApplication<Application>().contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(text.toByteArray(Charsets.UTF_8))
+                    out.flush()
+                } ?: throw IllegalStateException("无法写入目标文件")
+            }.onSuccess {
+                _state.update { it.copy(busyMessage = null) }
+                toast("备份已导出")
+            }.onFailure { e ->
+                _state.update { it.copy(busyMessage = null) }
+                toast("导出失败：${e.message}")
+            }
+        }
+    }
+
+    fun importFrom(uri: Uri) {
+        _state.update { it.copy(busyMessage = "正在导入备份…") }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val app = getApplication<Application>()
+                val text = app.contentResolver.openInputStream(uri)?.use { input ->
+                    BufferedReader(InputStreamReader(input, Charsets.UTF_8)).readText()
+                } ?: throw IllegalStateException("无法读取文件")
+                repo.importJson(text)
+            }.onSuccess { res ->
+                _state.update { it.copy(busyMessage = null) }
+                toast(res.message)
+                reloadAllLoaded()
+            }.onFailure { e ->
+                _state.update { it.copy(busyMessage = null) }
+                toast("导入失败：${e.message}")
+            }
+        }
+    }
+
+    fun clearData() {
+        _state.update { it.copy(busyMessage = "正在清空本地数据…") }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repo.clearData() }
+                .onSuccess {
+                    _state.update {
+                        it.copy(
+                            busyMessage = null,
+                            dashboard = null,
+                            trips = null,
+                            charging = null,
+                            efficiency = null,
+                            status = null,
+                            selectedTripId = "",
+                            selectedTripData = null,
+                            records = emptyList(),
+                            recordTotal = 0
+                        )
+                    }
+                    toast("本地数据已清空")
+                    if (_state.value.bound) {
+                        loadDashboardInternal()
+                        loadStatusInternal()
+                    }
+                }
+                .onFailure { e ->
+                    _state.update { it.copy(busyMessage = null) }
+                    toast("清空失败：${e.message}")
+                }
+        }
+    }
+
+    fun clearError() {
+        _state.update { it.copy(globalError = null) }
+    }
+
+    companion object {
+        const val PAGE_SIZE = 50
+    }
+}

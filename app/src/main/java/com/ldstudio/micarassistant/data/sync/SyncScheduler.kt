@@ -1,0 +1,86 @@
+package com.ldstudio.micarassistant.data.sync
+
+import android.content.Context
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import androidx.work.workDataOf
+import com.ldstudio.micarassistant.MicarApp
+import com.ldstudio.micarassistant.data.remote.AuthExpiredException
+import com.ldstudio.micarassistant.data.remote.NotBoundException
+import com.ldstudio.micarassistant.data.remote.XiaomiException
+import java.util.concurrent.TimeUnit
+
+class SyncWorker(
+    appContext: Context,
+    params: WorkerParameters
+) : androidx.work.CoroutineWorker(appContext, params) {
+    override suspend fun doWork(): Result {
+        val app = applicationContext as? MicarApp ?: return Result.success()
+        val container = app.container
+        if (!container.syncEngine.hasAuth()) return Result.success()
+        return try {
+            val res = container.syncEngine.runSync(
+                maxSteps = 2000,
+                timeBudgetMs = 8 * 60 * 1000L,
+                refreshAuth = true
+            )
+            if (!res.completed && !res.busy) {
+                SyncScheduler.enqueueBackfill(applicationContext)
+            }
+            Result.success()
+        } catch (e: NotBoundException) {
+            Result.success()
+        } catch (e: AuthExpiredException) {
+            Result.failure(workDataOf("error" to (e.message ?: "小米登录态失效，请重新扫码")))
+        } catch (e: XiaomiException) {
+            Result.failure(workDataOf("error" to (e.message ?: "小米接口异常")))
+        } catch (e: Exception) {
+            Result.retry()
+        }
+    }
+}
+
+object SyncScheduler {
+    const val PERIODIC_WORK = "micar-periodic-sync"
+    const val BACKFILL_WORK = "micar-backfill-sync"
+
+    fun apply(context: Context, enabled: Boolean, intervalMinutes: Long) {
+        val wm = WorkManager.getInstance(context)
+        if (!enabled) {
+            wm.cancelUniqueWork(PERIODIC_WORK)
+            wm.cancelUniqueWork(BACKFILL_WORK)
+            return
+        }
+        val interval = intervalMinutes.coerceIn(15L, 24L * 60L)
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+        val request = PeriodicWorkRequestBuilder<SyncWorker>(interval, TimeUnit.MINUTES)
+            .setConstraints(constraints)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+            .build()
+        wm.enqueueUniquePeriodicWork(PERIODIC_WORK, ExistingPeriodicWorkPolicy.UPDATE, request)
+    }
+
+    fun enqueueBackfill(context: Context) {
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+        val request = OneTimeWorkRequestBuilder<SyncWorker>()
+            .setConstraints(constraints)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork(BACKFILL_WORK, ExistingWorkPolicy.KEEP, request)
+    }
+
+    fun cancelBackfill(context: Context) {
+        WorkManager.getInstance(context).cancelUniqueWork(BACKFILL_WORK)
+    }
+}

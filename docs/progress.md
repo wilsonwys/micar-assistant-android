@@ -1,0 +1,102 @@
+# 米车助手 Android · 开发进度
+
+> 最后更新：2026-12-24（v1.0.0）
+
+## 1. 当前状态
+
+| 项 | 状态 |
+|---|---|
+| 版本 | 1.0.0（versionCode 1） |
+| 构建 | `assembleDebug` / `assembleRelease` 通过 |
+| 单元测试 | 11 项通过（时间/车况/里程曲线/行程之最/协议解析） |
+| 真机扫码联调 | 未完成（沙箱无小米账号与真机，需要安装 APK 实测） |
+| 高德官方 SDK 实机验证 | 未完成（需要用户 Key 与绑定 SHA1 的真机验证） |
+| 签名 | 已生成本地 release keystore（不入 git），产出正式签名 APK |
+| Git | 本地仓库，已提交源码/文档，排除敏感文件 |
+
+## 2. 已完成的开发阶段
+
+| 阶段 | 内容 | 结果 |
+|---|---|---|
+| 0 | 环境准备：OpenJDK 17、Android SDK platform 36 / build-tools 36.0.0、Gradle wrapper 8.14.3 | 完成 |
+| 1 | 工程骨架：AGP 8.12.3、Kotlin 2.2.21、Compose BOM 2025.12.01、Room、WorkManager、OkHttp、osmdroid、高德 3dmap | 完成 |
+| 2 | 协议层：XiaomiClient 扫码/长轮询/续期/ICCC 接口、Cookie 解析、vid 解码、错误分类 | 完成 |
+| 3 | 存储：Room 三表（raw_records/vehicles/sync_state）、Keystore AES-GCM 凭据、DataStore 设置 | 完成 |
+| 4 | 同步：9 阶段游标引擎、批处理/续跑/401 处理、WorkManager 周期与续跑 Worker | 完成 |
+| 5 | 计算：车况 iid 解析与胎压换算、累计里程曲线、行程之最、轨迹抽稀、月度/充电聚合 | 完成 |
+| 6 | 界面：登录、总览、行程/足迹、充电、能效、车况、原始记录、设置、关于/更新日志 | 完成 |
+| 7 | 地图：osmdroid 高德公开瓦片、高德官方 SDK + Key、轨迹与起终点、轨迹回放 | 完成（真机待验证） |
+| 8 | 备份：兼容网页版的 JSON 导出/导入、幂等合并、车辆快照重建 | 完成 |
+| 9 | 测试/发布：单元测试、lint、Debug/Release 构建、正式签名、文档与 git 提交 | 进行中 |
+
+## 3. 关键实现说明（便于后续接手）
+
+### 3.1 同步游标
+- 游标以 JSON 存于 Room `sync_state` 表，key=`sync_cursor`，字段与网页版一致：`phase/vid/months/monthIdx/chargeMonths/chargeIdx/doneChargeMonths/activeDays/dayIdx/pendingTrips/emptyDays/lastRun/lastOk/lastError/records`。
+- 每完成一个阶段即落盘；异常时保留当前游标并记录 `lastError`，不覆盖 `lastOk`。
+- `details` 阶段完成后游标回到 `cars` 并返回 `completed=true`；手动同步与 Worker 据此判断一轮完成。
+- Worker 单次最多运行 8 分钟；未完成时入队一次 `micar-backfill-sync` 继续，避免 WorkManager 10 分钟限制。
+- 请求失败不自动高频重试；Worker 对 IO 异常使用 WorkManager 退避重试。
+
+### 3.2 数据字段与时间
+- `trip/list` 的 `tripStartTime` 为毫秒时间戳；`trip/detail` 的 `tripStartTime` 为北京时间字符串；统一 `TimeUtil.parseTime` 处理。
+- `raw_records` 主键 `(source, biz_key)`，UPSERT 时保留 `first_seen`，`vid`/`occurred_on` 为空时保留旧值。
+- 车况胎压：优先按字符串内单位（kPa/bar/psi/Pa）换算，其次按 `9.5.1` 单位与数值量级推断。
+- 最高速度统计过滤 <10km 行程；无符合条件时回退全量。
+- 轨迹起点/终点取轨迹首尾点，不用 `trip/detail` 的起终点坐标（存在偏差）。
+
+### 3.3 地图
+- `ui/map/MicarMap.kt` 统一入口：`mapProvider=amap && amapKey 非空 && amapPrivacyAgreed` 时使用高德 SDK，否则使用 osmdroid 公开瓦片。
+- 高德 SDK 初始化前调用 `MapsInitializer.updatePrivacyShow/updatePrivacyAgree/setApiKey`。
+- 高德 Key 绑定包名与签名 SHA1，设置页实时读取当前包名与签名 SHA1 展示。
+
+### 3.4 构建环境注意
+- 本沙箱 `/root/.gradle/init.gradle` 存在语法错误（`mavelCentral()`），因此构建时设置 `GRADLE_USER_HOME=/opt/gradle-home` 隔离。
+- `local.properties` 写入 `sdk.dir=/opt/android-sdk`，不入 git。
+- 高德 3dmap Maven 制品为 jar，已确认原生库会打进 APK（arm64-v8a / armeabi-v7a）。
+
+## 4. 测试与验证
+
+已通过：
+- `./gradlew :app:testDebugUnitTest`：11 项测试通过。
+- `./gradlew :app:assembleDebug`：Debug APK 构建通过。
+- `./gradlew :app:assembleRelease`：Release 签名 APK 构建通过。
+
+待真机验证清单：
+1. 扫码登录 → 确认设备 → 自动同步 → 总览出现车辆/车况。
+2. 首次全量同步（月度统计/充电/行程列表/详情/轨迹）与中断后续跑。
+3. `passToken` 被其他端顶掉后的续期失败回退；401 时提示重新扫码。
+4. 行程轨迹地图（公开瓦片）、起终点、轨迹回放。
+5. 高德官方 SDK：配置 Key + SHA1 + 隐私合规后地图加载。
+6. 导出备份 → 清空数据 → 导入备份恢复；导入网页版 `/api/export` 备份。
+7. 深色/浅色主题、自动同步开关、周期设置。
+8. 长期运行/后台同步的耗电与网络情况。
+
+## 5. 已知限制与风险
+
+- 无真实小米账号，扫码登录与接口请求未在沙箱端到端验证；Android OkHttp 的 TLS 指纹与网页版 Workers 不同，存在被风控的可能。
+- 小米接口滚动清理：365 天行程明细、约 14 个月月度统计、约 5 个月充电记录；App 首次同步只能拿到窗口内数据，更早历史需导入网页版备份。
+- 高德官方 SDK 需要用户自行申请 Key 并绑定 release SHA1；未配置时回退公开瓦片。
+- 高德公开瓦片为第三方公开服务，可能限流或变更。
+- 单车辆展示；多车切换仅预留字段。
+- 导出/导入当前为整文件内存读写，超大备份（数十 MB）可能占用较多内存。
+- 未做应用锁；手机丢失等同于车辆数据暴露。
+- 无仪器化 UI 测试与模拟器截图验证。
+
+## 6. 后续开发指引
+
+1. 修改功能前先更新 `docs/requirements.md`。
+2. 版本发布：
+   - 递增 `app/build.gradle.kts` 的 `versionCode`，更新 `versionName`；
+   - 在 `core/AppInfo.kt` 的 `changelog` 顶部新增条目（版本、commit id、日期、简洁更新内容）；
+   - 更新本文件；
+   - 运行单测与 `assembleRelease`，将 APK 复制到 `/workspace` 或 `dist/`。
+3. 提交前检查：`git status` 不包含 `keystore/`、`keystore.properties`、`local.properties`、APK、备份 JSON、任何 token/车牌/VIN/坐标。
+4. 敏感信息只保存在本机；不要把网页版的 `cf.env`、`.dev.vars`、D1 ID 等复制进本项目。
+5. 若接口字段变更，先核对 `docs/XIAOMI_API.md` 与网页版 `src/xiaomi.js` / `src/sync.js`，再同步修改 `XiaomiClient`、`SyncEngine`、`DataParsers` 与测试。
+
+## 7. 变更记录
+
+| 日期 | 版本 | commit | 内容 |
+|---|---|---|---|
+| 2026-12-24 | 1.0.0 | PENDING_COMMIT | 首个正式版本：登录/同步/全部只读页面/地图/备份/主题/关于与更新日志 |

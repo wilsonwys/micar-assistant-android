@@ -1,0 +1,31 @@
+# Gradle / Android
+.gradle/
+build/
+**/build/
+local.properties
+*.iml
+.idea/
+.DS_Store
+captures/
+.externalNativeBuild/
+.cxx/
+
+# 签名与敏感文件
+keystore.properties
+keystore/
+*.jks
+*.keystore
+*.p12
+*.pem
+.env
+.dev.vars
+cf.env
+
+# 本地导出/临时文件
+*.apk
+*.aab
+*.json.bak
+dist/*.apk
+
+# Kotlin
+.kotlin/

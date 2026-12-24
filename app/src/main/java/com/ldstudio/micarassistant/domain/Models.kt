@@ -1,0 +1,222 @@
+package com.ldstudio.micarassistant.domain
+
+data class VehicleInfo(
+    val vid: String,
+    val carName: String = "",
+    val carModel: String = "",
+    val carPlate: String = "",
+    val vin: String = "",
+    val rawJson: String = ""
+)
+
+data class StatusInfo(
+    val batteryLevel: Double? = null,
+    val remainingRange: Double? = null,
+    val totalMileage: Double? = null,
+    val speed: Double? = null,
+    val gear: Int? = null,
+    val inTemp: Double? = null,
+    val targetTemp: Double? = null,
+    val acOn: Int? = null,
+    val defrost: Int? = null,
+    val maxCool: Int? = null,
+    val maxHeat: Int? = null,
+    val lock: Int? = null,
+    val trunk: Int? = null,
+    val windowFl: Double? = null,
+    val windowFr: Double? = null,
+    val windowRl: Double? = null,
+    val windowRr: Double? = null,
+    val tireFl: Int? = null,
+    val tireFr: Int? = null,
+    val tireRl: Int? = null,
+    val tireRr: Int? = null,
+    val tireUnit: Int? = null,
+    val remoteStart: Int? = null,
+    val lastRemoteStart: Long? = null,
+    val timestamp: Long? = null,
+    val hasData: Boolean = false
+) {
+    val gearText: String
+        get() = when (gear) {
+            0 -> "P"
+            1 -> "R"
+            2 -> "N"
+            3 -> "D"
+            null -> "—"
+            else -> gear.toString()
+        }
+}
+
+data class DayMileage(val date: String, val mileage: Double)
+
+data class MonthStats(
+    val month: String,
+    val monthMileage: Double? = null,
+    val availDays: Double? = null,
+    val avgEnergyConsumption: Double? = null,
+    val bestEnergyConsumption: Double? = null,
+    val totalEnergyConsumption: Double? = null,
+    val maxTripMileage: Double? = null,
+    val dayMileages: List<DayMileage> = emptyList()
+)
+
+data class ChargeRecord(
+    val chargeId: String = "",
+    val startTime: Long? = null,
+    val energy: Double = 0.0,
+    val type: String = "",
+    val durationSec: Double = 0.0,
+    val batteryEnergy: Double = 0.0,
+    val date: String = ""
+) {
+    val isDc: Boolean get() = type == "DC"
+    val month: String get() = date.take(7)
+    val endTime: Long? get() = startTime?.let { it + (durationSec * 1000).toLong() }
+    val efficiencyPercent: Double? get() = if (energy > 0) batteryEnergy / energy * 100 else null
+}
+
+data class TripSummary(
+    val tripId: String,
+    val dayStr: String = "",
+    val tripStartTime: Long? = null,
+    val tripEndTime: Long? = null,
+    val mileageMeters: Double = 0.0,
+    val durationMs: Double = 0.0,
+    val startLocation: String = "",
+    val endLocation: String = "",
+    val avgSpeed: Double? = null,
+    val maxSpeed: Double? = null
+) {
+    val km: Double get() = mileageMeters / 1000.0
+    val minutes: Double get() = durationMs / 60000.0
+}
+
+data class PerfItem(val item: String, val score: String)
+
+data class TripDetail(
+    val tripId: String,
+    val startTimeRaw: String = "",
+    val endTimeRaw: String = "",
+    val startTime: Long? = null,
+    val endTime: Long? = null,
+    val startLocation: String = "",
+    val endLocation: String = "",
+    val mileageMeters: Double = 0.0,
+    val durationMs: Double = 0.0,
+    val avgSpeed: Double? = null,
+    val maxSpeed: Double? = null,
+    val energyConsumption: Double? = null,
+    val noaMileageMeters: Double = 0.0,
+    val drivingPerformance: List<PerfItem> = emptyList(),
+    val energyPerformance: List<PerfItem> = emptyList(),
+    val startLng: Double? = null,
+    val startLat: Double? = null,
+    val endLng: Double? = null,
+    val endLat: Double? = null
+) {
+    val km: Double get() = mileageMeters / 1000.0
+    val minutes: Double get() = durationMs / 60000.0
+    val dayKey: String get() = TimeUtilBridge.dayKey(startTimeRaw).ifBlank { TimeUtilBridge.dayKey(startTime) }
+    val noaKm: Double get() = noaMileageMeters / 1000.0
+}
+
+data class TrackPoint(val lng: Double, val lat: Double)
+
+data class TrackData(val tripId: String, val points: List<TrackPoint>)
+
+data class TrackLine(
+    val tripId: String,
+    val points: List<TrackPoint>,
+    val start: TrackPoint,
+    val end: TrackPoint,
+    val startLabel: String = "",
+    val endLabel: String = "",
+    val selected: Boolean = false,
+    val weight: Float = 2f,
+    val opacity: Float = 0.75f
+)
+
+data class MileageData(
+    val points: List<Pair<String, Double>> = emptyList(),
+    val statsThrough: String? = null,
+    val current: Double? = null,
+    val today: String = "",
+    val tail: Pair<String, Double>? = null
+)
+
+data class ExtremeItem(
+    val key: String,
+    val label: String,
+    val numericValue: Double? = null,
+    val textValue: String? = null,
+    val digits: Int = 1,
+    val unit: String = "",
+    val tripId: String = "",
+    val date: String = "",
+    val start: String = "",
+    val end: String = "",
+    val from: String = "",
+    val to: String = ""
+)
+
+data class ExtremeResult(
+    val total: Int = 0,
+    val speedMinKm: Double = 10.0,
+    val items: List<ExtremeItem> = emptyList()
+)
+
+data class DashboardData(
+    val vehicle: VehicleInfo? = null,
+    val status: StatusInfo = StatusInfo(),
+    val summary: DataPageSummary = DataPageSummary(),
+    val months: List<MonthStats> = emptyList(),
+    val charges: List<ChargeRecord> = emptyList(),
+    val trips: List<TripSummary> = emptyList(),
+    val parking: String = "",
+    val mileage: MileageData = MileageData(),
+    val counts: List<Pair<String, Int>> = emptyList(),
+    val cursor: com.ldstudio.micarassistant.data.sync.SyncCursor = com.ldstudio.micarassistant.data.sync.SyncCursor()
+)
+
+data class DataPageSummary(
+    val totalMileage: Double? = null,
+    val carBindDays: Double? = null,
+    val avgEnergyConsumption: Double? = null,
+    val energyTitle: String = "",
+    val energyRank: String = "",
+    val adMileagePercent: String = "",
+    val adMileage: Double? = null
+)
+
+data class TripsData(
+    val details: List<TripDetail> = emptyList(),
+    val tracks: Map<String, List<TrackPoint>> = emptyMap()
+)
+
+data class TripDetailData(
+    val detail: TripDetail? = null,
+    val fullTrack: List<TrackPoint> = emptyList()
+)
+
+data class ChargingData(
+    val records: List<ChargeRecord> = emptyList()
+)
+
+data class EfficiencyData(
+    val months: List<MonthStats> = emptyList(),
+    val extremes: ExtremeResult = ExtremeResult()
+)
+
+data class ImportResult(
+    val total: Int = 0,
+    val imported: Int = 0,
+    val failed: Int = 0,
+    val message: String = ""
+)
+
+// 避免 domain 包直接依赖 core 的命名冲突，简单桥接
+object TimeUtilBridge {
+    fun dayKey(value: String?): String = com.ldstudio.micarassistant.core.TimeUtil.dayKey(value)
+    fun dayKey(value: Long?): String = com.ldstudio.micarassistant.core.TimeUtil.dayKey(value)
+}

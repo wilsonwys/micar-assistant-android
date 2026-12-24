@@ -1,0 +1,373 @@
+package com.ldstudio.micarassistant.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.ldstudio.micarassistant.ui.theme.LocalMicarColors
+
+@Composable
+fun MicarCard(
+    modifier: Modifier = Modifier,
+    padding: Dp = 14.dp,
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val c = LocalMicarColors.current
+    val shape = RoundedCornerShape(16.dp)
+    if (onClick != null) {
+        Surface(
+            modifier = modifier.clip(shape).clickable(onClick = onClick),
+            shape = shape,
+            color = c.surface,
+            border = BorderStroke(1.dp, c.border)
+        ) {
+            Column(modifier = Modifier.padding(padding), content = content)
+        }
+    } else {
+        Surface(
+            modifier = modifier,
+            shape = shape,
+            color = c.surface,
+            border = BorderStroke(1.dp, c.border)
+        ) {
+            Column(modifier = Modifier.padding(padding), content = content)
+        }
+    }
+}
+
+@Composable
+fun SectionTitle(text: String, meta: String? = null, modifier: Modifier = Modifier) {
+    val c = LocalMicarColors.current
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(text = text, style = MaterialTheme.typography.titleMedium, color = c.text)
+        if (!meta.isNullOrBlank()) {
+            Text(text = meta, style = MaterialTheme.typography.bodySmall, color = c.muted)
+        }
+    }
+}
+
+@Composable
+fun KpiCard(
+    label: String,
+    value: String,
+    unit: String = "",
+    sub: String = "",
+    modifier: Modifier = Modifier,
+    dataAccent: Boolean = false
+) {
+    val c = LocalMicarColors.current
+    MicarCard(modifier = modifier, padding = 12.dp) {
+        Text(text = label, style = MaterialTheme.typography.bodySmall, color = c.muted)
+        Spacer(Modifier.height(4.dp))
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.headlineSmall,
+                color = if (dataAccent) c.data else c.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (unit.isNotBlank() && value != "—") {
+                Spacer(Modifier.width(3.dp))
+                Text(
+                    text = unit,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.muted,
+                    modifier = Modifier.padding(bottom = 3.dp)
+                )
+            }
+        }
+        if (sub.isNotBlank()) {
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = sub,
+                style = MaterialTheme.typography.labelSmall,
+                color = c.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+enum class InfoTone { Normal, Data, Ok, Warn, Danger }
+
+@Composable
+fun InfoCard(
+    label: String,
+    value: String,
+    unit: String = "",
+    tone: InfoTone = InfoTone.Normal,
+    modifier: Modifier = Modifier
+) {
+    val c = LocalMicarColors.current
+    val valueColor = when (tone) {
+        InfoTone.Normal -> c.text
+        InfoTone.Data -> c.data
+        InfoTone.Ok -> c.ok
+        InfoTone.Warn -> c.warn
+        InfoTone.Danger -> c.danger
+    }
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(c.surface2)
+            .padding(horizontal = 10.dp, vertical = 9.dp)
+    ) {
+        Text(text = label, style = MaterialTheme.typography.labelSmall, color = c.muted, maxLines = 1)
+        Spacer(Modifier.height(3.dp))
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                text = value.ifBlank { "—" },
+                style = MaterialTheme.typography.titleMedium,
+                color = valueColor,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (unit.isNotBlank() && value.isNotBlank() && value != "—") {
+                Spacer(Modifier.width(2.dp))
+                Text(
+                    text = unit,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.muted,
+                    modifier = Modifier.padding(bottom = 2.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun InfoGrid(items: List<Pair<String, String>>, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items.chunked(2).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                InfoCard(label = row[0].first, value = row[0].second, modifier = Modifier.weight(1f))
+                if (row.size > 1) {
+                    InfoCard(label = row[1].first, value = row[1].second, modifier = Modifier.weight(1f))
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun Pill(text: String, color: Color, background: Color, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        color = color,
+        modifier = modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(background)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        maxLines = 1
+    )
+}
+
+@Composable
+fun FilterChipButton(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = LocalMicarColors.current
+    val bg = if (selected) c.accent else c.surface2
+    val fg = if (selected) c.accentInk else c.text2
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium,
+        color = fg,
+        modifier = modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(bg)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        maxLines = 1
+    )
+}
+
+@Composable
+fun EmptyBox(message: String, modifier: Modifier = Modifier) {
+    val c = LocalMicarColors.current
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 28.dp, horizontal = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text("◌", fontSize = 30.sp, color = c.muted)
+        Spacer(Modifier.height(8.dp))
+        Text(message, style = MaterialTheme.typography.bodyMedium, color = c.muted, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+fun LoadingBox(message: String = "正在加载…", modifier: Modifier = Modifier) {
+    val c = LocalMicarColors.current
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 36.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        CircularProgressIndicator(color = c.accent, strokeWidth = 3.dp, modifier = Modifier.size(28.dp))
+        Spacer(Modifier.height(10.dp))
+        Text(message, style = MaterialTheme.typography.bodySmall, color = c.muted)
+    }
+}
+
+@Composable
+fun ErrorBanner(message: String, onRetry: (() -> Unit)? = null, modifier: Modifier = Modifier) {
+    val c = LocalMicarColors.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(c.danger.copy(alpha = 0.12f))
+            .border(1.dp, c.danger.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodySmall,
+            color = c.danger,
+            modifier = Modifier.weight(1f)
+        )
+        if (onRetry != null) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "重试",
+                style = MaterialTheme.typography.labelMedium,
+                color = c.danger,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onRetry)
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            )
+        }
+    }
+}
+
+@Composable
+fun PrimaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    icon: ImageVector? = null
+) {
+    val c = LocalMicarColors.current
+    val bg = if (enabled) c.accent else c.surface3
+    val fg = if (enabled) c.accentInk else c.muted
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(bg)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 11.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(17.dp))
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(text = text, style = MaterialTheme.typography.labelMedium, color = fg, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+fun SecondaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    icon: ImageVector? = null
+) {
+    val c = LocalMicarColors.current
+    val fg = if (enabled) c.text else c.muted
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(c.surface2)
+            .border(1.dp, c.border, RoundedCornerShape(12.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(17.dp))
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(text = text, style = MaterialTheme.typography.labelMedium, color = fg)
+    }
+}
+
+@Composable
+fun DividerLine(modifier: Modifier = Modifier) {
+    val c = LocalMicarColors.current
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(1.dp)
+            .background(c.borderSoft)
+    )
+}
+
+@Composable
+fun NoteText(text: String, modifier: Modifier = Modifier) {
+    val c = LocalMicarColors.current
+    Text(text = text, style = MaterialTheme.typography.bodySmall, color = c.muted, modifier = modifier)
+}
+
+@Composable
+fun ScreenPadding(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(PaddingValues(horizontal = 14.dp, vertical = 10.dp)),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        content = content
+    )
+}

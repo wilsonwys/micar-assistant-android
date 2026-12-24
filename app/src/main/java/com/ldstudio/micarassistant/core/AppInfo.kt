@@ -1,0 +1,40 @@
+package com.ldstudio.micarassistant.core
+
+import com.ldstudio.micarassistant.BuildConfig
+
+data class ChangelogEntry(
+    val version: String,
+    val commit: String,
+    val date: String,
+    val changes: List<String>
+)
+
+object AppInfo {
+    const val APP_NAME = "米车助手"
+    const val VERSION_NAME = BuildConfig.VERSION_NAME
+    const val VERSION_CODE = BuildConfig.VERSION_CODE
+    const val PACKAGE_NAME = "com.ldstudio.micarassistant"
+
+    const val INTRO = "米车助手是一款面向小米汽车车主的本地数据台账应用。通过小米账号扫码登录后，App 直接连接小米汽车接口，把车辆、行程、充电、月度统计与实时车况按原始格式归档到手机本地，并在本地完成统计与展示。"
+
+    const val FEATURE_SUMMARY = "主要功能：扫码绑定、自动/手动同步、总览 KPI 与累计里程曲线、行程与轨迹地图、足迹与常去地点、充电记录、能效与行程之最、24 项实时车况、原始记录浏览、备份导入导出。"
+
+    const val PRIVACY = "所有数据与登录凭据只保存在本机：凭据使用 Android Keystore AES-GCM 加密，数据库位于应用私有目录，系统备份已关闭；App 不含统计 SDK、广告 SDK 或云端账号体系。卸载 App 会同时清除本地数据，请提前导出备份。"
+
+    const val DISCLAIMER = "本应用为非官方个人工具，与小米公司无任何关联或背书。小米汽车接口非公开协议，存在接口变更、账号风控或失效的风险；使用产生的任何后果由使用者自行承担。当前版本仅做数据读取与展示，不包含任何控车或写操作。"
+
+    val changelog: List<ChangelogEntry> = listOf(
+        ChangelogEntry(
+            version = "1.0.0",
+            commit = "PENDING_COMMIT",
+            date = "2026-12-24",
+            changes = listOf(
+                "首个正式版本：扫码登录与本地加密存储",
+                "九阶段增量同步、定时同步与手动同步",
+                "总览、行程、足迹、充电、能效、车况与原始记录",
+                "轨迹地图（高德公开瓦片 / 高德官方 SDK + Key）",
+                "备份 JSON 导入导出、深色/浅色主题"
+            )
+        )
+    )
+}

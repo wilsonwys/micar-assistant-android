@@ -1,0 +1,498 @@
+package com.ldstudio.micarassistant.ui
+
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.ldstudio.micarassistant.R
+import com.ldstudio.micarassistant.core.AppInfo
+import com.ldstudio.micarassistant.core.Sources
+import com.ldstudio.micarassistant.core.SyncPhases
+import com.ldstudio.micarassistant.core.TimeUtil
+import com.ldstudio.micarassistant.ui.components.EmptyBox
+import com.ldstudio.micarassistant.ui.components.ErrorBanner
+import com.ldstudio.micarassistant.ui.components.FilterChipButton
+import com.ldstudio.micarassistant.ui.components.InfoCard
+import com.ldstudio.micarassistant.ui.components.LoadingBox
+import com.ldstudio.micarassistant.ui.components.MicarCard
+import com.ldstudio.micarassistant.ui.components.NoteText
+import com.ldstudio.micarassistant.ui.components.PrimaryButton
+import com.ldstudio.micarassistant.ui.components.SecondaryButton
+import com.ldstudio.micarassistant.ui.components.SectionTitle
+import com.ldstudio.micarassistant.ui.theme.LocalMicarColors
+import java.security.MessageDigest
+import java.util.Locale
+
+@Composable
+fun SettingsScreen(
+    state: AppUiState,
+    vm: MainViewModel,
+    onOpenRecords: () -> Unit,
+    onOpenAbout: () -> Unit
+) {
+    LaunchedEffect(Unit) { vm.ensureDashboard() }
+    val c = LocalMicarColors.current
+    val context = LocalContext.current
+    val settings = state.settings
+    val dashboard = state.dashboard
+    var amapKeyInput by remember(settings.amapKey) { mutableStateOf(settings.amapKey) }
+    var showClearConfirm by remember { mutableStateOf(false) }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) vm.exportTo(uri)
+    }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) vm.importFrom(uri)
+    }
+
+    LaunchedEffect(state.qr.scanned) {
+        if (state.qr.scanned) vm.cancelQr()
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (!state.globalError.isNullOrBlank()) {
+            ErrorBanner(state.globalError, onRetry = { vm.syncNow() })
+        }
+        if (!state.busyMessage.isNullOrBlank()) {
+            MicarCard(modifier = Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    androidx.compose.material3.CircularProgressIndicator(
+                        color = c.accent,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(state.busyMessage, style = MaterialTheme.typography.bodyMedium, color = c.text)
+                }
+            }
+        }
+
+        // 账号绑定
+        MicarCard(modifier = Modifier.fillMaxWidth()) {
+            SectionTitle("小米账号绑定")
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                InfoCard("绑定状态", if (state.bound) "已绑定" else "未绑定", modifier = Modifier.weight(1f))
+                InfoCard("登录态", if (state.bound) "本地加密存储" else "—", modifier = Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(8.dp))
+            NoteText("凭据使用 Android Keystore AES-GCM 加密后保存在本机，不进入备份文件、日志或 git。其他端重新扫码可能顶替 passToken，失效时在此重新绑定。")
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PrimaryButton(
+                    text = if (state.bound) "重新扫码绑定" else "扫码绑定",
+                    onClick = { vm.startQr() },
+                    modifier = Modifier.weight(1f)
+                )
+                SecondaryButton(
+                    text = "退出登录",
+                    onClick = { vm.logout() },
+                    enabled = state.bound,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        // 同步
+        MicarCard(modifier = Modifier.fillMaxWidth()) {
+            SectionTitle("同步设置")
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                InfoCard("最后同步", TimeUtil.formatSync(state.syncState.lastOk ?: dashboard?.cursor?.lastOk), modifier = Modifier.weight(1f))
+                InfoCard("当前阶段", SyncPhases.label(state.syncState.phase.ifBlank { dashboard?.cursor?.phase }), modifier = Modifier.weight(1f))
+                InfoCard("原始记录", "${dashboard?.counts?.sumOf { it.second } ?: 0} 条", modifier = Modifier.weight(1f))
+            }
+            if (!state.syncState.lastError.isNullOrBlank()) {
+                Spacer(Modifier.height(8.dp))
+                ErrorBanner("同步异常：${state.syncState.lastError}")
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("自动同步", style = MaterialTheme.typography.titleMedium, color = c.text)
+                    NoteText("使用 WorkManager 周期同步，系统省电策略下可能延后")
+                }
+                Switch(
+                    checked = settings.autoSyncEnabled,
+                    onCheckedChange = { vm.setAutoSyncEnabled(it) },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = c.accentInk,
+                        checkedTrackColor = c.accent,
+                        uncheckedThumbColor = c.muted,
+                        uncheckedTrackColor = c.surface3,
+                        uncheckedBorderColor = c.border
+                    )
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScrollCompat(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(15L to "15 分钟", 30L to "30 分钟", 60L to "1 小时", 180L to "3 小时", 360L to "6 小时").forEach { (min, label) ->
+                    FilterChipButton(
+                        text = label,
+                        selected = settings.syncIntervalMinutes == min,
+                        onClick = { vm.setSyncIntervalMinutes(min) }
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            PrimaryButton(
+                text = if (state.syncState.running) "同步中…" else "立即同步",
+                onClick = { vm.syncNow() },
+                enabled = !state.syncState.running,
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (!dashboard?.counts.isNullOrEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    dashboard?.counts?.forEach { (src, n) ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(src, style = MaterialTheme.typography.labelSmall, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            Text("$n", style = MaterialTheme.typography.labelSmall, color = c.text2)
+                        }
+                    }
+                }
+            }
+        }
+
+        // 备份与数据
+        MicarCard(modifier = Modifier.fillMaxWidth()) {
+            SectionTitle("备份与数据")
+            Spacer(Modifier.height(8.dp))
+            NoteText("导出为与网页版兼容的 JSON（records 数组，raw_json 原样保留）；导入时按 (source, biz_key) 幂等合并，可把网页版 /api/export 备份一次性搬进 App。")
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SecondaryButton(
+                    text = "导出备份",
+                    onClick = {
+                        val name = "micar-backup-" + TimeUtil.todayCst().replace("-", "") + ".json"
+                        exportLauncher.launch(name)
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                SecondaryButton(
+                    text = "导入备份",
+                    onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SecondaryButton(
+                    text = "原始记录浏览器",
+                    onClick = onOpenRecords,
+                    modifier = Modifier.weight(1f)
+                )
+                SecondaryButton(
+                    text = "清空本地数据",
+                    onClick = { showClearConfirm = true },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        // 地图
+        MicarCard(modifier = Modifier.fillMaxWidth()) {
+            SectionTitle("地图设置")
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("显示地图", style = MaterialTheme.typography.titleMedium, color = c.text)
+                    NoteText("关闭后行程与足迹页不显示地图")
+                }
+                Switch(
+                    checked = settings.mapEnabled,
+                    onCheckedChange = { vm.setMapEnabled(it) },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = c.accentInk,
+                        checkedTrackColor = c.accent,
+                        uncheckedThumbColor = c.muted,
+                        uncheckedTrackColor = c.surface3,
+                        uncheckedBorderColor = c.border
+                    )
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChipButton("高德公开瓦片（免 Key）", settings.mapProvider != "amap", { vm.setMapProvider("tiles") })
+                FilterChipButton("高德官方 SDK + Key", settings.mapProvider == "amap", { vm.setMapProvider("amap") })
+            }
+            Spacer(Modifier.height(8.dp))
+            if (settings.mapProvider == "amap") {
+                NoteText("官方 SDK 需要在高德开放平台创建 Android 平台 Key，并绑定下方包名与 SHA1。Key 只保存在本机设置中。")
+                Spacer(Modifier.height(6.dp))
+                InfoCard("包名", context.packageName, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(6.dp))
+                InfoCard("签名 SHA1", signatureSha1(context), modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = amapKeyInput,
+                    onValueChange = { amapKeyInput = it },
+                    label = { Text("高德 Key") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = c.accent,
+                        unfocusedBorderColor = c.border,
+                        focusedTextColor = c.text,
+                        unfocusedTextColor = c.text,
+                        cursorColor = c.accent,
+                        focusedLabelColor = c.accent,
+                        unfocusedLabelColor = c.muted
+                    )
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(
+                        checked = settings.amapPrivacyAgreed,
+                        onCheckedChange = { vm.setAmapPrivacyAgreed(it) },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = c.accentInk,
+                            checkedTrackColor = c.accent,
+                            uncheckedThumbColor = c.muted,
+                            uncheckedTrackColor = c.surface3,
+                            uncheckedBorderColor = c.border
+                        )
+                    )
+                    Spacer(Modifier.height(1.dp))
+                    Column(modifier = Modifier.weight(1f).padding(start = 8.dp)) {
+                        Text("同意高德 SDK 隐私合规声明", style = MaterialTheme.typography.bodyMedium, color = c.text)
+                        NoteText("启用官方 SDK 前需同意高德地图 SDK 的隐私政策；不同意则继续使用公开瓦片。")
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PrimaryButton(
+                        text = "保存 Key",
+                        onClick = { vm.setAmapKey(amapKeyInput.trim()); vm.setMapProvider("amap") },
+                        modifier = Modifier.weight(1f)
+                    )
+                    SecondaryButton(
+                        text = "清空 Key",
+                        onClick = { amapKeyInput = ""; vm.setAmapKey("") },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("轨迹回放", style = MaterialTheme.typography.titleMedium, color = c.text)
+                    NoteText("在地图上沿轨迹逐点回放选中行程")
+                }
+                Switch(
+                    checked = settings.replayEnabled,
+                    onCheckedChange = { vm.setReplayEnabled(it) },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = c.accentInk,
+                        checkedTrackColor = c.accent,
+                        uncheckedThumbColor = c.muted,
+                        uncheckedTrackColor = c.surface3,
+                        uncheckedBorderColor = c.border
+                    )
+                )
+            }
+        }
+
+        // 主题
+        MicarCard(modifier = Modifier.fillMaxWidth()) {
+            SectionTitle("外观主题")
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChipButton("跟随系统", settings.theme == "system", { vm.setTheme("system") })
+                FilterChipButton("深色", settings.theme == "dark", { vm.setTheme("dark") })
+                FilterChipButton("浅色", settings.theme == "light", { vm.setTheme("light") })
+            }
+        }
+
+        // 关于
+        MicarCard(modifier = Modifier.fillMaxWidth()) {
+            SectionTitle("关于")
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(c.accent),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.ic_launcher_foreground),
+                        contentDescription = null,
+                        modifier = Modifier.size(40.dp),
+                        contentScale = ContentScale.Fit
+                    )
+                }
+                Spacer(Modifier.height(1.dp))
+                Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
+                    Text(AppInfo.APP_NAME, style = MaterialTheme.typography.titleMedium, color = c.text)
+                    Text("v${AppInfo.VERSION_NAME} (${AppInfo.VERSION_CODE})", style = MaterialTheme.typography.labelSmall, color = c.muted)
+                }
+                SecondaryButton(text = "关于与更新日志", onClick = onOpenAbout)
+            }
+        }
+
+        MicarCard(modifier = Modifier.fillMaxWidth()) {
+            SectionTitle("免责声明")
+            Spacer(Modifier.height(6.dp))
+            NoteText(AppInfo.DISCLAIMER)
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+
+    if (showClearConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirm = false },
+            containerColor = c.surface,
+            title = { Text("清空本地数据", color = c.text) },
+            text = { Text("将删除全部已同步的原始记录、车辆快照与同步游标，保留小米账号绑定。此操作不可恢复，建议先导出备份。", color = c.text2) },
+            confirmButton = {
+                TextButton(onClick = { showClearConfirm = false; vm.clearData() }) {
+                    Text("确认清空", color = c.danger)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearConfirm = false }) { Text("取消", color = c.muted) }
+            }
+        )
+    }
+
+    if (state.qr.active || state.qr.qrUrl.isNotBlank() || !state.qr.error.isNullOrBlank()) {
+        AlertDialog(
+            onDismissRequest = { vm.cancelQr() },
+            containerColor = c.surface,
+            title = { Text("扫码绑定小米账号", color = c.text) },
+            text = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    when {
+                        state.qr.loading -> LoadingBox("正在获取二维码…")
+                        state.qr.qrUrl.isNotBlank() -> {
+                            Box(
+                                modifier = Modifier
+                                    .size(210.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color.White)
+                                    .padding(8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                AsyncImage(
+                                    model = state.qr.qrUrl,
+                                    contentDescription = "小米登录二维码",
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Fit
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text("用小米汽车 App 扫码并确认设备", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                        }
+                        !state.qr.error.isNullOrBlank() -> ErrorBanner(state.qr.error)
+                        else -> NoteText("准备中…")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { vm.startQr() }) { Text("刷新二维码", color = c.accent) }
+            },
+            dismissButton = {
+                TextButton(onClick = { vm.cancelQr() }) { Text("关闭", color = c.muted) }
+            }
+        )
+    }
+}
+
+@Composable
+private fun Modifier.horizontalScrollCompat(): Modifier = this.then(
+    Modifier.horizontalScroll(rememberScrollState())
+)
+
+private fun signatureSha1(context: Context): String {
+    return runCatching {
+        val pm = context.packageManager
+        val signature = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val info = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+            info.signingInfo?.apkContentsSigners?.firstOrNull()
+        } else {
+            @Suppress("DEPRECATION")
+            val info = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+            @Suppress("DEPRECATION")
+            info.signatures?.firstOrNull()
+        }
+        signature?.let {
+            MessageDigest.getInstance("SHA-1").digest(it.toByteArray()).joinToString(":") { b ->
+                String.format(Locale.US, "%02X", b)
+            }
+        } ?: "—"
+    }.getOrDefault("—")
+}
