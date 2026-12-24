@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.6",
-            commit = "PENDING_COMMIT",
+            commit = "1168147",
             date = "2026-12-25",
             changes = listOf(
                 "补齐网页版差异：常去地点展示全部地点，行程之最点击后自动定位当天行程",
