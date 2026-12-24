@@ -132,22 +132,31 @@ class XiaomiClient(
     private fun passportHeaders(deviceId: String): Map<String, String> = mapOf(
         "User-Agent" to Constants.UA_PASSPORT,
         "Content-Type" to "application/x-www-form-urlencoded",
+        "Accept" to "*/*",
         "Cookie" to "deviceId=$deviceId"
     )
 
-    suspend fun qrInit(): QrInit {
-        val deviceId = "an_" + UUID.randomUUID().toString().replace("-", "")
-        val url = "https://account.xiaomi.com/longPolling/loginUrl".toHttpUrl().newBuilder()
+    /**
+     * 与网页版 qrInit 完全一致的 URL：
+     * 网页版把已编码的 `%3Fsid%3D...%26_json%3Dtrue` 交给 URLSearchParams 再编码一次，
+     * 最终发出 `qs=%253Fsid%253D...%2526_json%253Dtrue`。毫秒时间戳 _dc 由调用方传入。
+     */
+    internal fun buildQrInitUrl(dc: Long): String =
+        "https://account.xiaomi.com/longPolling/loginUrl".toHttpUrl().newBuilder()
             .addQueryParameter("_qrsize", "480")
-            .addQueryParameter("qs", "?sid=${Constants.SID}&_json=true")
+            .addQueryParameter("qs", "%3Fsid%3D${Constants.SID}%26_json%3Dtrue")
             .addQueryParameter("callback", Constants.CALLBACK)
             .addQueryParameter("_hasLogo", "false")
             .addQueryParameter("sid", Constants.SID)
             .addQueryParameter("serviceParam", "")
             .addQueryParameter("_locale", "zh_CN")
-            .addQueryParameter("_dc", System.currentTimeMillis().toString())
+            .addQueryParameter("_dc", dc.toString())
             .build()
             .toString()
+
+    suspend fun qrInit(): QrInit {
+        val deviceId = "an_" + UUID.randomUUID().toString().replace("-", "")
+        val url = buildQrInitUrl(System.currentTimeMillis())
         val req = Request.Builder().url(url).get().apply {
             passportHeaders(deviceId).forEach { (k, v) -> header(k, v) }
         }.build()
@@ -179,7 +188,8 @@ class XiaomiClient(
             location,
             mapOf(
                 "User-Agent" to Constants.UA_PASSPORT,
-                "Content-Type" to "application/x-www-form-urlencoded"
+                "Content-Type" to "application/x-www-form-urlencoded",
+                "Accept" to "*/*"
             ),
             mapOf("deviceId" to deviceId)
         )
@@ -223,6 +233,7 @@ class XiaomiClient(
         val cookie = "passToken=${auth.passToken}; userId=${auth.userId}; deviceId=${auth.deviceId}"
         val headers = mapOf(
             "User-Agent" to Constants.UA_PASSPORT,
+            "Accept" to "*/*",
             "Cookie" to cookie
         )
         val first = getFollow(url, headers)
@@ -262,6 +273,7 @@ class XiaomiClient(
             .post(body.toString().toRequestBody(media))
             .header("Content-Type", "application/json; charset=UTF-8")
             .header("User-Agent", Constants.UA_HTTP)
+            .header("Accept", "*/*")
             .header("Cookie", "serviceToken=${auth.serviceToken};cUserId=$cUserId")
             .build()
         client.newCall(req).execute().use { resp ->

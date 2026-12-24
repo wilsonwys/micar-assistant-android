@@ -38,6 +38,19 @@ class XiaomiClientTest {
     }
 
     @Test
+    fun qrInitUrlMatchesWebDoubleEncodedQs() {
+        val url = client.buildQrInitUrl(1798122277373L)
+        // 原始 URL 中 qs 必须是 %253F...（网页版 URLSearchParams 二次编码后的结果）
+        org.junit.Assert.assertTrue(url.contains("qs=%253Fsid%253Diccc_app_api%2526_json%253Dtrue"))
+        org.junit.Assert.assertTrue(url.contains("callback=https%3A%2F%2Fmobile.iccc.xiaomiev.com%2Fmobile%2Fsts"))
+        org.junit.Assert.assertTrue(url.contains("_qrsize=480"))
+        org.junit.Assert.assertTrue(url.contains("sid=iccc_app_api"))
+        org.junit.Assert.assertTrue(url.contains("_hasLogo=false"))
+        org.junit.Assert.assertTrue(url.contains("_locale=zh_CN"))
+        org.junit.Assert.assertTrue(url.contains("_dc=1798122277373"))
+    }
+
+    @Test
     fun parsesCookieHeaderForRedirects() {
         val cookies = client.parseCookieHeader("passToken=pt; userId=42; deviceId=an_1")
         assertEquals("pt", cookies["passToken"])
