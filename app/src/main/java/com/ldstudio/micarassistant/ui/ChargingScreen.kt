@@ -1,5 +1,6 @@
 package com.ldstudio.micarassistant.ui
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,7 +33,8 @@ import com.ldstudio.micarassistant.ui.components.BarChart
 import com.ldstudio.micarassistant.ui.components.EmptyBox
 import com.ldstudio.micarassistant.ui.components.ErrorBanner
 import com.ldstudio.micarassistant.ui.components.FilterChipButton
-import com.ldstudio.micarassistant.ui.components.KpiCard
+import com.ldstudio.micarassistant.ui.components.KpiGrid
+import com.ldstudio.micarassistant.ui.components.KpiItem
 import com.ldstudio.micarassistant.ui.components.LoadingBox
 import com.ldstudio.micarassistant.ui.components.MicarCard
 import com.ldstudio.micarassistant.ui.components.NoteText
@@ -95,19 +98,20 @@ private fun ChargingContent(state: AppUiState, data: ChargingData) {
             item { ErrorBanner(state.globalError) }
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                KpiCard("充电次数", shown.size.toString(), "快充 $dcCount 次 · 慢充 ${shown.size - dcCount} 次", "次", Modifier.weight(1f))
-                KpiCard("总充电电量", fmtNum(totalEnergy, 1), "原始 energy 字段汇总", "kWh", Modifier.weight(1f), dataAccent = true)
-            }
+            KpiGrid(
+                listOf(
+                    KpiItem("充电次数", shown.size.toString(), "快充 $dcCount 次 · 慢充 ${shown.size - dcCount} 次", "次"),
+                    KpiItem("总充电电量", fmtNum(totalEnergy, 1), "所选记录合计", "kWh", dataAccent = true),
+                    KpiItem("累计充电时长", fmtNum(totalDuration / 3600.0, 1), "按充电时长汇总", "小时"),
+                    KpiItem("入电池电量", fmtNum(batteryEnergy, 1), "充入电池合计", "kWh")
+                )
+            )
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                KpiCard("累计充电时长", fmtNum(totalDuration / 3600.0, 1), "原始 duration 字段", "小时", Modifier.weight(1f))
-                KpiCard("入电池电量", fmtNum(batteryEnergy, 1), "原始 batteryEnergy 字段", "kWh", Modifier.weight(1f))
-            }
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 FilterChipButton("全部记录", filter == "all", { filter = "all" })
                 FilterChipButton("快充", filter == "DC", { filter = "DC" })
                 FilterChipButton("慢充", filter == "AC", { filter = "AC" })
@@ -137,11 +141,11 @@ private fun ChargingContent(state: AppUiState, data: ChargingData) {
 @Composable
 private fun ChargeCard(x: ChargeRecord) {
     val c = LocalMicarColors.current
-    MicarCard(modifier = Modifier.fillMaxWidth()) {
+    MicarCard(modifier = Modifier.fillMaxWidth(), padding = 12.dp) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = TimeUtil.formatDay(TimeUtil.dayKey(x.startTime) .ifBlank { x.date }),
+                    text = TimeUtil.formatDay(TimeUtil.dayKey(x.startTime).ifBlank { x.date }),
                     style = MaterialTheme.typography.titleMedium,
                     color = c.text,
                     maxLines = 1,

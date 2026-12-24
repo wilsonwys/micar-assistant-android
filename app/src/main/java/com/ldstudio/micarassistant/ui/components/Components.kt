@@ -149,6 +149,39 @@ fun KpiCard(
     }
 }
 
+data class KpiItem(
+    val label: String,
+    val value: String,
+    val sub: String = "",
+    val unit: String = "",
+    val dataAccent: Boolean = false
+)
+
+/** KPI 卡片网格：两列布局，同一行卡片按内容取最大高度并拉伸等高，避免高度参差 */
+@Composable
+fun KpiGrid(items: List<KpiItem>, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items.chunked(2).forEach { row ->
+            Row(
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                row.forEach { item ->
+                    KpiCard(
+                        label = item.label,
+                        value = item.value,
+                        unit = item.unit,
+                        sub = item.sub,
+                        dataAccent = item.dataAccent,
+                        modifier = Modifier.weight(1f).fillMaxHeight()
+                    )
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
 enum class InfoTone { Normal, Data, Ok, Warn, Danger }
 
 data class InfoItem(

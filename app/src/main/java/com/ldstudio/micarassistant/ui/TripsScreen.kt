@@ -16,17 +16,23 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ArrowDropDown
+import androidx.compose.material.icons.outlined.DirectionsCar
+import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,7 +63,8 @@ import com.ldstudio.micarassistant.ui.components.ErrorBanner
 import com.ldstudio.micarassistant.ui.components.FilterChipButton
 import com.ldstudio.micarassistant.ui.components.InfoGrid
 import com.ldstudio.micarassistant.ui.components.InfoItem
-import com.ldstudio.micarassistant.ui.components.KpiCard
+import com.ldstudio.micarassistant.ui.components.KpiGrid
+import com.ldstudio.micarassistant.ui.components.KpiItem
 import com.ldstudio.micarassistant.ui.components.LoadingBox
 import com.ldstudio.micarassistant.ui.components.MicarCard
 import com.ldstudio.micarassistant.ui.components.NoteText
@@ -71,6 +79,10 @@ import kotlinx.coroutines.isActive
 fun TripsScreen(state: AppUiState, vm: MainViewModel) {
     LaunchedEffect(Unit) { vm.ensureTrips() }
     var subTab by rememberSaveable { mutableStateOf(0) }
+    // 从能效页跳转行程时强制回到「行程」子页
+    LaunchedEffect(state.tripFocusDate) {
+        if (state.tripFocusDate.isNotBlank()) subTab = 0
+    }
     Column(modifier = Modifier.fillMaxSize()) {
         if (!state.globalError.isNullOrBlank()) {
             ErrorBanner(
@@ -79,15 +91,7 @@ fun TripsScreen(state: AppUiState, vm: MainViewModel) {
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
             )
         }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            FilterChipButton("行程", subTab == 0, { subTab = 0 })
-            FilterChipButton("足迹", subTab == 1, { subTab = 1 })
-        }
+        TripsTabBar(selected = subTab, onSelect = { subTab = it })
         val data = state.trips
         if (data == null) {
             if (state.tripsLoading) LoadingBox("正在加载行程数据…") else EmptyBox("暂无行程明细，请先同步")
@@ -95,6 +99,50 @@ fun TripsScreen(state: AppUiState, vm: MainViewModel) {
             TripsListTab(state = state, vm = vm, data = data)
         } else {
             FootprintTab(state = state, data = data)
+        }
+    }
+}
+
+@Composable
+private fun TripsTabBar(selected: Int, onSelect: (Int) -> Unit) {
+    val c = LocalMicarColors.current
+    val tabs = listOf("行程" to Icons.Outlined.DirectionsCar, "足迹" to Icons.Outlined.Place)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(c.surface2)
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        tabs.forEachIndexed { idx, (label, icon) ->
+            val sel = selected == idx
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (sel) c.accent else Color.Transparent)
+                    .clickable { onSelect(idx) }
+                    .padding(vertical = 10.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (sel) c.accentInk else c.muted,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (sel) c.accentInk else c.text2,
+                    fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1
+                )
+            }
         }
     }
 }
@@ -109,20 +157,29 @@ private fun FilterDropdown(
 ) {
     val c = LocalMicarColors.current
     var expanded by remember { mutableStateOf(false) }
+    val active = selected != "all"
     Box {
         Row(
             modifier = Modifier
                 .heightIn(min = 36.dp)
-                .border(1.dp, c.border, RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (active) c.accentSoft else Color.Transparent)
+                .border(1.dp, if (active) c.accent.copy(alpha = 0.55f) else c.border, RoundedCornerShape(10.dp))
                 .clickable(enabled = enabled) { expanded = true }
-                .padding(horizontal = 10.dp, vertical = 7.dp),
+                .padding(start = 10.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
-                color = if (enabled) c.text else c.muted,
+                color = if (!enabled) c.muted.copy(alpha = 0.55f) else if (active) c.accent else c.text,
                 maxLines = 1
+            )
+            Icon(
+                imageVector = Icons.Outlined.ArrowDropDown,
+                contentDescription = null,
+                tint = if (!enabled) c.muted.copy(alpha = 0.4f) else if (active) c.accent else c.muted,
+                modifier = Modifier.size(18.dp)
             )
         }
         DropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
@@ -173,6 +230,17 @@ private fun TripsListTab(state: AppUiState, vm: MainViewModel, data: TripsData) 
     LaunchedEffect(days) {
         if (day != "all" && !days.contains(day)) day = "all"
     }
+    // 从「行程之最」跳转时，把日期筛选对齐到目标行程当天
+    LaunchedEffect(state.tripFocusDate) {
+        val d = state.tripFocusDate
+        if (d.length >= 10) {
+            year = d.take(4)
+            month = d.substring(5, 7)
+            day = d.take(10)
+            tripFilter = "all"
+            vm.consumeTripFocus()
+        }
+    }
 
     val filtered = remember(details, tripFilter, year, month, day) {
         details.filter { d ->
@@ -189,7 +257,16 @@ private fun TripsListTab(state: AppUiState, vm: MainViewModel, data: TripsData) 
         }
     }
 
-    val selectedId = state.selectedTripId.ifBlank { filtered.firstOrNull()?.tripId ?: "" }
+    val focusPending = state.tripFocusDate.isNotBlank()
+    val selectedId = remember(state.selectedTripId, filtered, details, focusPending) {
+        val want = state.selectedTripId
+        when {
+            // 跳转定位期间筛选尚未切换，目标行程仍应保持选中
+            want.isNotBlank() && focusPending && details.any { it.tripId == want } -> want
+            filtered.any { it.tripId == want } -> want
+            else -> filtered.firstOrNull()?.tripId ?: ""
+        }
+    }
     val selectedDetail = details.find { it.tripId == selectedId }
     LaunchedEffect(selectedId) {
         if (selectedId.isNotBlank() && state.selectedTripData?.detail?.tripId != selectedId && !state.selectedTripLoading) {
@@ -231,19 +308,17 @@ private fun TripsListTab(state: AppUiState, vm: MainViewModel, data: TripsData) 
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                KpiCard("行程总数", filtered.size.toString(), "按筛选统计", "次", Modifier.weight(1f))
-                KpiCard("总里程", fmtNum(totalKm, 1), "行程详情汇总", "km", Modifier.weight(1f), dataAccent = true)
-            }
+            KpiGrid(
+                listOf(
+                    KpiItem("行程总数", filtered.size.toString(), "按筛选统计", "次"),
+                    KpiItem("总里程", fmtNum(totalKm, 1), "行程详情汇总", "km", dataAccent = true),
+                    KpiItem("总时长", fmtNum(totalMin / 60.0, 1), "${fmtNum(totalMin, 0)} 分钟", "小时"),
+                    KpiItem("平均速度", fmtNum(avgSpeed, 0), "总里程 / 总时长", "km/h")
+                )
+            )
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                KpiCard("总时长", fmtNum(totalMin / 60.0, 1), "${fmtNum(totalMin, 0)} 分钟", "小时", Modifier.weight(1f))
-                KpiCard("平均速度", fmtNum(avgSpeed, 0), "总里程 / 总时长", "km/h", Modifier.weight(1f))
-            }
-        }
-        item {
-            MicarCard(modifier = Modifier.fillMaxWidth()) {
+            MicarCard(modifier = Modifier.fillMaxWidth(), padding = 12.dp) {
                 SectionTitle("筛选行程")
                 Spacer(Modifier.height(8.dp))
                 Row(
@@ -272,7 +347,10 @@ private fun TripsListTab(state: AppUiState, vm: MainViewModel, data: TripsData) 
                     )
                 }
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     FilterChipButton("全部行程", tripFilter == "all", { tripFilter = "all" })
                     FilterChipButton("长途 ≥10km", tripFilter == "long", { tripFilter = "long" })
                     FilterChipButton("短途 <10km", tripFilter == "short", { tripFilter = "short" })
@@ -292,35 +370,15 @@ private fun TripsListTab(state: AppUiState, vm: MainViewModel, data: TripsData) 
         item {
             TripDetailCard(
                 detail = selectedDetail,
-                loading = state.selectedTripLoading,
-                fullTrackSize = fullTrack.size
+                loading = state.selectedTripLoading
             )
         }
         item {
-            MicarCard(modifier = Modifier.fillMaxWidth(), padding = 10.dp) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("行程列表", style = MaterialTheme.typography.titleMedium, color = c.text, maxLines = 1)
-                        Text(
-                            "共 ${filtered.size} 条" + if (filtered.size > 4) " · 上下滑动查看" else "",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = c.muted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    if (selectedDetail != null) {
-                        Text(
-                            "已选 1 条",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = c.accent,
-                            maxLines = 1
-                        )
-                    }
-                }
+            MicarCard(modifier = Modifier.fillMaxWidth(), padding = 12.dp) {
+                SectionTitle(
+                    "行程列表",
+                    meta = "共 ${filtered.size} 条" + if (filtered.size > 4) " · 上下滑动查看" else ""
+                )
                 Spacer(Modifier.height(6.dp))
                 if (filtered.isEmpty()) {
                     NoteText(if (details.isEmpty()) "暂无行程明细，请先同步" else "当前筛选范围内暂无行程")
@@ -358,6 +416,7 @@ private fun TripCard(trip: TripDetail, selected: Boolean, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .then(if (selected) Modifier.border(1.5.dp, c.accent, shape) else Modifier),
+        padding = 12.dp,
         onClick = onClick
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -538,7 +597,11 @@ private fun TripMapCard(
                     maxLines = 1
                 )
                 SecondaryButton(
-                    text = if (playing) "暂停" else if (ended || progress >= 1f) "重播" else "播放",
+                    text = when {
+                        playing -> "暂停"
+                        progress > 0f && !ended && progress < 1f -> "继续"
+                        else -> "播放"
+                    },
                     onClick = {
                         if (playing) {
                             playing = false
@@ -593,7 +656,7 @@ private fun TripMapCard(
 }
 
 @Composable
-private fun TripDetailCard(detail: TripDetail?, loading: Boolean, fullTrackSize: Int) {
+private fun TripDetailCard(detail: TripDetail?, loading: Boolean) {
     MicarCard(modifier = Modifier.fillMaxWidth()) {
         SectionTitle("选中行程详情")
         Spacer(Modifier.height(8.dp))
@@ -610,8 +673,8 @@ private fun TripDetailCard(detail: TripDetail?, loading: Boolean, fullTrackSize:
                 listOf(
                     InfoItem("开始", detailDateTime(detail.startTimeRaw), maxLines = 2),
                     InfoItem("结束", detailDateTime(detail.endTimeRaw), maxLines = 2),
-                    InfoItem("起点", detail.startLocation.ifBlank { "—" }),
-                    InfoItem("终点", detail.endLocation.ifBlank { "—" }),
+                    InfoItem("起点", detail.startLocation.ifBlank { "—" }, maxLines = 2),
+                    InfoItem("终点", detail.endLocation.ifBlank { "—" }, maxLines = 2),
                     InfoItem("里程", fmtNum(detail.km, 2), unit = "km"),
                     InfoItem("时长", fmtNum(detail.minutes, 1), unit = "分钟"),
                     InfoItem("平均车速", fmtNum(detail.avgSpeed, 1), unit = "km/h"),
@@ -625,9 +688,6 @@ private fun TripDetailCard(detail: TripDetail?, loading: Boolean, fullTrackSize:
             }
             if (detail.energyPerformance.isNotEmpty()) {
                 PerfRow("能耗构成", detail.energyPerformance.map { "${it.item} ${it.score}%" })
-            }
-            if (fullTrackSize > 0) {
-                NoteText("已加载全量轨迹点 $fullTrackSize 个")
             }
         }
     }
@@ -778,7 +838,7 @@ private fun FootprintTab(state: AppUiState, data: TripsData) {
                 if (p.isNotBlank()) m[p] = (m[p] ?: 0) + 1
             }
         }
-        m.entries.sortedByDescending { it.value }.take(12)
+        m.entries.sortedByDescending { it.value }
     }
     val dayScroll = rememberScrollState()
     val placesScroll = rememberScrollState()
@@ -789,7 +849,7 @@ private fun FootprintTab(state: AppUiState, data: TripsData) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            MicarCard(modifier = Modifier.fillMaxWidth()) {
+            MicarCard(modifier = Modifier.fillMaxWidth(), padding = 12.dp) {
                 SectionTitle("行程统计")
                 Spacer(Modifier.height(8.dp))
                 InfoGrid(
@@ -805,7 +865,7 @@ private fun FootprintTab(state: AppUiState, data: TripsData) {
             }
         }
         item {
-            MicarCard(modifier = Modifier.fillMaxWidth()) {
+            MicarCard(modifier = Modifier.fillMaxWidth(), padding = 12.dp) {
                 SectionTitle("筛选行程")
                 Spacer(Modifier.height(8.dp))
                 Row(
@@ -837,7 +897,7 @@ private fun FootprintTab(state: AppUiState, data: TripsData) {
         }
         // 地图放在每日行程列表上方，进入足迹页即可看到
         item {
-            MicarCard(modifier = Modifier.fillMaxWidth()) {
+            MicarCard(modifier = Modifier.fillMaxWidth(), padding = 12.dp) {
                 SectionTitle(
                     "足迹地图",
                     meta = if (state.settings.mapEnabled) "已选 ${effectiveSelected.size} 天 · ${tracks.size} 条轨迹" else "已关闭"
@@ -857,7 +917,7 @@ private fun FootprintTab(state: AppUiState, data: TripsData) {
             item { EmptyBox("当前筛选范围内暂无行程") }
         } else {
             item {
-                MicarCard(modifier = Modifier.fillMaxWidth(), padding = 10.dp) {
+                MicarCard(modifier = Modifier.fillMaxWidth(), padding = 12.dp) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -924,7 +984,7 @@ private fun FootprintTab(state: AppUiState, data: TripsData) {
             }
         }
         item {
-            MicarCard(modifier = Modifier.fillMaxWidth(), padding = 10.dp) {
+            MicarCard(modifier = Modifier.fillMaxWidth(), padding = 12.dp) {
                 SectionTitle(
                     "常去地点",
                     meta = if (places.isNotEmpty()) "共 ${places.size} 处" + if (places.size > 5) " · 上下滑动查看" else "" else null

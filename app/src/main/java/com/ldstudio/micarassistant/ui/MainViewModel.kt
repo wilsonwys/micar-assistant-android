@@ -58,6 +58,7 @@ data class AppUiState(
     val trips: TripsData? = null,
     val tripsLoading: Boolean = false,
     val selectedTripId: String = "",
+    val tripFocusDate: String = "",
     val selectedTripData: TripDetailData? = null,
     val selectedTripLoading: Boolean = false,
     val charging: ChargingData? = null,
@@ -186,6 +187,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** 从能效页「行程之最」跳转：选中行程并把行程页日期筛选定位到该行程当天 */
+    fun focusTrip(tripId: String, date: String) {
+        _state.update { it.copy(tripFocusDate = date) }
+        selectTrip(tripId)
+    }
+
+    fun consumeTripFocus() {
+        if (_state.value.tripFocusDate.isNotBlank()) {
+            _state.update { it.copy(tripFocusDate = "") }
+        }
+    }
+
     fun syncNow() {
         if (syncJob?.isActive == true || _state.value.syncState.running) return
         syncJob = viewModelScope.launch(Dispatchers.IO) {
@@ -206,6 +219,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         dashboard = null,
                         trips = null,
                         selectedTripId = "",
+                        tripFocusDate = "",
                         selectedTripData = null,
                         charging = null,
                         efficiency = null,
@@ -331,6 +345,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 dashboard = null,
                 trips = null,
                 selectedTripId = "",
+                tripFocusDate = "",
                 selectedTripData = null,
                 charging = null,
                 efficiency = null,

@@ -1,5 +1,8 @@
 package com.ldstudio.micarassistant.ui
 
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -8,10 +11,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -21,7 +26,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -109,6 +119,15 @@ fun RecordsScreen(state: AppUiState, vm: MainViewModel) {
 @Composable
 private fun RawRecordCard(rec: RawRecordEntity, expanded: Boolean, onToggle: () -> Unit) {
     val c = LocalMicarColors.current
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val raw = rec.rawJson
+    val truncated = expanded && raw.length > MAX_EXPANDED_CHARS
+    val bodyText = when {
+        expanded && truncated -> raw.take(MAX_EXPANDED_CHARS) + "\n…（内容较长，已展示前 $MAX_EXPANDED_CHARS 字符，共 ${raw.length} 字符）"
+        expanded -> raw
+        else -> raw.take(240) + if (raw.length > 240) "…" else ""
+    }
     MicarCard(modifier = Modifier.fillMaxWidth(), padding = 12.dp, onClick = onToggle) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(
@@ -119,10 +138,12 @@ private fun RawRecordCard(rec: RawRecordEntity, expanded: Boolean, onToggle: () 
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
+            Spacer(Modifier.width(8.dp))
             Text(
                 text = rec.occurredOn ?: "—",
                 style = MaterialTheme.typography.labelSmall,
-                color = c.muted
+                color = c.muted,
+                maxLines = 1
             )
         }
         Spacer(Modifier.height(3.dp))
@@ -136,22 +157,47 @@ private fun RawRecordCard(rec: RawRecordEntity, expanded: Boolean, onToggle: () 
         Spacer(Modifier.height(6.dp))
         SelectionContainer {
             Text(
-                text = if (expanded) rec.rawJson else rec.rawJson.take(240) + if (rec.rawJson.length > 240) "…" else "",
+                text = bodyText,
                 style = MaterialTheme.typography.bodySmall.copy(
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
                     lineHeight = 16.sp
                 ),
                 color = c.muted,
-                maxLines = if (expanded) Int.MAX_VALUE else 5,
+                maxLines = if (expanded) 72 else 5,
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = if (expanded) "点击收起" else "点击展开完整 JSON",
-            style = MaterialTheme.typography.labelSmall,
-            color = c.accent
-        )
+        Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = if (expanded) "点击收起" else "点击展开完整 JSON",
+                style = MaterialTheme.typography.labelSmall,
+                color = c.accent,
+                maxLines = 1
+            )
+            if (expanded) {
+                Text(
+                    text = "复制完整 JSON",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.accent,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(c.accentSoft)
+                        .clickable {
+                            clipboard.setText(AnnotatedString(raw))
+                            Toast.makeText(context, "已复制完整 JSON", Toast.LENGTH_SHORT).show()
+                        }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+        }
     }
 }
+
+private const val MAX_EXPANDED_CHARS = 6000

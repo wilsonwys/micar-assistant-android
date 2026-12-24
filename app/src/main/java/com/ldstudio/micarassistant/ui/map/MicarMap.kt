@@ -10,23 +10,35 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -162,7 +174,8 @@ fun MicarMap(
     amapPrivacyAgreed: Boolean,
     modifier: Modifier = Modifier,
     replayPoint: TrackPoint? = null,
-    height: Int = 260
+    height: Int = 260,
+    allowFullscreen: Boolean = true
 ) {
     val c = LocalMicarColors.current
     val shape = RoundedCornerShape(12.dp)
@@ -173,22 +186,16 @@ fun MicarMap(
         }
         return
     }
-    val useAmap = mapProvider == "amap" && amapKey.isNotBlank() && amapPrivacyAgreed
+    var fullscreen by remember { mutableStateOf(false) }
     Box(boxModifier) {
-        if (useAmap) {
-            AMapComposable(
-                lines = lines,
-                amapKey = amapKey,
-                replayPoint = replayPoint,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            OSMDroidComposable(
-                lines = lines,
-                replayPoint = replayPoint,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
+        MicarMapCanvas(
+            lines = lines,
+            mapProvider = mapProvider,
+            amapKey = amapKey,
+            amapPrivacyAgreed = amapPrivacyAgreed,
+            replayPoint = replayPoint,
+            modifier = Modifier.fillMaxSize()
+        )
         if (lines.isEmpty()) {
             Box(
                 modifier = Modifier.fillMaxSize().background(c.surface2),
@@ -196,7 +203,102 @@ fun MicarMap(
             ) {
                 Text("暂无轨迹数据", style = MaterialTheme.typography.bodySmall, color = c.muted)
             }
+        } else if (allowFullscreen) {
+            Text(
+                text = "全屏",
+                style = MaterialTheme.typography.labelSmall,
+                color = c.text,
+                maxLines = 1,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(c.surface.copy(alpha = 0.92f))
+                    .border(1.dp, c.border, RoundedCornerShape(8.dp))
+                    .clickable { fullscreen = true }
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+            )
         }
+    }
+    if (fullscreen) {
+        Dialog(
+            onDismissRequest = { fullscreen = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+        ) {
+            Box(modifier = Modifier.fillMaxSize().background(c.bg)) {
+                MicarMapCanvas(
+                    lines = lines,
+                    mapProvider = mapProvider,
+                    amapKey = amapKey,
+                    amapPrivacyAgreed = amapPrivacyAgreed,
+                    replayPoint = replayPoint,
+                    modifier = Modifier.fillMaxSize()
+                )
+                if (lines.isEmpty()) {
+                    Box(
+                        modifier = Modifier.fillMaxSize().background(c.bg),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("暂无轨迹数据", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .systemBarsPadding()
+                        .padding(12.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(c.surface.copy(alpha = 0.94f))
+                        .border(1.dp, c.border, RoundedCornerShape(999.dp))
+                        .clickable { fullscreen = false }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("退出全屏", style = MaterialTheme.typography.labelMedium, color = c.text, maxLines = 1)
+                }
+                if (replayPoint != null) {
+                    Text(
+                        text = "轨迹回放中",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.accentInk,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(16.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(c.accent)
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MicarMapCanvas(
+    lines: List<TrackLine>,
+    mapProvider: String,
+    amapKey: String,
+    amapPrivacyAgreed: Boolean,
+    replayPoint: TrackPoint?,
+    modifier: Modifier
+) {
+    val useAmap = mapProvider == "amap" && amapKey.isNotBlank() && amapPrivacyAgreed
+    if (useAmap) {
+        AMapComposable(
+            lines = lines,
+            amapKey = amapKey,
+            replayPoint = replayPoint,
+            modifier = modifier
+        )
+    } else {
+        OSMDroidComposable(
+            lines = lines,
+            replayPoint = replayPoint,
+            modifier = modifier
+        )
     }
 }
 
@@ -258,11 +360,13 @@ private fun OSMDroidComposable(
                             map.overlays.add(poly)
                             holder.geometryOverlays.add(poly)
                         }
-                        val startMarker = newOsmMarker(map, line.start, line.startLabel.ifBlank { "起点" }, "#2F7CF6", 14)
+                        val startTitle = if (line.startLabel.isBlank()) "起点" else "起点 · ${line.startLabel}"
+                        val endTitle = if (line.endLabel.isBlank()) "终点" else "终点 · ${line.endLabel}"
+                        val startMarker = newOsmMarker(map, line.start, startTitle, "#2F7CF6", 14)
                         map.overlays.add(startMarker)
                         holder.geometryOverlays.add(startMarker)
                         if (!samePoint(line.end, line.start)) {
-                            val endMarker = newOsmMarker(map, line.end, line.endLabel.ifBlank { "终点" }, "#E5484D", 14)
+                            val endMarker = newOsmMarker(map, line.end, endTitle, "#E5484D", 14)
                             map.overlays.add(endMarker)
                             holder.geometryOverlays.add(endMarker)
                         }
@@ -342,6 +446,13 @@ private fun newOsmMarker(
         setBounds(0, 0, intrinsicWidth, intrinsicHeight)
     }
     marker.title = title
+    marker.setOnMarkerClickListener { m, _ ->
+        val text = m.title
+        if (!text.isNullOrBlank()) {
+            Toast.makeText(map.context, text, Toast.LENGTH_SHORT).show()
+        }
+        true
+    }
     return marker
 }
 
@@ -419,6 +530,13 @@ private fun AMapComposable(
                 map.uiSettings.isCompassEnabled = false
                 map.uiSettings.isMyLocationButtonEnabled = false
                 map.mapType = if (dark) AMap.MAP_TYPE_NIGHT else AMap.MAP_TYPE_NORMAL
+                map.setOnMarkerClickListener { marker ->
+                    val text = marker.title
+                    if (!text.isNullOrBlank()) {
+                        Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+                    }
+                    true
+                }
 
                 val key = linesKey(lines)
                 if (key != holder.geometryKey) {
@@ -439,10 +557,12 @@ private fun AMapComposable(
                                     .geodesic(true)
                             )
                         }
+                        val startTitle = if (line.startLabel.isBlank()) "起点" else "起点 · ${line.startLabel}"
+                        val endTitle = if (line.endLabel.isBlank()) "终点" else "终点 · ${line.endLabel}"
                         map.addMarker(
                             MarkerOptions()
                                 .position(LatLng(line.start.lat, line.start.lng))
-                                .title(line.startLabel.ifBlank { "起点" })
+                                .title(startTitle)
                                 .icon(BitmapDescriptorFactory.fromBitmap(dotBitmap(context, "#2F7CF6", 14)))
                                 .anchor(0.5f, 0.5f)
                                 .zIndex(20f)
@@ -451,7 +571,7 @@ private fun AMapComposable(
                             map.addMarker(
                                 MarkerOptions()
                                     .position(LatLng(line.end.lat, line.end.lng))
-                                    .title(line.endLabel.ifBlank { "终点" })
+                                    .title(endTitle)
                                     .icon(BitmapDescriptorFactory.fromBitmap(dotBitmap(context, "#E5484D", 14)))
                                     .anchor(0.5f, 0.5f)
                                     .zIndex(20f)

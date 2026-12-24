@@ -19,10 +19,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ArrowDropDown
+import androidx.compose.material.icons.outlined.ArrowDropUp
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -85,6 +90,7 @@ fun SettingsScreen(
     var amapKeyInput by remember(settings.amapKey) { mutableStateOf(settings.amapKey) }
     var showClearConfirm by remember { mutableStateOf(false) }
     var clearConfirmInput by remember { mutableStateOf("") }
+    var showSourceCounts by remember { mutableStateOf(false) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -211,14 +217,63 @@ fun SettingsScreen(
             )
             if (!dashboard?.counts.isNullOrEmpty()) {
                 Spacer(Modifier.height(10.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    dashboard?.counts?.forEach { (src, n) ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(src, style = MaterialTheme.typography.labelSmall, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                            Text("$n", style = MaterialTheme.typography.labelSmall, color = c.text2)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { showSourceCounts = !showSourceCounts }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "各接口原始记录（${dashboard?.counts?.size ?: 0} 类）",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = c.text2,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (showSourceCounts) "收起" else "展开",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.accent,
+                        maxLines = 1
+                    )
+                    Icon(
+                        imageVector = if (showSourceCounts) Icons.Outlined.ArrowDropUp else Icons.Outlined.ArrowDropDown,
+                        contentDescription = null,
+                        tint = c.accent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                if (showSourceCounts) {
+                    Spacer(Modifier.height(6.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        dashboard?.counts?.chunked(2)?.forEach { row ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                row.forEach { (src, n) ->
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            src,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = c.muted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("$n", style = MaterialTheme.typography.labelSmall, color = c.text2, maxLines = 1)
+                                    }
+                                }
+                                if (row.size == 1) Spacer(Modifier.weight(1f))
+                            }
                         }
                     }
                 }
@@ -382,7 +437,10 @@ fun SettingsScreen(
         MicarCard(modifier = Modifier.fillMaxWidth()) {
             SectionTitle("外观主题")
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScrollCompat(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 FilterChipButton("跟随系统", settings.theme == "system", { vm.setTheme("system") })
                 FilterChipButton("深色", settings.theme == "dark", { vm.setTheme("dark") })
                 FilterChipButton("浅色", settings.theme == "light", { vm.setTheme("light") })

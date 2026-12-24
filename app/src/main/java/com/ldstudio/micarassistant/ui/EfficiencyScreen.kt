@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -39,7 +40,7 @@ import com.ldstudio.micarassistant.ui.components.SectionTitle
 import com.ldstudio.micarassistant.ui.theme.LocalMicarColors
 
 @Composable
-fun EfficiencyScreen(state: AppUiState, vm: MainViewModel, onOpenTrip: (String) -> Unit) {
+fun EfficiencyScreen(state: AppUiState, vm: MainViewModel, onOpenTrip: (String, String) -> Unit) {
     LaunchedEffect(Unit) { vm.ensureEfficiency() }
     val data = state.efficiency
     if (data == null) {
@@ -56,7 +57,7 @@ fun EfficiencyScreen(state: AppUiState, vm: MainViewModel, onOpenTrip: (String) 
 }
 
 @Composable
-private fun EfficiencyContent(state: AppUiState, data: EfficiencyData, onOpenTrip: (String) -> Unit) {
+private fun EfficiencyContent(state: AppUiState, data: EfficiencyData, onOpenTrip: (String, String) -> Unit) {
     val c = LocalMicarColors.current
     val ex = data.extremes
     val monthsAsc = data.months.sortedBy { it.month }
@@ -110,7 +111,7 @@ private fun EfficiencyContent(state: AppUiState, data: EfficiencyData, onOpenTri
 }
 
 @Composable
-private fun ExtremeGroup(title: String, keys: List<String>, ex: ExtremeResult, onOpenTrip: (String) -> Unit) {
+private fun ExtremeGroup(title: String, keys: List<String>, ex: ExtremeResult, onOpenTrip: (String, String) -> Unit) {
     val list = keys.mapNotNull { k -> ex.items.find { it.key == k } }
     if (list.isEmpty()) return
     val c = LocalMicarColors.current
@@ -124,7 +125,7 @@ private fun ExtremeGroup(title: String, keys: List<String>, ex: ExtremeResult, o
                 row.forEach { item ->
                     ExtremeCard(
                         item = item,
-                        onClick = { onOpenTrip(item.tripId) },
+                        onClick = { onOpenTrip(item.tripId, item.date) },
                         modifier = Modifier.weight(1f).fillMaxHeight()
                     )
                 }
@@ -142,7 +143,7 @@ private fun ExtremeCard(item: ExtremeItem, onClick: () -> Unit, modifier: Modifi
     } else {
         fmtNum(item.numericValue, item.digits)
     }
-    MicarCard(modifier = modifier, padding = 10.dp, onClick = onClick) {
+    MicarCard(modifier = modifier.heightIn(min = 92.dp), padding = 12.dp, onClick = onClick) {
         Text(item.label, style = MaterialTheme.typography.labelSmall, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(3.dp))
         Row(verticalAlignment = Alignment.Bottom) {
@@ -202,11 +203,11 @@ private fun MonthCard(m: MonthStats) {
         Spacer(Modifier.height(8.dp))
         InfoGrid(
             listOf(
-                InfoItem("活跃天数", m.availDays?.let { "${fmtNum(it, 0)} 天" } ?: "—"),
-                InfoItem("平均能耗", fmtNum(m.avgEnergyConsumption, 1)),
-                InfoItem("最佳能耗", fmtNum(m.bestEnergyConsumption, 1)),
-                InfoItem("总耗电", "${fmtNum(m.totalEnergyConsumption, 1)} kWh"),
-                InfoItem("单次最远", "${fmtNum(m.maxTripMileage, 1)} km")
+                InfoItem("活跃天数", fmtNum(m.availDays, 0), unit = "天"),
+                InfoItem("平均能耗", fmtNum(m.avgEnergyConsumption, 1), unit = "kWh/100km"),
+                InfoItem("最佳能耗", fmtNum(m.bestEnergyConsumption, 1), unit = "kWh/100km"),
+                InfoItem("总耗电", fmtNum(m.totalEnergyConsumption, 1), unit = "kWh"),
+                InfoItem("单次最远", fmtNum(m.maxTripMileage, 1), unit = "km")
             )
         )
     }

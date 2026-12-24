@@ -25,6 +25,18 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.6",
+            commit = "PENDING_COMMIT",
+            date = "2026-12-25",
+            changes = listOf(
+                "补齐网页版差异：常去地点展示全部地点，行程之最点击后自动定位当天行程",
+                "地图支持全屏查看，点击起点/终点显示地点名称",
+                "行程与足迹切换更清晰，卡片等高、间距与字号统一，精简总览与设置页",
+                "回放按钮状态修正，暂停后可继续播放；原始记录长内容保护并支持一键复制",
+                "适配全面屏与刘海屏安全区，修复页面可能被状态栏遮挡的问题"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.5",
             commit = "1333608",
             date = "2026-12-25",

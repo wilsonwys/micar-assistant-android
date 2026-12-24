@@ -1,9 +1,11 @@
 package com.ldstudio.micarassistant.ui
 
 import android.widget.Toast
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Bolt
@@ -32,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -84,7 +87,10 @@ fun MicarRoot(vm: MainViewModel = viewModel()) {
         val c = LocalMicarColors.current
         Surface(modifier = Modifier.fillMaxSize(), color = c.bg) {
             when {
-                state.bootLoading -> LoadingBox("正在启动…")
+                state.bootLoading -> Box(
+                    modifier = Modifier.fillMaxSize().systemBarsPadding(),
+                    contentAlignment = Alignment.Center
+                ) { LoadingBox("正在启动…") }
                 !state.bound -> LoginScreen(state = state, vm = vm)
                 else -> MainScaffold(state = state, vm = vm)
             }
@@ -102,7 +108,7 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
 
     val title = when (route) {
         "dashboard" -> "总览"
-        "trips" -> "行程"
+        "trips" -> "行程与足迹"
         "charging" -> "充电"
         "efficiency" -> "能效"
         "status" -> "车况"
@@ -121,7 +127,7 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
                     state.syncState.message.ifBlank { "同步中…" }
                 } else {
                     val last = state.syncState.lastOk ?: state.dashboard?.cursor?.lastOk
-                    "最后同步 ${TimeUtil.formatSync(last)}"
+                    if (last != null) "最后同步 ${TimeUtil.formatSync(last)}" else "尚未同步"
                 },
                 showBack = !isTop,
                 onBack = { navController.popBackStack() },
@@ -169,13 +175,7 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
             modifier = Modifier.padding(inner)
         ) {
             composable("dashboard") {
-                DashboardScreen(
-                    state = state,
-                    vm = vm,
-                    onOpenSettings = { navController.navigate("settings") },
-                    onOpenStatus = { navController.navigate("status") },
-                    onOpenTrips = { navController.navigate("trips") }
-                )
+                DashboardScreen(state = state, vm = vm)
             }
             composable("trips") {
                 TripsScreen(state = state, vm = vm)
@@ -187,8 +187,8 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
                 EfficiencyScreen(
                     state = state,
                     vm = vm,
-                    onOpenTrip = { tripId ->
-                        vm.selectTrip(tripId)
+                    onOpenTrip = { tripId, date ->
+                        vm.focusTrip(tripId, date)
                         navController.navigate("trips") {
                             popUpTo(navController.graph.findStartDestination().id) { saveState = true }
                             launchSingleTop = true

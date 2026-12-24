@@ -2,7 +2,6 @@ package com.ldstudio.micarassistant.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -64,15 +63,13 @@ fun StatusScreen(state: AppUiState, vm: MainViewModel) {
             return@Column
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-            PrimaryButton(
-                text = if (state.syncState.running) "同步中…" else "刷新车况",
-                onClick = { vm.syncNow() },
-                enabled = !state.syncState.running,
-                icon = Icons.Outlined.Sync,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
+        PrimaryButton(
+            text = if (state.syncState.running) "同步中…" else "刷新车况",
+            onClick = { vm.syncNow() },
+            enabled = !state.syncState.running,
+            icon = Icons.Outlined.Sync,
+            modifier = Modifier.fillMaxWidth()
+        )
 
         val gear = st.gearText
         val lockTone = when (st.lock) {
