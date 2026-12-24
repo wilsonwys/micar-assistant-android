@@ -35,8 +35,36 @@ class XiaomiClient(
     private data class HttpResult(
         val status: Int,
         val body: String,
-        val cookies: Map<String, String>
+        /** 整个跳转链路累计的 Cookie，用于后续请求携带 */
+        val cookies: Map<String, String>,
+        /** 仅最后一次响应的 Set-Cookie，与网页版 fetch 自动跟随后的 headers 行为一致 */
+        val finalCookies: Map<String, String>
     )
+
+    private val lpClient: OkHttpClient by lazy {
+        client.newBuilder()
+            .readTimeout(55, TimeUnit.SECONDS)
+            .callTimeout(58, TimeUnit.SECONDS)
+            .build()
+    }
+
+    internal fun parseCookieHeader(raw: String): Map<String, String> {
+        val out = LinkedHashMap<String, String>()
+        for (part in raw.split(';')) {
+            val idx = part.indexOf('=')
+            if (idx > 0) out[part.substring(0, idx).trim()] = part.substring(idx + 1).trim()
+        }
+        return out
+    }
+
+    /** 优先选择长 ID（字母数字混合或较长），避免把 passToken 里的短数字 uid 当作 cUserId */
+    internal fun pickLongId(vararg candidates: String?): String {
+        val list = candidates.mapNotNull { it?.trim() }.filter { it.isNotEmpty() }
+        if (list.isEmpty()) return ""
+        return list.firstOrNull { it.any { ch -> !ch.isDigit() } }
+            ?: list.maxByOrNull { it.length }
+            ?: ""
+    }
 
     fun parseXiaomiText(text: String): String =
         text.replace(Regex("^\\s*&&&START&&&"), "").replace("&&&START&&&", "")
@@ -66,21 +94,27 @@ class XiaomiClient(
     private fun getFollow(
         url: String,
         headers: Map<String, String>,
-        initialCookies: Map<String, String> = emptyMap()
+        initialCookies: Map<String, String> = emptyMap(),
+        httpClient: OkHttpClient = client
     ): HttpResult {
-        val cookies = LinkedHashMap(initialCookies)
+        val cookies = LinkedHashMap<String, String>()
+        initialCookies.forEach { (k, v) -> cookies[k] = v }
+        headers["Cookie"]?.let { cookies.putAll(parseCookieHeader(it)) }
+        val baseHeaders = headers.filterKeys { it != "Cookie" }
         var current = url
         var hops = 0
         while (hops < 8) {
-            val hb = headers.toMutableMap()
+            val hb = baseHeaders.toMutableMap()
             if (cookies.isNotEmpty()) {
                 hb["Cookie"] = cookies.entries.joinToString("; ") { "${it.key}=${it.value}" }
             }
             val req = Request.Builder().url(current).get().apply {
                 hb.forEach { (k, v) -> header(k, v) }
             }.build()
-            client.newCall(req).execute().use { resp ->
-                cookies.putAll(parseSetCookies(resp.headers("Set-Cookie")))
+            var hopCookies: Map<String, String> = emptyMap()
+            httpClient.newCall(req).execute().use { resp ->
+                hopCookies = parseSetCookies(resp.headers("Set-Cookie"))
+                cookies.putAll(hopCookies)
                 val loc = resp.header("Location")
                 if (resp.code in 300..399 && !loc.isNullOrBlank()) {
                     current = current.toHttpUrl().resolve(loc)?.toString()
@@ -88,7 +122,7 @@ class XiaomiClient(
                     hops++
                     return@use
                 }
-                return HttpResult(resp.code, resp.body?.string() ?: "", cookies)
+                return HttpResult(resp.code, resp.body?.string() ?: "", cookies, hopCookies)
             }
             // 只有发生重定向才会走到这里
         }
@@ -129,7 +163,13 @@ class XiaomiClient(
     }
 
     suspend fun qrPoll(lpUrl: String, deviceId: String): QrPollResult {
-        val res = getFollow(lpUrl, passportHeaders(deviceId), mapOf("deviceId" to deviceId))
+        // 长轮询会被服务端挂起约 1 分钟，用独立的短超时客户端，超时后由上层继续轮询
+        val res = getFollow(
+            lpUrl,
+            passportHeaders(deviceId),
+            mapOf("deviceId" to deviceId),
+            httpClient = lpClient
+        )
         if (res.status != 200) return QrPollResult(false)
         val d = runCatching { parseJsonObject(res.body) }.getOrNull() ?: return QrPollResult(false)
         val location = d.str("location")
@@ -143,22 +183,32 @@ class XiaomiClient(
             ),
             mapOf("deviceId" to deviceId)
         )
-        val cookies = loc.cookies
-        val serviceToken = cookies["${Constants.SID}_serviceToken"] ?: cookies["serviceToken"] ?: ""
-        val cUserId = cookies["cUserId"] ?: d.str("cUserId") ?: ""
+        // 优先最终回调响应的 Cookie；cUserId 取最长/非纯数字的长 ID，避免误用短 uid
+        val finalCookies = loc.finalCookies
+        val serviceToken = finalCookies["${Constants.SID}_serviceToken"]
+            ?: finalCookies["serviceToken"]
+            ?: loc.cookies["${Constants.SID}_serviceToken"]
+            ?: loc.cookies["serviceToken"]
+            ?: ""
+        val cUserId = pickLongId(
+            d.str("cUserId"),
+            finalCookies["cUserId"],
+            loc.cookies["cUserId"]
+        )
         val auth = XiaomiAuth(
-            passToken = d.str("passToken") ?: cookies["passToken"] ?: "",
+            passToken = d.str("passToken") ?: loc.cookies["passToken"] ?: "",
             userId = d.str("userId") ?: "",
             ssecurity = d.str("ssecurity") ?: "",
             serviceToken = serviceToken,
             cUserId = cUserId,
             xiaomiUserId = cUserId,
-            ph = cookies["${Constants.SID}_ph"] ?: "",
-            slh = cookies["${Constants.SID}_slh"] ?: "",
+            ph = finalCookies["${Constants.SID}_ph"] ?: loc.cookies["${Constants.SID}_ph"] ?: "",
+            slh = finalCookies["${Constants.SID}_slh"] ?: loc.cookies["${Constants.SID}_slh"] ?: "",
             deviceId = deviceId,
             mobileId = UUID.randomUUID().toString()
         )
         if (serviceToken.isBlank()) throw XiaomiException("扫码成功但未拿到 serviceToken")
+        if (cUserId.isBlank()) throw XiaomiException("扫码成功但未拿到 cUserId，请重新扫码")
         return QrPollResult(true, auth)
     }
 
@@ -170,9 +220,10 @@ class XiaomiClient(
             .addQueryParameter("_locale", "zh_CN")
             .build()
             .toString()
+        val cookie = "passToken=${auth.passToken}; userId=${auth.userId}; deviceId=${auth.deviceId}"
         val headers = mapOf(
             "User-Agent" to Constants.UA_PASSPORT,
-            "Cookie" to "passToken=${auth.passToken}; userId=${auth.userId}; deviceId=${auth.deviceId}"
+            "Cookie" to cookie
         )
         val first = getFollow(url, headers)
         val d = parseJsonObject(first.body)
@@ -181,17 +232,23 @@ class XiaomiClient(
         if (code != 0L || location.isNullOrBlank()) {
             throw XiaomiException("passToken 失效(code=$code)，需重新扫码")
         }
-        val loc = getFollow(location, mapOf("User-Agent" to Constants.UA_PASSPORT))
-        val c = loc.cookies
-        val newCUserId = auth.cUserId.ifBlank { c["cUserId"] ?: d.str("cUserId") ?: "" }
+        // 关键：跟随 location 时必须继续携带 passToken/userId/deviceId Cookie（与网页版一致），
+        // 否则拿不到绑定该账号的 serviceToken，后续业务接口会全部 401。
+        val loc = getFollow(location, headers)
+        val c = loc.finalCookies.ifEmpty { loc.cookies }
+        val newCUserId = pickLongId(auth.cUserId, c["cUserId"], d.str("cUserId"))
         return auth.copy(
-            passToken = d.str("passToken") ?: c["passToken"] ?: auth.passToken,
-            serviceToken = c["${Constants.SID}_serviceToken"] ?: c["serviceToken"] ?: auth.serviceToken,
+            passToken = d.str("passToken") ?: c["passToken"] ?: loc.cookies["passToken"] ?: auth.passToken,
+            serviceToken = c["${Constants.SID}_serviceToken"]
+                ?: c["serviceToken"]
+                ?: loc.cookies["${Constants.SID}_serviceToken"]
+                ?: loc.cookies["serviceToken"]
+                ?: auth.serviceToken,
             ssecurity = d.str("ssecurity") ?: auth.ssecurity,
             cUserId = newCUserId,
             xiaomiUserId = auth.xiaomiUserId.ifBlank { newCUserId },
-            ph = c["${Constants.SID}_ph"] ?: auth.ph,
-            slh = c["${Constants.SID}_slh"] ?: auth.slh
+            ph = c["${Constants.SID}_ph"] ?: loc.cookies["${Constants.SID}_ph"] ?: auth.ph,
+            slh = c["${Constants.SID}_slh"] ?: loc.cookies["${Constants.SID}_slh"] ?: auth.slh
         )
     }
 
@@ -208,6 +265,7 @@ class XiaomiClient(
             .header("Cookie", "serviceToken=${auth.serviceToken};cUserId=$cUserId")
             .build()
         client.newCall(req).execute().use { resp ->
+            if (resp.code == 401) throw AuthExpiredException("小米登录态失效（HTTP 401），请重新扫码")
             if (!resp.isSuccessful) throw XiaomiException("ICCC $path HTTP ${resp.code}")
             val text = resp.body?.string() ?: ""
             val d = runCatching { parseJsonObject(text) }.getOrNull()

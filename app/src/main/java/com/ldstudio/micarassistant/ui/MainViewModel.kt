@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.BufferedReader
+import java.io.IOException
 import java.io.InputStreamReader
 
 data class QrState(
@@ -195,8 +196,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 reloadAllLoaded()
             } catch (e: AuthExpiredException) {
-                _state.update { it.copy(globalError = e.message) }
-                toast(e.message ?: "登录态失效")
+                credentials.clear()
+                _state.update {
+                    it.copy(
+                        bound = false,
+                        dashboard = null,
+                        trips = null,
+                        selectedTripId = "",
+                        selectedTripData = null,
+                        charging = null,
+                        efficiency = null,
+                        status = null,
+                        records = emptyList(),
+                        qr = QrState(),
+                        globalError = null
+                    )
+                }
+                toast(e.message ?: "登录态已失效，请重新扫码")
             } catch (e: NotBoundException) {
                 _state.update { it.copy(bound = false) }
             } catch (e: Exception) {
@@ -253,7 +269,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             try {
                 while (isActive && System.currentTimeMillis() < expiresAt) {
-                    val r = client.qrPoll(q.lp, q.deviceId)
+                    val r = try {
+                        client.qrPoll(q.lp, q.deviceId)
+                    } catch (e: IOException) {
+                        // 长轮询超时/网络抖动：继续等，二维码在有效期内仍可被扫描
+                        if (!isActive) return@launch
+                        delay(1200)
+                        continue
+                    } catch (e: com.ldstudio.micarassistant.data.remote.XiaomiException) {
+                        if (!isActive) return@launch
+                        _state.update {
+                            it.copy(qr = it.qr.copy(active = false, loading = false, error = e.message ?: "轮询失败"))
+                        }
+                        return@launch
+                    }
                     if (r.scanned && r.auth != null) {
                         credentials.save(r.auth)
                         _state.update { it.copy(bound = true, qr = QrState(scanned = true), globalError = null) }

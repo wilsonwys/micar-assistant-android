@@ -14,6 +14,7 @@ import com.ldstudio.micarassistant.data.local.MicarDatabase
 import com.ldstudio.micarassistant.data.local.RawRecordEntity
 import com.ldstudio.micarassistant.data.local.SyncStateEntity
 import com.ldstudio.micarassistant.data.local.VehicleEntity
+import com.ldstudio.micarassistant.data.remote.AuthExpiredException
 import com.ldstudio.micarassistant.data.remote.NotBoundException
 import com.ldstudio.micarassistant.data.remote.XiaomiAuth
 import com.ldstudio.micarassistant.data.remote.XiaomiClient
@@ -504,12 +505,18 @@ class SyncEngine(
             return SyncRunResult(completed = false, busy = true, cursor = loadCursor())
         }
         try {
-            var auth = credentials.load() ?: throw NotBoundException()
+            val originalAuth = credentials.load() ?: throw NotBoundException()
+            var auth = originalAuth
             _state.value = _state.value.copy(running = true, lastError = null, message = "准备同步…", completed = false)
+            var refreshed = false
             if (refreshAuth) {
                 try {
-                    auth = client.refreshAuth(auth)
-                    credentials.save(auth)
+                    val next = client.refreshAuth(auth)
+                    if (next.serviceToken.isNotBlank() && next.serviceToken != auth.serviceToken) {
+                        auth = next
+                        credentials.save(auth)
+                        refreshed = true
+                    }
                 } catch (_: Exception) {
                     // passToken 可能被其他端顶掉；保留现有 serviceToken 继续尝试业务接口
                 }
@@ -522,7 +529,19 @@ class SyncEngine(
                     emit(cursor, "已暂停，稍后继续", running = false, completed = false)
                     return SyncRunResult(false, cursor = cursor)
                 }
-                val outcome = stepOnce(auth, cursor)
+                val outcome = try {
+                    stepOnce(auth, cursor)
+                } catch (e: AuthExpiredException) {
+                    // 续期得到的 token 若不可用，回退到续期前的凭据再试一次，避免误清登录态
+                    if (refreshed && originalAuth.serviceToken.isNotBlank()) {
+                        auth = originalAuth
+                        credentials.save(originalAuth)
+                        refreshed = false
+                        stepOnce(auth, cursor)
+                    } else {
+                        throw e
+                    }
+                }
                 cursor = outcome.cursor
                 count++
                 if (outcome.completed) {

@@ -30,6 +30,22 @@ class XiaomiClientTest {
     }
 
     @Test
+    fun picksLongUserIdInsteadOfShortUid() {
+        assertEquals("V2_abc_long123456", client.pickLongId("12345678", "V2_abc_long123456"))
+        assertEquals("abcdef123456", client.pickLongId("", "abcdef123456", "123"))
+        assertEquals("12345678901", client.pickLongId(null, "", "12345678901", "123"))
+        assertEquals("", client.pickLongId(null, "  "))
+    }
+
+    @Test
+    fun parsesCookieHeaderForRedirects() {
+        val cookies = client.parseCookieHeader("passToken=pt; userId=42; deviceId=an_1")
+        assertEquals("pt", cookies["passToken"])
+        assertEquals("42", cookies["userId"])
+        assertEquals("an_1", cookies["deviceId"])
+    }
+
+    @Test
     fun decodesVidFromEncodeVin() {
         val vid = "XMVID1234567890"
         val encoded = Base64.getEncoder().encodeToString(vid.toByteArray())
