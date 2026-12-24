@@ -11,8 +11,9 @@
 | 单元测试 | 11 项通过（时间/车况/里程曲线/行程之最/协议解析） |
 | 真机扫码联调 | 未完成（沙箱无小米账号与真机，需要安装 APK 实测） |
 | 高德官方 SDK 实机验证 | 未完成（需要用户 Key 与绑定 SHA1 的真机验证） |
-| 签名 | 已生成本地 release keystore（不入 git），产出正式签名 APK |
-| Git | 本地仓库，已提交源码/文档，排除敏感文件 |
+| 签名 | 已生成本地 release keystore（不入 git），产出正式签名 APK（v2 签名校验通过） |
+| Git | 本地仓库，已提交源码/文档，排除敏感文件（首个提交 `80025e2`） |
+| 交付 APK | `/workspace/米车助手-v1.0.0.apk`（每次构建删除旧 APK，只保留最新版本） |
 
 ## 2. 已完成的开发阶段
 
@@ -27,7 +28,7 @@
 | 6 | 界面：登录、总览、行程/足迹、充电、能效、车况、原始记录、设置、关于/更新日志 | 完成 |
 | 7 | 地图：osmdroid 高德公开瓦片、高德官方 SDK + Key、轨迹与起终点、轨迹回放 | 完成（真机待验证） |
 | 8 | 备份：兼容网页版的 JSON 导出/导入、幂等合并、车辆快照重建 | 完成 |
-| 9 | 测试/发布：单元测试、lint、Debug/Release 构建、正式签名、文档与 git 提交 | 进行中 |
+| 9 | 测试/发布：单元测试、lint、Debug/Release 构建、正式签名、文档与 git 提交 | 完成 |
 
 ## 3. 关键实现说明（便于后续接手）
 
@@ -86,11 +87,12 @@
 ## 6. 后续开发指引
 
 1. 修改功能前先更新 `docs/requirements.md`。
-2. 版本发布：
+2. 版本发布（每次构建都要执行）：
    - 递增 `app/build.gradle.kts` 的 `versionCode`，更新 `versionName`；
    - 在 `core/AppInfo.kt` 的 `changelog` 顶部新增条目（版本、commit id、日期、简洁更新内容）；
    - 更新本文件；
-   - 运行单测与 `assembleRelease`，将 APK 复制到 `/workspace` 或 `dist/`。
+   - 运行单测与 `assembleRelease`；
+   - 删除 `/workspace` 下旧版本 APK，只保留新 APK，命名为 `米车助手-v<versionName>.apk`。
 3. 提交前检查：`git status` 不包含 `keystore/`、`keystore.properties`、`local.properties`、APK、备份 JSON、任何 token/车牌/VIN/坐标。
 4. 敏感信息只保存在本机；不要把网页版的 `cf.env`、`.dev.vars`、D1 ID 等复制进本项目。
 5. 若接口字段变更，先核对 `docs/XIAOMI_API.md` 与网页版 `src/xiaomi.js` / `src/sync.js`，再同步修改 `XiaomiClient`、`SyncEngine`、`DataParsers` 与测试。
@@ -99,4 +101,4 @@
 
 | 日期 | 版本 | commit | 内容 |
 |---|---|---|---|
-| 2026-12-24 | 1.0.0 | PENDING_COMMIT | 首个正式版本：登录/同步/全部只读页面/地图/备份/主题/关于与更新日志 |
+| 2026-12-24 | 1.0.0 | 80025e2 | 首个正式版本：登录/同步/全部只读页面/地图/备份/主题/关于与更新日志 |
