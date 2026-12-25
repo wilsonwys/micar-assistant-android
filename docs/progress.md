@@ -1,19 +1,19 @@
 # 米车助手 Android · 开发进度
 
-> 最后更新：2026-12-25（v1.0.7）
+> 最后更新：2026-12-25（v1.0.8）
 
 ## 1. 当前状态
 
 | 项 | 状态 |
 |---|---|
-| 版本 | 1.0.7（versionCode 8） |
+| 版本 | 1.0.8（versionCode 9） |
 | 构建 | `assembleDebug` / `assembleRelease` 通过 |
-| 单元测试 | 19 项通过（时间/车况/里程曲线/行程之最/协议解析/回放路径） |
+| 单元测试 | 22 项通过（时间/车况/里程曲线/行程之最/协议解析/回放路径/本机设备信息） |
 | 真机扫码联调 | 未完成（沙箱无小米账号与真机，需要安装 APK 实测） |
 | 高德官方 SDK 实机验证 | 未完成（需要用户 Key 与绑定 SHA1 的真机验证） |
 | 签名 | 已生成本地 release keystore（不入 git），产出正式签名 APK（v2 签名校验通过） |
 | Git | 本地仓库，已提交源码/文档，排除敏感文件（首个提交 `80025e2`） |
-| 交付 APK | `/workspace/米车助手-v1.0.7.apk`（每次构建删除旧 APK，只保留最新版本） |
+| 交付 APK | `/workspace/米车助手-v1.0.8.apk`（每次构建删除旧 APK，只保留最新版本） |
 
 ## 2. 已完成的开发阶段
 
@@ -93,6 +93,13 @@
 - 未绑定状态：顶栏副标题「未登录，仅查看本地数据」，总览顶部 `ErrorBanner` 提示离线并带「去设置」按钮，设置页绑定状态与说明文案区分未登录/正常。
 - 无破坏性变更：数据库、同步引擎、备份格式与地图行为不变。
 
+### 3.5.4 本机设备信息与地图圆点（v1.0.8）
+- 新增 `core/DeviceProfile`：读取本机 `Build.MODEL` / `Build.MANUFACTURER` / `Build.VERSION.RELEASE` / `Build.VERSION.SDK_INT` / `Build.DISPLAY`，并通过系统属性 `ro.product.marketname`（失败时用 `Settings.Global.DEVICE_NAME`）获取营销名；`AppContainer` 初始化时注入应用 Context。所有字段做 ASCII 清洗，读取失败或含非法字符时回退 `Constants` 默认值。
+- 请求设备信息：`XiaomiClient` 的 `loginDevice` 与业务请求头（`devicemodel` / `deviceosversion` / `androidsdkversion` / `devicevendor` / `deviceappversion*`）改用 `DeviceProfile`；通过 Manifest `<queries>` 读取本机已安装小米汽车 App（`com.mi.car.mobile`）的 `versionName`/`versionCode` 作为设备应用版本（未安装回退 2.3.25 / 26040914）。护照 UA 使用本机型号与系统构建号；业务 UA 改为 Android 端 `okhttp/3.14.9`。`qrInit` 成功后诊断日志记录一条 `DEVICE` 摘要便于真机核对。
+- 设备号：`qrInit` 改用 `DeviceProfile.localDeviceId()`，首次生成 `an_<uuid>` 后持久化到 SharedPreferences（`device_profile`）；`fetchPhoneDeviceId` 在账号设备列表中优先选择 `deviceId` 为 `an_` 且 `modelName`/`model`/`deviceName` 与营销名或型号匹配的本机设备，无匹配再回退首个 `an_` 设备。
+- 地图圆点：`MicarMap` 的起终点圆点直径由 14dp 缩小为 4dp（`ENDPOINT_DOT_DP`，约旧尺寸 1/3）；`dotBitmap` 最小像素由 12 降为 8，白边宽度改为随尺寸等比缩放（`sizeDp * 0.14`，0.6~3dp），小圆点不被描边盖住；回放圆点保持 22dp。osmdroid 与高德 SDK 同步调整。
+- 新增 `DeviceProfileTest`（3 项）：JVM 环境下安全回退、本机设备名匹配、设备号稳定复用。
+
 ### 3.6 构建环境注意
 - 本沙箱 `/root/.gradle/init.gradle` 存在语法错误（`mavelCentral()`），因此构建时设置 `GRADLE_USER_HOME=/opt/gradle-home` 隔离。
 - `local.properties` 写入 `sdk.dir=/opt/android-sdk`，不入 git。
@@ -101,7 +108,7 @@
 ## 4. 测试与验证
 
 已通过：
-- `./gradlew :app:testDebugUnitTest`：19 项测试通过。
+- `./gradlew :app:testDebugUnitTest`：22 项测试通过。
 - `./gradlew :app:assembleDebug`：Debug APK 构建通过。
 - `./gradlew :app:assembleRelease`：Release 签名 APK 构建通过。
 
@@ -120,6 +127,7 @@
 12. 卡片等高、单行文本不折行（车型/车牌第二行显示车牌）。
 13. v1.0.6：常去地点全量展示并限高滚动；能效跳转自动定位日期且切回行程子页；地图全屏与起终点点击提示；回放按钮状态正确；原始记录长 JSON 展开/复制不卡顿；Android 15 全面屏安全区无遮挡。
 14. v1.0.7：智驾占比/座舱温度/充电次数/行程之最/足迹每日行均为分行或分列，无「·」拼接；登录态失效或退出登录后仍可进入各页面查看本地数据，顶栏与总览提示正确，设置页可重新扫码绑定恢复同步，清空数据后回到登录页。
+15. v1.0.8：在 Redmi K100 真机上扫码后查看诊断日志 `[DEVICE]` 为本机型号/系统版本/小米汽车 App 版本；同步请求头与设备列表选中本机设备；足迹与行程地图起终点小圆点明显变小且可见。
 
 ## 5. 已知限制与风险
 
@@ -149,6 +157,7 @@
 
 | 日期 | 版本 | commit | 内容 |
 |---|---|---|---|
+| 2026-12-25 | 1.0.8 | PENDING | 登录与同步使用本机设备信息（型号/系统版本/构建号/小米汽车 App 版本）、本机固定设备号与设备列表优先匹配本机；地图起终点圆点缩小为约 1/3 |
 | 2026-12-25 | 1.0.7 | 3a4652c | 卡片内多项数值改为分行/分列显示，去除圆点拼接；登录态失效或退出登录后保留本地数据可离线查看，设置页可重新扫码 |
 | 2026-12-25 | 1.0.6 | 1168147 | 对齐网页版：常去地点全量、行程之最跳转定位；地图全屏与起终点点击显示地点；回放按钮修正、原始记录复制；KPI/卡片/分段标签/折叠布局优化；Android 15 安全区适配 |
 | 2026-12-25 | 1.0.5 | 1333608 | 地图首帧定位与位图起终点/回放点、足迹地图上移、行程列表与常去地点限高滚动、卡片等高与文字不折行、字号优化 |

@@ -8,6 +8,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
+    <!-- 读取本机已安装的小米汽车 App 版本，作为登录/同步请求的设备应用版本 -->
+    <queries>
+        <package android:name="com.mi.car.mobile" />
+    </queries>
+
     <application
         android:name=".MicarApp"
         android:allowBackup="false"

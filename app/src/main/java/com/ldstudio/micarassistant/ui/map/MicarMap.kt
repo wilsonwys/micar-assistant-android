@@ -108,9 +108,12 @@ private fun initOsmConfig(context: Context) {
  * 注意：osmdroid 的 Marker 依赖 Drawable 的固有宽高，GradientDrawable 固有尺寸为 -1 会导致点不可见，
  * 因此统一用 Bitmap 绘制，osmdroid 与高德 SDK 共用。
  */
+/** 起点/终点小圆点直径（dp），约为旧版 14dp 的三分之一 */
+private const val ENDPOINT_DOT_DP = 4
+
 private fun dotBitmap(context: Context, colorHex: String, sizeDp: Int): Bitmap {
     val density = context.resources.displayMetrics.density
-    val size = (sizeDp * density).roundToInt().coerceAtLeast(12)
+    val size = (sizeDp * density).roundToInt().coerceAtLeast(8)
     val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bmp)
     val center = size / 2f
@@ -125,7 +128,8 @@ private fun dotBitmap(context: Context, colorHex: String, sizeDp: Int): Bitmap {
     val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         color = AndroidColor.WHITE
-        strokeWidth = (if (sizeDp >= 18) 3f else 2f) * density
+        // 白边随圆点尺寸等比缩放，小圆点不会被描边盖住
+        strokeWidth = (sizeDp * 0.14f).coerceIn(0.6f, 3f) * density
     }
     val radius = center - ring.strokeWidth / 2f
     canvas.drawCircle(center, center + ring.strokeWidth * 0.6f, radius, shade)
@@ -362,11 +366,11 @@ private fun OSMDroidComposable(
                         }
                         val startTitle = if (line.startLabel.isBlank()) "起点" else "起点：${line.startLabel}"
                         val endTitle = if (line.endLabel.isBlank()) "终点" else "终点：${line.endLabel}"
-                        val startMarker = newOsmMarker(map, line.start, startTitle, "#2F7CF6", 14)
+                        val startMarker = newOsmMarker(map, line.start, startTitle, "#2F7CF6", ENDPOINT_DOT_DP)
                         map.overlays.add(startMarker)
                         holder.geometryOverlays.add(startMarker)
                         if (!samePoint(line.end, line.start)) {
-                            val endMarker = newOsmMarker(map, line.end, endTitle, "#E5484D", 14)
+                            val endMarker = newOsmMarker(map, line.end, endTitle, "#E5484D", ENDPOINT_DOT_DP)
                             map.overlays.add(endMarker)
                             holder.geometryOverlays.add(endMarker)
                         }
@@ -563,7 +567,7 @@ private fun AMapComposable(
                             MarkerOptions()
                                 .position(LatLng(line.start.lat, line.start.lng))
                                 .title(startTitle)
-                                .icon(BitmapDescriptorFactory.fromBitmap(dotBitmap(context, "#2F7CF6", 14)))
+                                .icon(BitmapDescriptorFactory.fromBitmap(dotBitmap(context, "#2F7CF6", ENDPOINT_DOT_DP)))
                                 .anchor(0.5f, 0.5f)
                                 .zIndex(20f)
                         )
@@ -572,7 +576,7 @@ private fun AMapComposable(
                                 MarkerOptions()
                                     .position(LatLng(line.end.lat, line.end.lng))
                                     .title(endTitle)
-                                    .icon(BitmapDescriptorFactory.fromBitmap(dotBitmap(context, "#E5484D", 14)))
+                                    .icon(BitmapDescriptorFactory.fromBitmap(dotBitmap(context, "#E5484D", ENDPOINT_DOT_DP)))
                                     .anchor(0.5f, 0.5f)
                                     .zIndex(20f)
                             )

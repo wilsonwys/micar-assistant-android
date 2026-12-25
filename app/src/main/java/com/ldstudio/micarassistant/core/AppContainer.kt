@@ -13,6 +13,10 @@ import kotlinx.coroutines.SupervisorJob
 
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
+
+    init {
+        DeviceProfile.init(appContext)
+    }
     val database: MicarDatabase = MicarDatabase.build(appContext)
     val settings: SettingsRepository = SettingsRepository(appContext)
     val credentials: CredentialStore = CredentialStore(appContext)

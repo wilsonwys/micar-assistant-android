@@ -25,6 +25,16 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.8",
+            commit = "PENDING",
+            date = "2026-12-25",
+            changes = listOf(
+                "登录与同步改为使用本机设备信息：手机型号、Android 版本、系统构建号与本机小米汽车 App 版本",
+                "登录设备号在本机固定复用，账号设备列表优先匹配本机设备",
+                "地图起点蓝点、终点红点缩小为原来的约三分之一"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.7",
             commit = "3a4652c",
             date = "2026-12-25",
