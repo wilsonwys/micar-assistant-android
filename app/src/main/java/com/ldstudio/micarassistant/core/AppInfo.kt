@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.11",
-            commit = "PENDING",
+            commit = "776d0c9",
             date = "2026-12-25",
             changes = listOf(
                 "充电记录列表限高并在卡片内独立滚动",
