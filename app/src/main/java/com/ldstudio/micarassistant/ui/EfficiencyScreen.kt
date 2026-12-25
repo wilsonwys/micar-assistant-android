@@ -3,6 +3,7 @@ package com.ldstudio.micarassistant.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -13,11 +14,17 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -37,6 +44,8 @@ import com.ldstudio.micarassistant.ui.components.InfoTone
 import com.ldstudio.micarassistant.ui.components.LoadingBox
 import com.ldstudio.micarassistant.ui.components.MicarCard
 import com.ldstudio.micarassistant.ui.components.NoteText
+import com.ldstudio.micarassistant.ui.components.SegmentItem
+import com.ldstudio.micarassistant.ui.components.SegmentedTabs
 import com.ldstudio.micarassistant.ui.components.SectionTitle
 import com.ldstudio.micarassistant.ui.theme.LocalMicarColors
 
@@ -54,44 +63,43 @@ fun EfficiencyScreen(state: AppUiState, vm: MainViewModel, onOpenTrip: (String, 
         }
         return
     }
-    EfficiencyContent(state = state, data = data, onOpenTrip = onOpenTrip)
+    var subTab by rememberSaveable { mutableStateOf(0) }
+    Column(modifier = Modifier.fillMaxSize()) {
+        if (!state.globalError.isNullOrBlank()) {
+            ErrorBanner(
+                state.globalError,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+            )
+        }
+        SegmentedTabs(
+            tabs = listOf(
+                SegmentItem("月度统计", Icons.Outlined.BarChart),
+                SegmentItem("行程之最", Icons.Outlined.EmojiEvents)
+            ),
+            selected = subTab,
+            onSelect = { subTab = it },
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+        )
+        if (subTab == 0) {
+            MonthlyStatsTab(data)
+        } else {
+            ExtremesTab(data, onOpenTrip)
+        }
+    }
 }
 
 @Composable
-private fun EfficiencyContent(state: AppUiState, data: EfficiencyData, onOpenTrip: (String, String) -> Unit) {
-    val c = LocalMicarColors.current
-    val ex = data.extremes
+private fun MonthlyStatsTab(data: EfficiencyData) {
     val monthsAsc = data.months.sortedBy { it.month }
     val bars = monthsAsc.map { m ->
         val label = if (m.month.length >= 6) "${m.month.substring(2, 4)}/${m.month.substring(4, 6)}" else m.month
         label to (m.monthMileage ?: 0.0)
     }
-
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        if (!state.globalError.isNullOrBlank()) {
-            item { ErrorBanner(state.globalError) }
-        }
-        if (ex.items.isNotEmpty()) {
-            item {
-                MicarCard(modifier = Modifier.fillMaxWidth()) {
-                    SectionTitle("行程之最")
-                    Spacer(Modifier.height(4.dp))
-                    NoteText("基于已入库 ${ex.total} 条行程详情计算；最高速度仅统计 ${fmtNum(ex.speedMinKm, 0)} km 以上行程，避免短途 GPS 跳变。点击卡片可查看对应行程。")
-                    Spacer(Modifier.height(10.dp))
-                    ExtremeGroup("里程与时长", listOf("longest", "shortest", "longestTime", "shortestTime"), ex, onOpenTrip)
-                    Spacer(Modifier.height(10.dp))
-                    ExtremeGroup("出发与抵达", listOf("earliestStart", "latestStart", "earliestEnd", "latestEnd"), ex, onOpenTrip)
-                    Spacer(Modifier.height(10.dp))
-                    ExtremeGroup("速度与能耗", listOf("topSpeed", "fastestAvg", "maxEnergy", "minEnergy", "bestEfficiency", "worstEfficiency"), ex, onOpenTrip)
-                    Spacer(Modifier.height(10.dp))
-                    ExtremeGroup("驾驶评分", listOf("bestSafety", "bestEcoScore", "bestSmart"), ex, onOpenTrip)
-                }
-            }
-        }
         item {
             MicarCard(modifier = Modifier.fillMaxWidth()) {
                 SectionTitle("月度里程趋势（km）")
@@ -102,13 +110,48 @@ private fun EfficiencyContent(state: AppUiState, data: EfficiencyData, onOpenTri
         if (monthsAsc.isEmpty()) {
             item { EmptyBox("暂无月度统计，请先同步") }
         } else {
-            items(monthsAsc.sortedByDescending { it.month }, key = { it.month }) { m ->
+            val monthsDesc = monthsAsc.sortedByDescending { it.month }
+            items(monthsDesc, key = { it.month }) { m ->
                 MonthCard(m)
             }
         }
         item {
             NoteText("月度统计由小米接口保留约 14 个月；更早月份可在导入网页版备份后查看。")
             Spacer(Modifier.height(6.dp))
+        }
+    }
+}
+
+@Composable
+private fun ExtremesTab(data: EfficiencyData, onOpenTrip: (String, String) -> Unit) {
+    val ex = data.extremes
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (ex.items.isEmpty()) {
+            item { EmptyBox("暂无可统计的行程之最，请先同步") }
+        } else {
+            item {
+                MicarCard(modifier = Modifier.fillMaxWidth()) {
+                    SectionTitle("行程之最", meta = "基于 ${ex.total} 条行程详情")
+                    Spacer(Modifier.height(4.dp))
+                    NoteText("最高速度仅统计 ${fmtNum(ex.speedMinKm, 0)} km 以上行程，避免短途 GPS 跳变。")
+                    Spacer(Modifier.height(10.dp))
+                    ExtremeGroup("里程与时长", listOf("longest", "shortest", "longestTime", "shortestTime"), ex, onOpenTrip)
+                    Spacer(Modifier.height(10.dp))
+                    ExtremeGroup("出发与抵达", listOf("earliestStart", "latestStart", "earliestEnd", "latestEnd"), ex, onOpenTrip)
+                    Spacer(Modifier.height(10.dp))
+                    ExtremeGroup("速度与能耗", listOf("topSpeed", "fastestAvg", "maxEnergy", "minEnergy", "bestEfficiency", "worstEfficiency"), ex, onOpenTrip)
+                    Spacer(Modifier.height(10.dp))
+                    ExtremeGroup("驾驶评分", listOf("bestSafety", "bestEcoScore", "bestSmart"), ex, onOpenTrip)
+                }
+            }
+            item {
+                NoteText("点击任一卡片可跳转到对应行程，并自动定位当天筛选。")
+                Spacer(Modifier.height(6.dp))
+            }
         }
     }
 }

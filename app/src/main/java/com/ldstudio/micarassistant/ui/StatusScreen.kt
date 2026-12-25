@@ -80,7 +80,6 @@ fun StatusScreen(state: AppUiState, vm: MainViewModel) {
                 StatusCell("车锁", StatusCalculator.lockText(st.lock), tone = lockTone),
                 StatusCell("前备箱", StatusCalculator.openCloseText(st.frunk), tone = closedTone(st.frunk)),
                 StatusCell("后备箱", StatusCalculator.trunkText(st.trunk), tone = closedTone(st.trunk)),
-                StatusCell("充电口", StatusCalculator.openCloseText(st.chargePort), tone = closedTone(st.chargePort)),
                 StatusCell("主驾车窗", StatusCalculator.windowText(st.windowFl), tone = winTone(st.windowFl)),
                 StatusCell("副驾车窗", StatusCalculator.windowText(st.windowFr), tone = winTone(st.windowFr)),
                 StatusCell("左后车窗", StatusCalculator.windowText(st.windowRl), tone = winTone(st.windowRl)),
@@ -122,14 +121,15 @@ fun StatusScreen(state: AppUiState, vm: MainViewModel) {
         )
 
         StatusGroup(
-            title = "电量与续航",
+            title = "电量、续航与充电",
             cells = listOf(
                 StatusCell("剩余电量", fmtNum(st.batteryLevel, 0), "%", InfoTone.Data),
                 StatusCell("续航(CLTC)", fmtNum(st.cltcRange, 0), "km", InfoTone.Data),
                 StatusCell("续航(WLTC)", fmtNum(st.wltcRange, 0), "km", InfoTone.Data),
                 StatusCell("累计里程", fmtNum(st.totalMileage, 0), "km", InfoTone.Data),
                 StatusCell("当前车速", fmtNum(st.speed, 0), "km/h", InfoTone.Data),
-                StatusCell("档位", st.gearText)
+                StatusCell("档位", st.gearText),
+                StatusCell("充电口", StatusCalculator.openCloseText(st.chargePort), tone = closedTone(st.chargePort))
             )
         )
 

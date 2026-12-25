@@ -20,7 +20,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
-import com.ldstudio.micarassistant.core.SyncPhases
 import com.ldstudio.micarassistant.core.TimeUtil
 import com.ldstudio.micarassistant.domain.DashboardData
 import com.ldstudio.micarassistant.ui.components.BarChart
@@ -110,6 +109,22 @@ private fun DashboardContent(data: DashboardData, state: AppUiState) {
     )
     KpiGrid(items = kpis)
 
+    // 行车速览：优先展示今日/近 30 天与最近行程、充电
+    MicarCard(modifier = Modifier.fillMaxWidth()) {
+        SectionTitle("行车速览")
+        Spacer(Modifier.height(8.dp))
+        InfoGrid(
+            listOf(
+                InfoItem("今日行程", "$todayTrips 次", tone = InfoTone.Data),
+                InfoItem("近 30 天行程", "${trips30.size} 次", tone = InfoTone.Data),
+                InfoItem("近 30 天里程", fmtNum(km30, 1), unit = "km", tone = InfoTone.Data),
+                InfoItem("最近行程", latestTrip?.let { fmtShortDateTime(it.tripStartTime) } ?: "—"),
+                InfoItem("最近充电", latestCharge?.let { fmtShortDateTime(it.startTime) } ?: "—"),
+                InfoItem("最近充电电量", latestCharge?.let { fmtNum(it.energy, 1) } ?: "—", unit = "kWh", tone = InfoTone.Data)
+            )
+        )
+    }
+
     // 驾驶方式：辅助驾驶 vs 人驾里程与占比（来自 data_page.noaStat）
     val adKm = sum.adMileage?.takeIf { it > 0 }
     val adPct = sum.adMileagePercent.trim().trimEnd('%').toDoubleOrNull()
@@ -129,7 +144,7 @@ private fun DashboardContent(data: DashboardData, state: AppUiState) {
                         tone = InfoTone.Data
                     ),
                     InfoItem(
-                        "人驾驾驶",
+                        "人驾",
                         if (manualRatio != null) "${fmtNum(manualRatio, 0)}%" else "—",
                         unit = manualKm?.let { "${fmtNum(it, 0)} km" } ?: "",
                         tone = InfoTone.Data
@@ -139,12 +154,12 @@ private fun DashboardContent(data: DashboardData, state: AppUiState) {
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(
-                    "辅助驾驶 ${if (adRatio != null) "${fmtNum(adRatio, 0)}%" else "—"}",
+                    "辅助驾驶",
                     style = MaterialTheme.typography.labelSmall,
                     color = c.text2
                 )
                 Text(
-                    "人驾驾驶 ${if (manualRatio != null) "${fmtNum(manualRatio, 0)}%" else "—"}",
+                    "人驾",
                     style = MaterialTheme.typography.labelSmall,
                     color = c.text2
                 )
@@ -169,9 +184,9 @@ private fun DashboardContent(data: DashboardData, state: AppUiState) {
         }
     }
 
-    // 车辆与同步：绑定天数、日均里程及同步概况
+    // 车辆信息：只保留车辆档案与日均里程，同步状态/原始记录归入顶栏与设置页
     MicarCard(modifier = Modifier.fillMaxWidth()) {
-        SectionTitle("车辆与同步")
+        SectionTitle("车辆信息")
         Spacer(Modifier.height(8.dp))
         val carModel = data.vehicle?.carModel?.ifBlank { "—" } ?: "—"
         val carPlate = data.vehicle?.carPlate?.ifBlank { "—" } ?: "—"
@@ -179,36 +194,14 @@ private fun DashboardContent(data: DashboardData, state: AppUiState) {
             listOf(
                 InfoItem("车辆", data.vehicle?.let { v -> v.carName.ifBlank { v.carModel } }?.ifBlank { "未绑定" } ?: "未绑定"),
                 InfoItem("车型与车牌", "$carModel\n$carPlate", maxLines = 2),
-                InfoItem("绑定天数", bindDays?.let { fmtNum(it, 0) } ?: "—", unit = "天", tone = InfoTone.Data),
                 InfoItem("日均里程", dailyKm?.let { fmtNum(it, 1) } ?: "—", unit = "km", tone = InfoTone.Data),
-                InfoItem("同步状态", SyncPhases.label(data.cursor.phase)),
-                InfoItem("最后同步", TimeUtil.formatSync(data.cursor.lastOk ?: data.cursor.lastRun)),
-                InfoItem("停车位", data.parking.ifBlank { "—" }),
-                InfoItem("原始记录", "${data.counts.sumOf { it.second }} 条", tone = InfoTone.Data)
+                InfoItem("停车位", data.parking.ifBlank { "—" })
             )
         )
         if (!data.cursor.lastError.isNullOrBlank()) {
             Spacer(Modifier.height(8.dp))
             ErrorBanner("同步异常：${data.cursor.lastError}")
         }
-    }
-
-    // 行车速览：今日/近 30 天与最近行程充电
-    MicarCard(modifier = Modifier.fillMaxWidth()) {
-        SectionTitle("行车速览")
-        Spacer(Modifier.height(8.dp))
-        InfoGrid(
-            listOf(
-                InfoItem("今日行程", "$todayTrips 次", tone = InfoTone.Data),
-                InfoItem("近 30 天行程", "${trips30.size} 次", tone = InfoTone.Data),
-                InfoItem("近 30 天里程", fmtNum(km30, 1), unit = "km", tone = InfoTone.Data),
-                InfoItem("最近充电", latestCharge?.let { fmtShortDateTime(it.startTime) } ?: "—"),
-                InfoItem("最近行程", latestTrip?.let { fmtShortDateTime(it.tripStartTime) } ?: "—"),
-                InfoItem("最近行程里程", latestTrip?.let { fmtNum(it.km, 1) } ?: "—", unit = "km", tone = InfoTone.Data),
-                InfoItem("最近行程用时", latestTrip?.let { fmtDurationMinutes(it.durationMs) } ?: "—"),
-                InfoItem("最近充电电量", latestCharge?.let { fmtNum(it.energy, 1) } ?: "—", unit = "kWh", tone = InfoTone.Data)
-            )
-        )
     }
 
     // 图表统一置于总览最下方

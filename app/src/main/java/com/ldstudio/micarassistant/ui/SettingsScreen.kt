@@ -186,22 +186,15 @@ fun SettingsScreen(
                 )
             }
             Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SecondaryButton(
-                    text = "调试信息",
-                    onClick = { showDebug = true },
-                    modifier = Modifier.weight(1f)
-                )
-                SecondaryButton(
-                    text = "手动配置设备",
-                    onClick = { showManualConfig = true },
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            SecondaryButton(
+                text = "手动配置设备",
+                onClick = { showManualConfig = true },
+                modifier = Modifier.fillMaxWidth()
+            )
             Spacer(Modifier.height(6.dp))
             NoteText(
                 "扫码成功后优先列出常用设备供选择；留空沿用上次设备号，仅首次无历史设备号时自动生成。" +
-                    "非扫码手动配置需填写 deviceId 与 EUI；登录或同步异常时可复制脱敏调试信息排查。"
+                    "非扫码手动配置需填写 deviceId 与 EUI；登录或同步异常时可在「同步设置」复制脱敏调试信息排查。"
             )
         }
 
@@ -266,6 +259,19 @@ fun SettingsScreen(
                 enabled = !state.syncState.running,
                 modifier = Modifier.fillMaxWidth()
             )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SecondaryButton(
+                    text = "调试信息",
+                    onClick = { showDebug = true },
+                    modifier = Modifier.weight(1f)
+                )
+                SecondaryButton(
+                    text = "原始记录浏览器",
+                    onClick = onOpenRecords,
+                    modifier = Modifier.weight(1f)
+                )
+            }
             if (!dashboard?.counts.isNullOrEmpty()) {
                 Spacer(Modifier.height(10.dp))
                 Row(
@@ -363,21 +369,14 @@ fun SettingsScreen(
                 )
             }
             Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SecondaryButton(
-                    text = "原始记录浏览器",
-                    onClick = onOpenRecords,
-                    modifier = Modifier.weight(1f)
-                )
-                SecondaryButton(
-                    text = "清空本地数据",
-                    onClick = {
-                        clearConfirmInput = ""
-                        showClearConfirm = true
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            SecondaryButton(
+                text = "清空本地数据",
+                onClick = {
+                    clearConfirmInput = ""
+                    showClearConfirm = true
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
         }
 
         // 地图

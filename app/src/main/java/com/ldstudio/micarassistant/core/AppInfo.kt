@@ -25,6 +25,16 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.25",
+            commit = "待回填",
+            date = "2026-12-26",
+            changes = listOf(
+                "全 App 信息层级重排：筛选统一置于统计之前，总览按「核心指标 → 行车速览 → 驾驶方式 → 车辆信息 → 图表」展示",
+                "统计页拆分为「月度统计 / 行程之最」分段；行程/足迹共用统一分段标签；车况页充电口归入电量续航分组",
+                "设置页将调试信息与原始记录浏览器归入同步设置；精简总览车辆信息与行车速览重复项，去除驾驶方式占比条重复数字"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.24",
             commit = "2927352",
             date = "2026-12-26",

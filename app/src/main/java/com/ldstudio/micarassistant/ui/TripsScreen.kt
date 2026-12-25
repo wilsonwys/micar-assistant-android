@@ -77,6 +77,8 @@ import com.ldstudio.micarassistant.ui.components.LoadingBox
 import com.ldstudio.micarassistant.ui.components.MicarCard
 import com.ldstudio.micarassistant.ui.components.NoteText
 import com.ldstudio.micarassistant.ui.components.SecondaryButton
+import com.ldstudio.micarassistant.ui.components.SegmentItem
+import com.ldstudio.micarassistant.ui.components.SegmentedTabs
 import com.ldstudio.micarassistant.ui.components.SectionTitle
 import com.ldstudio.micarassistant.ui.map.MicarMap
 import com.ldstudio.micarassistant.ui.theme.LocalMicarColors
@@ -98,7 +100,15 @@ fun TripsScreen(state: AppUiState, vm: MainViewModel) {
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
             )
         }
-        TripsTabBar(selected = subTab, onSelect = { subTab = it })
+        SegmentedTabs(
+            tabs = listOf(
+                SegmentItem("行程", Icons.Outlined.DirectionsCar),
+                SegmentItem("足迹", Icons.Outlined.Place)
+            ),
+            selected = subTab,
+            onSelect = { subTab = it },
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+        )
         val data = state.trips
         if (data == null) {
             if (state.tripsLoading) LoadingBox("正在加载行程数据…") else EmptyBox("暂无行程明细，请先同步")
@@ -106,50 +116,6 @@ fun TripsScreen(state: AppUiState, vm: MainViewModel) {
             TripsListTab(state = state, vm = vm, data = data)
         } else {
             FootprintTab(state = state, data = data)
-        }
-    }
-}
-
-@Composable
-private fun TripsTabBar(selected: Int, onSelect: (Int) -> Unit) {
-    val c = LocalMicarColors.current
-    val tabs = listOf("行程" to Icons.Outlined.DirectionsCar, "足迹" to Icons.Outlined.Place)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(c.surface2)
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        tabs.forEachIndexed { idx, (label, icon) ->
-            val sel = selected == idx
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (sel) c.accent else Color.Transparent)
-                    .clickable { onSelect(idx) }
-                    .padding(vertical = 10.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = if (sel) c.accentInk else c.muted,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (sel) c.accentInk else c.text2,
-                    fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
-                    maxLines = 1
-                )
-            }
         }
     }
 }
@@ -317,16 +283,6 @@ private fun TripsListTab(state: AppUiState, vm: MainViewModel, data: TripsData) 
         userScrollEnabled = !mapTouching
     ) {
         item {
-            KpiGrid(
-                listOf(
-                    KpiItem("行程总数", filtered.size.toString(), "按筛选统计", "次"),
-                    KpiItem("总里程", fmtNum(totalKm, 1), "行程详情汇总", "km", dataAccent = true),
-                    KpiItem("总时长", fmtNum(totalMin / 60.0, 1), "${fmtNum(totalMin, 0)} 分钟", "小时"),
-                    KpiItem("平均速度", fmtNum(avgSpeed, 0), "按总里程与总时长计算", "km/h")
-                )
-            )
-        }
-        item {
             MicarCard(modifier = Modifier.fillMaxWidth(), padding = 12.dp) {
                 SectionTitle("筛选行程")
                 Spacer(Modifier.height(8.dp))
@@ -364,9 +320,17 @@ private fun TripsListTab(state: AppUiState, vm: MainViewModel, data: TripsData) 
                     FilterChipButton("长途 ≥10km", tripFilter == "long", { tripFilter = "long" })
                     FilterChipButton("短途 <10km", tripFilter == "short", { tripFilter = "short" })
                 }
-                Spacer(Modifier.height(6.dp))
-                NoteText("点击行程卡片查看轨迹与详情")
             }
+        }
+        item {
+            KpiGrid(
+                listOf(
+                    KpiItem("行程总数", filtered.size.toString(), "按筛选统计", "次"),
+                    KpiItem("总里程", fmtNum(totalKm, 1), "行程详情汇总", "km", dataAccent = true),
+                    KpiItem("总时长", fmtNum(totalMin / 60.0, 1), "${fmtNum(totalMin, 0)} 分钟", "小时"),
+                    KpiItem("平均速度", fmtNum(avgSpeed, 0), "按总里程与总时长计算", "km/h")
+                )
+            )
         }
         item {
             TripMapCard(
@@ -949,22 +913,6 @@ private fun FootprintTab(state: AppUiState, data: TripsData) {
     ) {
         item {
             MicarCard(modifier = Modifier.fillMaxWidth(), padding = 12.dp) {
-                SectionTitle("行程统计")
-                Spacer(Modifier.height(8.dp))
-                InfoGrid(
-                    listOf(
-                        InfoItem("行程总里程", fmtNum(km, 1), unit = "km", tone = InfoTone.Data),
-                        InfoItem("行程总时长", fmtNum(hours, 1), unit = "h", tone = InfoTone.Data),
-                        InfoItem("平均速度", fmtNum(avg, 1), unit = "km/h", tone = InfoTone.Data),
-                        InfoItem("最高速度", fmtNum(maxSpd, 0), unit = "km/h", tone = InfoTone.Data),
-                        InfoItem("行程次数", selectedDetails.size.toString(), unit = "次", tone = InfoTone.Data),
-                        InfoItem("用车天数", usedDays.toString(), unit = "天", tone = InfoTone.Data)
-                    )
-                )
-            }
-        }
-        item {
-            MicarCard(modifier = Modifier.fillMaxWidth(), padding = 12.dp) {
                 SectionTitle("筛选行程")
                 Spacer(Modifier.height(8.dp))
                 Row(
@@ -992,6 +940,22 @@ private fun FootprintTab(state: AppUiState, data: TripsData) {
                         enabled = days.isNotEmpty()
                     )
                 }
+            }
+        }
+        item {
+            MicarCard(modifier = Modifier.fillMaxWidth(), padding = 12.dp) {
+                SectionTitle("行程统计", meta = "随筛选更新")
+                Spacer(Modifier.height(8.dp))
+                InfoGrid(
+                    listOf(
+                        InfoItem("行程总里程", fmtNum(km, 1), unit = "km", tone = InfoTone.Data),
+                        InfoItem("行程总时长", fmtNum(hours, 1), unit = "h", tone = InfoTone.Data),
+                        InfoItem("平均速度", fmtNum(avg, 1), unit = "km/h", tone = InfoTone.Data),
+                        InfoItem("最高速度", fmtNum(maxSpd, 0), unit = "km/h", tone = InfoTone.Data),
+                        InfoItem("行程次数", selectedDetails.size.toString(), unit = "次", tone = InfoTone.Data),
+                        InfoItem("用车天数", usedDays.toString(), unit = "天", tone = InfoTone.Data)
+                    )
+                )
             }
         }
         // 地图放在每日行程列表上方，进入足迹页即可看到

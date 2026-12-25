@@ -102,16 +102,6 @@ private fun ChargingContent(state: AppUiState, data: ChargingData) {
             item { ErrorBanner(state.globalError) }
         }
         item {
-            KpiGrid(
-                listOf(
-                    KpiItem("充电次数", shown.size.toString(), "快充 $dcCount 次 · 慢充 ${shown.size - dcCount} 次", "次"),
-                    KpiItem("总充电电量", fmtNum(totalEnergy, 1), "所选记录合计", "kWh", dataAccent = true),
-                    KpiItem("累计充电时长", fmtNum(totalDuration / 3600.0, 1), "按充电时长汇总", "小时"),
-                    KpiItem("入电池电量", fmtNum(batteryEnergy, 1), "充入电池合计", "kWh")
-                )
-            )
-        }
-        item {
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -120,6 +110,16 @@ private fun ChargingContent(state: AppUiState, data: ChargingData) {
                 FilterChipButton("快充", filter == "DC", { filter = "DC" })
                 FilterChipButton("慢充", filter == "AC", { filter = "AC" })
             }
+        }
+        item {
+            KpiGrid(
+                listOf(
+                    KpiItem("充电次数", shown.size.toString(), "快充 $dcCount 次 · 慢充 ${shown.size - dcCount} 次", "次"),
+                    KpiItem("总充电电量", fmtNum(totalEnergy, 1), "所选记录合计", "kWh", dataAccent = true),
+                    KpiItem("累计充电时长", fmtNum(totalDuration / 3600.0, 1), "按充电时长汇总", "小时"),
+                    KpiItem("入电池电量", fmtNum(batteryEnergy, 1), "充入电池合计", "kWh")
+                )
+            )
         }
         item {
             MicarCard(modifier = Modifier.fillMaxWidth()) {

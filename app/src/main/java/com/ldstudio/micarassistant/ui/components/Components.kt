@@ -333,6 +333,58 @@ fun FilterChipButton(
     )
 }
 
+data class SegmentItem(val label: String, val icon: ImageVector? = null)
+
+/** 页面内分段标签：用于行程/足迹、月度统计/行程之最等二级分类 */
+@Composable
+fun SegmentedTabs(
+    tabs: List<SegmentItem>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = LocalMicarColors.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(c.surface2)
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        tabs.forEachIndexed { idx, tab ->
+            val sel = selected == idx
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (sel) c.accent else Color.Transparent)
+                    .clickable { onSelect(idx) }
+                    .padding(vertical = 10.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (tab.icon != null) {
+                    Icon(
+                        imageVector = tab.icon,
+                        contentDescription = null,
+                        tint = if (sel) c.accentInk else c.muted,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(
+                    text = tab.label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (sel) c.accentInk else c.text2,
+                    fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun EmptyBox(message: String, modifier: Modifier = Modifier) {
     val c = LocalMicarColors.current
