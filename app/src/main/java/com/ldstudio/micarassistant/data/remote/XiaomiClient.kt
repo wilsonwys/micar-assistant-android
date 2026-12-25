@@ -166,8 +166,8 @@ class XiaomiClient(
             .toString()
 
     suspend fun qrInit(deviceId: String? = null, eui: String = ""): QrInit {
-        // 留空则沿用之前规则：每次扫码生成独立随机设备号；
-        // 填了常用设备/抓包 deviceId 时，以同一设备身份登录，避免挤掉小米汽车 App
+        // 有上次/已配置设备号时直接复用，避免每次扫码换号挤掉小米汽车 App；
+        // 仅在没有历史设备号时随机生成一次，由调用方持久化供后续复用
         val resolvedDeviceId = deviceId?.trim().takeUnless { it.isNullOrBlank() }
             ?: ("an_" + UUID.randomUUID().toString().replace("-", ""))
         val url = buildQrInitUrl(System.currentTimeMillis())

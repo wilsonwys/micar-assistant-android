@@ -153,7 +153,7 @@ fun rememberSaveQrAction(onSave: () -> Unit): () -> Unit {
 /**
  * 扫码成功后的设备身份选择弹窗：
  * 优先列出账号常用设备（选择与当前登录小米汽车 App 一致的手机），否则手动填写抓包得到的 deviceId；
- * 两项都留空则沿用之前规则（本次扫码生成的随机设备号）。
+ * 留空则沿用上次设备号，仅在没有历史设备号时才使用本次生成的设备号。
  */
 @Composable
 fun DeviceIdentityDialog(
@@ -182,7 +182,7 @@ fun DeviceIdentityDialog(
                 Text("选择登录设备身份", style = MaterialTheme.typography.titleMedium, color = c.text)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "请选择当前登录小米汽车 App 的那台手机，以同一设备身份绑定，避免互相挤下线。若列表未带出，可手动填写抓包得到的 deviceId；留空则沿用之前的随机设备号规则。",
+                    "请选择当前登录小米汽车 App 的那台手机，以同一设备身份绑定，避免互相挤下线。若列表未带出，可手动填写抓包得到的 deviceId；留空则沿用上次设备号，不再随机换号。",
                     style = MaterialTheme.typography.bodySmall,
                     color = c.muted,
                     textAlign = TextAlign.Center
@@ -261,10 +261,21 @@ fun DeviceIdentityDialog(
                     enabled = !busy,
                     modifier = Modifier.fillMaxWidth()
                 )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    qr.pendingAuth?.deviceId?.let { id ->
+                        if (id.length > 10) "留空沿用上次设备号：${id.take(6)}…${id.takeLast(4)}"
+                        else if (id.isNotBlank()) "留空沿用上次设备号：$id"
+                        else "留空沿用上次设备号（首次使用自动生成）"
+                    } ?: "留空沿用上次设备号",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.muted,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SecondaryButton(
-                        text = "沿用随机设备",
+                        text = "沿用上次设备",
                         onClick = { vm.skipDeviceIdentity() },
                         enabled = !busy,
                         modifier = Modifier.weight(1f)
@@ -288,7 +299,7 @@ fun DeviceIdentityDialog(
     }
 }
 
-/** 非扫码手动配置：需要 deviceId 与 EUI；两项留空则清除配置、恢复之前的扫码规则 */
+/** 非扫码手动配置：需要 deviceId 与 EUI；两项留空则清除显式配置、沿用上次设备号 */
 @Composable
 fun ManualConfigDialog(
     state: AppUiState,
@@ -312,7 +323,7 @@ fun ManualConfigDialog(
                 Text("手动配置设备身份（非扫码）", style = MaterialTheme.typography.titleMedium, color = c.text)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "非扫码方式需同时填写 deviceId 与 EUI（通过 Reqable 抓 serviceLoginTicketAuth 请求获取）。两项留空并保存则恢复默认规则：每次扫码随机设备号、不发送 EUI。",
+                    "非扫码方式需同时填写 deviceId 与 EUI（通过 Reqable 抓 serviceLoginTicketAuth 请求获取）。两项留空并保存则清除配置，沿用上次设备号、不发送 EUI。",
                     style = MaterialTheme.typography.bodySmall,
                     color = c.muted
                 )

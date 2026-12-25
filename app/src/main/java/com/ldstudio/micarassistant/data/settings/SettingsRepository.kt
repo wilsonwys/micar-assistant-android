@@ -24,11 +24,33 @@ data class UserSettings(
     val autoSyncEnabled: Boolean = true,
     val syncIntervalMinutes: Long = 60,
     val selectedVid: String = "",
-    /** 登录设备号：空 = 每次扫码随机生成；非空 = 扫码/续期复用该设备身份（避免挤掉小米汽车 App） */
+    /** 显式指定/手动配置的登录设备号：空 = 复用上次设备号（首次才自动生成） */
     val loginDeviceId: String = "",
-    /** 非扫码手动配置的 EUI：空 = 不发送 EUI，按原有扫码规则 */
-    val loginEui: String = ""
+    /** 非扫码手动配置的 EUI：空 = 不发送 EUI */
+    val loginEui: String = "",
+    /** 最近一次实际使用的设备号：即使清除手动配置也保留，保证扫码不再随机换号 */
+    val lastLoginDeviceId: String = ""
 )
+
+/** 开始扫码时优先用显式配置，其次上次实际设备号，最后旧凭据（升级兼容）；全空才由客户端随机生成 */
+internal fun pickPreferredDeviceId(
+    configured: String,
+    lastUsed: String,
+    credential: String
+): String = listOf(configured, lastUsed, credential)
+    .firstOrNull { it.trim().isNotBlank() }
+    ?.trim()
+    .orEmpty()
+
+/** 留空/点「沿用上次设备」时优先复用上次实际设备号，不改动显式配置 */
+internal fun pickLastUsedDeviceId(
+    configured: String,
+    lastUsed: String,
+    credential: String
+): String = listOf(lastUsed, configured, credential)
+    .firstOrNull { it.trim().isNotBlank() }
+    ?.trim()
+    .orEmpty()
 
 class SettingsRepository(private val context: Context) {
     private object Keys {
@@ -43,6 +65,7 @@ class SettingsRepository(private val context: Context) {
         val selectedVid = stringPreferencesKey("selected_vid")
         val loginDeviceId = stringPreferencesKey("login_device_id")
         val loginEui = stringPreferencesKey("login_eui")
+        val lastLoginDeviceId = stringPreferencesKey("last_login_device_id")
     }
 
     val settings: Flow<UserSettings> = context.micarDataStore.data.map { p ->
@@ -57,7 +80,8 @@ class SettingsRepository(private val context: Context) {
             syncIntervalMinutes = p[Keys.syncIntervalMinutes] ?: 60L,
             selectedVid = p[Keys.selectedVid] ?: "",
             loginDeviceId = p[Keys.loginDeviceId] ?: "",
-            loginEui = p[Keys.loginEui] ?: ""
+            loginEui = p[Keys.loginEui] ?: "",
+            lastLoginDeviceId = p[Keys.lastLoginDeviceId] ?: ""
         )
     }
 
@@ -77,5 +101,8 @@ class SettingsRepository(private val context: Context) {
     suspend fun setLoginIdentity(deviceId: String, eui: String) = context.micarDataStore.edit {
         it[Keys.loginDeviceId] = deviceId
         it[Keys.loginEui] = eui
+    }
+    suspend fun setLastLoginDeviceId(value: String) = context.micarDataStore.edit {
+        it[Keys.lastLoginDeviceId] = value
     }
 }

@@ -4,6 +4,8 @@ import com.ldstudio.micarassistant.core.Constants
 import com.ldstudio.micarassistant.data.remote.ApiProfile
 import com.ldstudio.micarassistant.data.remote.XiaomiAuth
 import com.ldstudio.micarassistant.data.remote.XiaomiClient
+import com.ldstudio.micarassistant.data.settings.pickLastUsedDeviceId
+import com.ldstudio.micarassistant.data.settings.pickPreferredDeviceId
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
@@ -172,5 +174,21 @@ class XiaomiClientTest {
         assertTrue(opts[0].online)
         assertEquals("iPhone 16 Pro", opts[1].name)
         assertFalse(opts[1].online)
+    }
+
+    @Test
+    fun prefersConfiguredDeviceThenLastUsedThenCredential() {
+        assertEquals("an_config", pickPreferredDeviceId(" an_config ", "an_last", "an_cred"))
+        assertEquals("an_last", pickPreferredDeviceId("", "an_last", "an_cred"))
+        assertEquals("an_cred", pickPreferredDeviceId(" ", "", "an_cred"))
+        assertEquals("", pickPreferredDeviceId("", "  ", ""))
+    }
+
+    @Test
+    fun blankDeviceIdFallsBackToLastUsedDevice() {
+        assertEquals("an_last", pickLastUsedDeviceId("an_config", "an_last", "an_cred"))
+        assertEquals("an_config", pickLastUsedDeviceId("an_config", "", "an_cred"))
+        assertEquals("an_cred", pickLastUsedDeviceId("", " ", "an_cred"))
+        assertEquals("", pickLastUsedDeviceId("", "", ""))
     }
 }
