@@ -20,6 +20,7 @@ import com.ldstudio.micarassistant.data.remote.AuthExpiredException
 import com.ldstudio.micarassistant.data.remote.NotBoundException
 import com.ldstudio.micarassistant.data.remote.XiaomiAuth
 import com.ldstudio.micarassistant.data.remote.XiaomiClient
+import com.ldstudio.micarassistant.data.remote.XiaomiException
 import com.ldstudio.micarassistant.data.secure.CredentialStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -276,6 +277,7 @@ class SyncEngine(
 
         when (cursor.phase) {
             SyncPhases.CARS -> {
+                emit(cursor, "检查车辆…")
                 val resp = client.getCarList(auth)
                 val data = resp.obj("data")
                 val cars = mutableListOf<JsonObject>()
@@ -516,8 +518,13 @@ class SyncEngine(
             _state.value = _state.value.copy(running = true, lastError = null, message = "准备同步…", completed = false)
             var cursor = loadCursor()
             val start = SystemClock.elapsedRealtime()
+            val hardDeadline = start + 4 * 60 * 1000L
             var count = 0
             while (count < maxSteps) {
+                if (SystemClock.elapsedRealtime() >= hardDeadline) {
+                    Diag.log("SYNC", "同步超过 4 分钟上限，强制结束")
+                    throw XiaomiException("同步超时（4 分钟），请查看调试信息或重新扫码")
+                }
                 if (timeBudgetMs > 0 && SystemClock.elapsedRealtime() - start >= timeBudgetMs) {
                     emit(cursor, "已暂停，稍后继续", running = false, completed = false)
                     return SyncRunResult(false, cursor = cursor)
@@ -622,9 +629,12 @@ class SyncEngine(
             }
         }
 
-        Diag.log("SYNC", "恢复候选 ${candidates.size} 个（当前配置=${curProfile.key}）")
-        for (cand in candidates.take(10)) {
+        val attempts = candidates.take(6)
+        Diag.log("SYNC", "恢复候选 ${attempts.size}/${candidates.size} 个（当前配置=${curProfile.key}）")
+        emit(cursor, "登录态校验中，正在恢复…")
+        for ((idx, cand) in attempts.withIndex()) {
             val profile = ApiProfile.fromKey(cand.apiProfile) ?: ApiProfile.WEB
+            emit(cursor, "恢复登录态 ${idx + 1}/${attempts.size}…")
             if (profile == ApiProfile.ANDROID_APP) {
                 // Android 配置按公开实现要求先注册本会话设备；只注册本次扫码的独立设备
                 client.loginDevice(cand)

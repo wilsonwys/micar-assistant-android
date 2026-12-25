@@ -267,7 +267,8 @@ class XiaomiClient(
             ph = finalCookies["${Constants.SID}_ph"] ?: cookieBag["${Constants.SID}_ph"] ?: "",
             slh = finalCookies["${Constants.SID}_slh"] ?: cookieBag["${Constants.SID}_slh"] ?: "",
             deviceId = deviceId,
-            mobileId = UUID.randomUUID().toString(),
+            // 与 deviceId 保持一致：Android App 配置下同时用于 Cookie 与 mobileid 头，避免设备身份分裂
+            mobileId = deviceId,
             eui = eui
         )
         if (serviceToken.isBlank()) throw XiaomiException("扫码成功但未拿到 serviceToken")
@@ -391,17 +392,24 @@ class XiaomiClient(
         }.distinctBy { it.deviceId }
     }
 
-    /** 以选中的设备身份重新换取 serviceToken，确保登录、续期与业务会话使用同一个 deviceId */
+    /** 以选中的设备身份重新换取 serviceToken，确保登录、续期与业务会话使用同一个 deviceId/mobileId */
     suspend fun bindDeviceIdentity(auth: XiaomiAuth, targetDeviceId: String): XiaomiAuth {
-        if (targetDeviceId.isBlank() || targetDeviceId == auth.deviceId) return auth
-        val switched = auth.copy(deviceId = targetDeviceId)
+        val finalDeviceId = targetDeviceId.ifBlank { auth.deviceId }
+        if (finalDeviceId.isBlank()) return auth
+        if (finalDeviceId == auth.deviceId && finalDeviceId == auth.mobileId) return auth
+        val switched = auth.copy(deviceId = finalDeviceId, mobileId = finalDeviceId)
+        // 设备号未变但 mobileId 不一致时，仅对齐身份即可，无需额外续期
+        if (finalDeviceId == auth.deviceId) {
+            Diag.log("AUTH", "bindDeviceIdentity 对齐 mobileId=${Diag.brief(finalDeviceId)}")
+            return switched
+        }
         val refreshed = refreshAuth(switched, withClientSign = false)
         Diag.log(
             "AUTH",
-            "bindDeviceIdentity device=${Diag.brief(targetDeviceId)} " +
+            "bindDeviceIdentity device=${Diag.brief(finalDeviceId)} " +
                 "token ${Diag.brief(auth.serviceToken)} -> ${Diag.brief(refreshed.serviceToken)}"
         )
-        return refreshed.copy(deviceId = targetDeviceId)
+        return refreshed.copy(deviceId = finalDeviceId, mobileId = finalDeviceId)
     }
 
     /**

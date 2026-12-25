@@ -25,6 +25,15 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.21",
+            commit = "待回填",
+            date = "2026-12-26",
+            changes = listOf(
+                "选中本机设备后统一 deviceId/mobileId，避免 Android 配置下设备身份不一致",
+                "同步增加 4 分钟超时兜底与恢复登录态进度提示，避免一直停在「准备同步…」无反馈"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.20",
             commit = "7c2d48a",
             date = "2026-12-26",
