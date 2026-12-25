@@ -25,6 +25,15 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.18",
+            commit = "",
+            date = "2026-12-25",
+            changes = listOf(
+                "底部导航按顺序调整为：总览、车况、行程、能效、充电",
+                "以 v1.0.17 作为已验证可登录基线（业务请求默认网页版最小配置），继续排查与小米汽车 App 互相挤登录的问题"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.17",
             commit = "9511e5d",
             date = "2026-12-25",

@@ -63,10 +63,10 @@ private data class TabItem(
 
 private val tabs = listOf(
     TabItem("dashboard", "总览", Icons.Outlined.Dashboard),
+    TabItem("status", "车况", Icons.Outlined.Speed),
     TabItem("trips", "行程", Icons.Outlined.DirectionsCar),
-    TabItem("charging", "充电", Icons.Outlined.Bolt),
     TabItem("efficiency", "能效", Icons.Outlined.Insights),
-    TabItem("status", "车况", Icons.Outlined.Speed)
+    TabItem("charging", "充电", Icons.Outlined.Bolt)
 )
 
 @Composable
