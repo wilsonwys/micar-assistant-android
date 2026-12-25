@@ -33,6 +33,7 @@ import com.ldstudio.micarassistant.ui.components.EmptyBox
 import com.ldstudio.micarassistant.ui.components.ErrorBanner
 import com.ldstudio.micarassistant.ui.components.InfoGrid
 import com.ldstudio.micarassistant.ui.components.InfoItem
+import com.ldstudio.micarassistant.ui.components.InfoTone
 import com.ldstudio.micarassistant.ui.components.LoadingBox
 import com.ldstudio.micarassistant.ui.components.MicarCard
 import com.ldstudio.micarassistant.ui.components.NoteText
@@ -85,7 +86,9 @@ private fun EfficiencyContent(state: AppUiState, data: EfficiencyData, onOpenTri
                     Spacer(Modifier.height(10.dp))
                     ExtremeGroup("出发与抵达", listOf("earliestStart", "latestStart", "earliestEnd", "latestEnd"), ex, onOpenTrip)
                     Spacer(Modifier.height(10.dp))
-                    ExtremeGroup("速度", listOf("topSpeed", "fastestAvg", "slowestAvg"), ex, onOpenTrip)
+                    ExtremeGroup("速度与能耗", listOf("topSpeed", "fastestAvg", "maxEnergy", "minEnergy", "bestEfficiency", "worstEfficiency"), ex, onOpenTrip)
+                    Spacer(Modifier.height(10.dp))
+                    ExtremeGroup("驾驶评分", listOf("bestSafety", "bestEcoScore", "bestSmart"), ex, onOpenTrip)
                 }
             }
         }
@@ -210,11 +213,11 @@ private fun MonthCard(m: MonthStats) {
         Spacer(Modifier.height(8.dp))
         InfoGrid(
             listOf(
-                InfoItem("活跃天数", fmtNum(m.availDays, 0), unit = "天"),
-                InfoItem("平均能耗", fmtNum(m.avgEnergyConsumption, 1), unit = "kWh/100km"),
-                InfoItem("最佳能耗", fmtNum(m.bestEnergyConsumption, 1), unit = "kWh/100km"),
-                InfoItem("总耗电", fmtNum(m.totalEnergyConsumption, 1), unit = "kWh"),
-                InfoItem("单次最远", fmtNum(m.maxTripMileage, 1), unit = "km")
+                InfoItem("活跃天数", fmtNum(m.availDays, 0), unit = "天", tone = InfoTone.Data),
+                InfoItem("平均能耗", fmtNum(m.avgEnergyConsumption, 1), unit = "kWh/100km", tone = InfoTone.Data),
+                InfoItem("最佳能耗", fmtNum(m.bestEnergyConsumption, 1), unit = "kWh/100km", tone = InfoTone.Data),
+                InfoItem("总耗电", fmtNum(m.totalEnergyConsumption, 1), unit = "kWh", tone = InfoTone.Data),
+                InfoItem("单次最远", fmtNum(m.maxTripMileage, 1), unit = "km", tone = InfoTone.Data)
             )
         )
     }

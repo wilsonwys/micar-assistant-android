@@ -1,6 +1,8 @@
 package com.ldstudio.micarassistant.ui.map
 
+import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.ColorMatrix
@@ -8,10 +10,19 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Color as AndroidColor
 import android.graphics.Paint
 import android.graphics.drawable.BitmapDrawable
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Bundle
+import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.MutableState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,6 +32,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -45,10 +57,12 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -237,6 +251,14 @@ private class AMapOverlayHolder {
     var map: AMap? = null
 }
 
+/** 地图右下角控件与底层 MAP 视图之间的操作桥接 */
+private interface MapControlActions {
+    fun zoomIn()
+    fun zoomOut()
+    fun resetView()
+    fun locateMe()
+}
+
 @Composable
 fun MicarMap(
     lines: List<TrackLine>,
@@ -252,6 +274,7 @@ fun MicarMap(
     onTouchActive: ((Boolean) -> Unit)? = null
 ) {
     val c = LocalMicarColors.current
+    val ctx = LocalContext.current
     val shape = PanelShape
     val boxModifier = modifier.fillMaxWidth().height(height.dp).clip(shape).background(c.surface2)
     if (!mapEnabled) {
@@ -261,6 +284,26 @@ fun MicarMap(
         return
     }
     var fullscreen by remember { mutableStateOf(false) }
+    val embeddedControls = remember { mutableStateOf<MapControlActions?>(null) }
+    val fullscreenControls = remember { mutableStateOf<MapControlActions?>(null) }
+    var hasLocationPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        hasLocationPermission = granted
+        if (granted) (if (fullscreen) fullscreenControls else embeddedControls).value?.locateMe()
+        else Toast.makeText(ctx, "需要定位权限才能回到当前位置", Toast.LENGTH_SHORT).show()
+    }
+    fun requestLocate(controls: MutableState<MapControlActions?>) {
+        if (!hasLocationPermission) {
+            permissionLauncher.launch(android.Manifest.permission.ACCESS_FINE_LOCATION)
+        } else {
+            controls.value?.locateMe() ?: Toast.makeText(ctx, "地图尚未就绪", Toast.LENGTH_SHORT).show()
+        }
+    }
     // 点击地图起点/终点后在页面内显示地点气泡，几秒后自动消失
     var markerInfo by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(markerInfo) {
@@ -303,6 +346,7 @@ fun MicarMap(
             amapPrivacyAgreed = amapPrivacyAgreed,
             replayPoint = replayPoint,
             onMarkerClick = { markerInfo = it },
+            controls = embeddedControls,
             modifier = interactiveModifier
         )
         if (lines.isEmpty()) {
@@ -312,27 +356,20 @@ fun MicarMap(
             ) {
                 Text("暂无轨迹数据", style = MaterialTheme.typography.bodySmall, color = c.muted)
             }
-        } else if (allowFullscreen) {
-            Text(
-                text = "全屏",
-                style = MaterialTheme.typography.labelSmall,
-                color = c.text,
-                maxLines = 1,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(8.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(c.surface.copy(alpha = 0.92f))
-                    .border(1.dp, c.border, RoundedCornerShape(8.dp))
-                    .clickable { fullscreen = true }
-                    .padding(horizontal = 10.dp, vertical = 5.dp)
-            )
         }
+        MapControlBar(
+            controls = embeddedControls,
+            allowFullscreen = allowFullscreen,
+            isFullscreen = false,
+            onToggleFullscreen = { fullscreen = true },
+            onLocate = { requestLocate(embeddedControls) },
+            modifier = Modifier.align(Alignment.BottomEnd)
+        )
         markerInfo?.let { info ->
             MapMarkerBubble(
                 text = info,
                 onDismiss = { markerInfo = null },
-                modifier = Modifier.align(Alignment.BottomCenter)
+                modifier = Modifier.align(Alignment.TopCenter)
             )
         }
     }
@@ -349,6 +386,7 @@ fun MicarMap(
                     amapPrivacyAgreed = amapPrivacyAgreed,
                     replayPoint = replayPoint,
                     onMarkerClick = { markerInfo = it },
+                    controls = fullscreenControls,
                     modifier = Modifier.fillMaxSize()
                 )
                 if (lines.isEmpty()) {
@@ -359,20 +397,14 @@ fun MicarMap(
                         Text("暂无轨迹数据", style = MaterialTheme.typography.bodySmall, color = c.muted)
                     }
                 }
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .systemBarsPadding()
-                        .padding(12.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(c.surface.copy(alpha = 0.94f))
-                        .border(1.dp, c.border, RoundedCornerShape(999.dp))
-                        .clickable { fullscreen = false }
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("退出全屏", style = MaterialTheme.typography.labelMedium, color = c.text, maxLines = 1)
-                }
+                MapControlBar(
+                    controls = fullscreenControls,
+                    allowFullscreen = true,
+                    isFullscreen = true,
+                    onToggleFullscreen = { fullscreen = false },
+                    onLocate = { requestLocate(fullscreenControls) },
+                    modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
+                )
                 if (replayPoint != null && markerInfo == null) {
                     Text(
                         text = "轨迹回放中",
@@ -392,7 +424,7 @@ fun MicarMap(
                     MapMarkerBubble(
                         text = info,
                         onDismiss = { markerInfo = null },
-                        modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                        modifier = Modifier.align(Alignment.TopCenter).systemBarsPadding()
                     )
                 }
             }
@@ -437,6 +469,95 @@ private fun MapMarkerBubble(
     }
 }
 
+/** 地图右下角统一控制条：放大、缩小、重置视图、回当前位置、全屏 */
+@Composable
+private fun MapControlBar(
+    controls: MutableState<MapControlActions?>,
+    allowFullscreen: Boolean,
+    isFullscreen: Boolean,
+    onToggleFullscreen: () -> Unit,
+    onLocate: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ctx = LocalContext.current
+    fun runAction(block: MapControlActions.() -> Unit) {
+        val a = controls.value
+        if (a == null) Toast.makeText(ctx, "地图尚未就绪", Toast.LENGTH_SHORT).show() else a.block()
+    }
+    Row(
+        modifier = modifier.padding(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        MapControlButton("＋") { runAction { zoomIn() } }
+        MapControlButton("－") { runAction { zoomOut() } }
+        MapControlButton("重置") { runAction { resetView() } }
+        MapControlButton("定位", onLocate)
+        if (allowFullscreen) {
+            MapControlButton(if (isFullscreen) "退出" else "全屏", onToggleFullscreen)
+        }
+    }
+}
+
+@Composable
+private fun MapControlButton(text: String, onClick: () -> Unit) {
+    val c = LocalMicarColors.current
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        color = c.text,
+        maxLines = 1,
+        modifier = Modifier
+            .size(width = 36.dp, height = 32.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(c.surface.copy(alpha = 0.94f))
+            .border(1.dp, c.border, RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 2.dp, vertical = 6.dp),
+        textAlign = TextAlign.Center
+    )
+}
+
+/** 一次性定位：优先最近一次定位，否则请求单次更新，10 秒后自动移除监听 */
+@SuppressLint("MissingPermission")
+private fun locateOnce(
+    context: Context,
+    onLocation: (Double, Double) -> Unit,
+    onFail: () -> Unit
+) {
+    val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+    val last = runCatching {
+        lm?.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+            ?: lm?.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+    }.getOrNull()
+    if (last != null) {
+        onLocation(last.latitude, last.longitude)
+        return
+    }
+    if (lm == null) {
+        onFail()
+        return
+    }
+    val listener = object : LocationListener {
+        override fun onLocationChanged(location: Location) {
+            lm.removeUpdates(this)
+            onLocation(location.latitude, location.longitude)
+        }
+        @Deprecated("Deprecated in Java")
+        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+        override fun onProviderEnabled(provider: String) = Unit
+        override fun onProviderDisabled(provider: String) = Unit
+    }
+    runCatching {
+        val provider = if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+            LocationManager.GPS_PROVIDER
+        } else {
+            LocationManager.NETWORK_PROVIDER
+        }
+        lm.requestSingleUpdate(provider, listener, Looper.getMainLooper())
+        android.os.Handler(Looper.getMainLooper()).postDelayed({ lm.removeUpdates(listener) }, 10000L)
+    }.onFailure { onFail() }
+}
+
 @Composable
 private fun MicarMapCanvas(
     lines: List<TrackLine>,
@@ -445,6 +566,7 @@ private fun MicarMapCanvas(
     amapPrivacyAgreed: Boolean,
     replayPoint: TrackPoint?,
     onMarkerClick: (String) -> Unit,
+    controls: MutableState<MapControlActions?>,
     modifier: Modifier
 ) {
     val useAmap = mapProvider == "amap" && amapKey.isNotBlank() && amapPrivacyAgreed
@@ -454,6 +576,7 @@ private fun MicarMapCanvas(
             amapKey = amapKey,
             replayPoint = replayPoint,
             onMarkerClick = onMarkerClick,
+            controls = controls,
             modifier = modifier
         )
     } else {
@@ -461,6 +584,7 @@ private fun MicarMapCanvas(
             lines = lines,
             replayPoint = replayPoint,
             onMarkerClick = onMarkerClick,
+            controls = controls,
             modifier = modifier
         )
     }
@@ -471,6 +595,7 @@ private fun OSMDroidComposable(
     lines: List<TrackLine>,
     replayPoint: TrackPoint?,
     onMarkerClick: (String) -> Unit,
+    controls: MutableState<MapControlActions?>,
     modifier: Modifier
 ) {
     val context = LocalContext.current
@@ -516,6 +641,31 @@ private fun OSMDroidComposable(
             }
         },
         update = { map ->
+            controls.value = object : MapControlActions {
+                override fun zoomIn() { runCatching { map.controller.zoomIn() } }
+                override fun zoomOut() { runCatching { map.controller.zoomOut() } }
+                override fun resetView() {
+                    val pts = lines.flatMap { it.points }
+                    if (pts.isEmpty()) {
+                        Toast.makeText(context, "暂无轨迹可重置视图", Toast.LENGTH_SHORT).show()
+                    } else {
+                        fitOsmPoints(map, pts)
+                    }
+                }
+                override fun locateMe() {
+                    locateOnce(
+                        context,
+                        onLocation = { lat, lng ->
+                            runCatching {
+                                map.controller.setCenter(GeoPoint(lat, lng))
+                                map.controller.setZoom(15.0)
+                                map.invalidate()
+                            }
+                        },
+                        onFail = { Toast.makeText(context, "未获取到当前位置，请稍后重试", Toast.LENGTH_SHORT).show() }
+                    )
+                }
+            }
             runCatching {
                 // 主题切换时同步更新瓦片滤镜与地图底色
                 if (holder.lastDark != dark) {
@@ -599,6 +749,7 @@ private fun OSMDroidComposable(
             }
         },
         onRelease = { map ->
+            controls.value = null
             holder.mapView = null
             holder.tilesOverlay = null
             runCatching {
@@ -611,8 +762,12 @@ private fun OSMDroidComposable(
 
 private fun fitOsm(map: OsmMapView, holder: OsmOverlayHolder) {
     val points = holder.pendingFit ?: return
-    if (!map.isAttachedToWindow || map.width <= 0 || map.height <= 0) return
     holder.pendingFit = null
+    fitOsmPoints(map, points)
+}
+
+private fun fitOsmPoints(map: OsmMapView, points: List<TrackPoint>) {
+    if (points.isEmpty() || !map.isAttachedToWindow || map.width <= 0 || map.height <= 0) return
     runCatching {
         val first = points.first()
         val same = points.all { it.lat == first.lat && it.lng == first.lng }
@@ -657,6 +812,7 @@ private fun AMapComposable(
     amapKey: String,
     replayPoint: TrackPoint?,
     onMarkerClick: (String) -> Unit,
+    controls: MutableState<MapControlActions?>,
     modifier: Modifier
 ) {
     val context = LocalContext.current
@@ -722,6 +878,29 @@ private fun AMapComposable(
             if (view !is AMapView) return@AndroidView
             val map: AMap = runCatching { view.map }.getOrNull() ?: return@AndroidView
             holder.map = map
+            controls.value = object : MapControlActions {
+                override fun zoomIn() { runCatching { map.animateCamera(CameraUpdateFactory.zoomIn()) } }
+                override fun zoomOut() { runCatching { map.animateCamera(CameraUpdateFactory.zoomOut()) } }
+                override fun resetView() {
+                    val pts = lines.flatMap { it.points }
+                    if (pts.isEmpty()) {
+                        Toast.makeText(context, "暂无轨迹可重置视图", Toast.LENGTH_SHORT).show()
+                    } else {
+                        fitAMapPoints(view, map, pts)
+                    }
+                }
+                override fun locateMe() {
+                    locateOnce(
+                        context,
+                        onLocation = { lat, lng ->
+                            runCatching {
+                                map.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(lat, lng), 15f))
+                            }
+                        },
+                        onFail = { Toast.makeText(context, "未获取到当前位置，请稍后重试", Toast.LENGTH_SHORT).show() }
+                    )
+                }
+            }
             runCatching {
                 map.uiSettings.isZoomControlsEnabled = false
                 map.uiSettings.isCompassEnabled = false
@@ -811,6 +990,7 @@ private fun AMapComposable(
             }
         },
         onRelease = { view ->
+            controls.value = null
             if (view is AMapView) {
                 holder.map = null
                 holder.mapView = null
@@ -825,8 +1005,12 @@ private fun AMapComposable(
 
 private fun fitAMap(view: AMapView, map: AMap, holder: AMapOverlayHolder) {
     val points = holder.pendingFit ?: return
-    if (view.width <= 0 || view.height <= 0) return
     holder.pendingFit = null
+    fitAMapPoints(view, map, points)
+}
+
+private fun fitAMapPoints(view: AMapView, map: AMap, points: List<TrackPoint>) {
+    if (points.isEmpty() || view.width <= 0 || view.height <= 0) return
     runCatching {
         val first = points.first()
         val same = points.all { it.lat == first.lat && it.lng == first.lng }

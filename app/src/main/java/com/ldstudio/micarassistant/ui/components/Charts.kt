@@ -2,10 +2,11 @@ package com.ldstudio.micarassistant.ui.components
 
 import android.graphics.Paint
 import android.graphics.Typeface
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -14,12 +15,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -46,10 +48,18 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private fun fmtKm(v: Double): String =
     if (v >= 100) String.format(Locale.CHINA, "%,.0f", v) else String.format(Locale.CHINA, "%,.1f", v)
+
+private data class ChartViewport(val zoom: Float, val pan: Float, val total: Int) {
+    val visible: Float get() = (total.toFloat() / zoom).coerceIn(2f, total.toFloat().coerceAtLeast(2f))
+    val maxStart: Float get() = (total - visible).coerceAtLeast(0f)
+    val start: Float get() = (pan * maxStart).coerceIn(0f, maxStart)
+    val end: Float get() = (start + visible - 1f).coerceIn(start, (total - 1).toFloat().coerceAtLeast(start))
+}
 
 @Composable
 fun MileageChart(data: MileageData, modifier: Modifier = Modifier) {
@@ -60,21 +70,26 @@ fun MileageChart(data: MileageData, modifier: Modifier = Modifier) {
     }
     val points = data.points
     val tail = data.tail
-    // 触摸/滑动选中的点索引（-1 表示未选中）
     var selected by remember(points, tail) { mutableIntStateOf(-1) }
+    var targetZoom by remember(points, tail) { mutableFloatStateOf(1f) }
+    var targetPan by remember(points, tail) { mutableFloatStateOf(0f) }
+    // 平滑过渡带来双指缩放/平移的动态效果
+    val zoomValue by animateFloatAsState(targetZoom, animationSpec = tween(140), label = "chartZoom")
+    val panValue by animateFloatAsState(targetPan, animationSpec = tween(140), label = "chartPan")
+    val all = remember(points, tail) { points + listOfNotNull(tail) }
+    val vp = ChartViewport(zoomValue, panValue, all.size)
+    val vpState = rememberUpdatedState(vp)
     val density = LocalDensity.current
     val leftPx = with(density) { 44.dp.toPx() }
     val rightPx = with(density) { 10.dp.toPx() }
-    val all = remember(points, tail) { points + listOfNotNull(tail) }
 
-    fun indexForX(x: Float, width: Float): Int {
-        if (all.size <= 1) return 0
+    fun indexForX(x: Float, width: Float, v: ChartViewport): Int {
         val chartW = (width - leftPx - rightPx).coerceAtLeast(1f)
         val ratio = ((x - leftPx) / chartW).coerceIn(0f, 1f)
-        return (ratio * (all.size - 1)).roundToInt().coerceIn(0, all.lastIndex)
+        return (v.start + ratio * (v.visible - 1f)).roundToInt().coerceIn(0, v.total - 1)
     }
 
-    // 图表统一使用圆角 12dp 的浅色内嵌面板，总高 212dp（面板内绘图区 200dp）
+    // 单指：点击/左右拖动查看数值；缩放后单指左右拖动平移；双指：以手势中心缩放并可平移；双击重置
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -83,33 +98,83 @@ fun MileageChart(data: MileageData, modifier: Modifier = Modifier) {
             .background(c.surface2)
             .padding(6.dp)
             .pointerInput(all.size) {
-                detectTapGestures { off ->
-                    selected = indexForX(off.x, size.width.toFloat())
-                }
-            }
-            .pointerInput(all.size) {
-                detectHorizontalDragGestures(
-                    onDragStart = { off ->
-                        selected = indexForX(off.x, size.width.toFloat())
-                    },
-                    onHorizontalDrag = { change, _ ->
-                        change.consume()
-                        selected = indexForX(change.position.x, size.width.toFloat())
+                val widthPx = size.width.toFloat()
+                var mode = 0 // 0=抬起, 1=单指, 2=双指
+                var lastX = 0f
+                var lastSpan = 0f
+                var lastTapMs = 0L
+                awaitPointerEventScope {
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val pressed = ev.changes.filter { it.pressed }
+                        when {
+                            pressed.size >= 2 -> {
+                                val p0 = pressed[0].position
+                                val p1 = pressed[1].position
+                                val span = abs(p1.x - p0.x).coerceAtLeast(1f)
+                                if (mode == 2) {
+                                    val v = vpState.value
+                                    val factor = (span / lastSpan).coerceIn(0.6f, 1.7f)
+                                    val nextZoom = (v.zoom * factor).coerceIn(1f, 6f)
+                                    val nextVp = ChartViewport(nextZoom, v.pan, v.total)
+                                    val centre = (p0.x + p1.x) / 2f
+                                    val chartW = (widthPx - leftPx - rightPx).coerceAtLeast(1f)
+                                    val ratio = ((centre - leftPx) / chartW).coerceIn(0f, 1f)
+                                    val nextStart = (v.start + (v.visible - nextVp.visible) * ratio)
+                                        .coerceIn(0f, nextVp.maxStart)
+                                    targetZoom = nextZoom
+                                    targetPan = if (nextVp.maxStart > 0f) nextStart / nextVp.maxStart else 0f
+                                }
+                                lastSpan = span
+                                mode = 2
+                                pressed.forEach { it.consume() }
+                            }
+                            pressed.size == 1 -> {
+                                val p = pressed[0]
+                                val x = p.position.x
+                                val v = vpState.value
+                                if (mode == 1 && v.zoom > 1.01f && abs(x - lastX) > 1f) {
+                                    val chartW = (widthPx - leftPx - rightPx).coerceAtLeast(1f)
+                                    val deltaIdx = -(x - lastX) / chartW * v.visible
+                                    val nextStart = (v.start + deltaIdx).coerceIn(0f, v.maxStart)
+                                    targetPan = if (v.maxStart > 0f) nextStart / v.maxStart else 0f
+                                    p.consume()
+                                } else {
+                                    selected = indexForX(x, widthPx, v)
+                                }
+                                lastX = x
+                                mode = 1
+                            }
+                            else -> {
+                                if (mode == 1) {
+                                    val now = System.currentTimeMillis()
+                                    if (now - lastTapMs < 280L && vpState.value.zoom > 1.01f) {
+                                        targetZoom = 1f
+                                        targetPan = 0f
+                                        selected = -1
+                                    }
+                                    lastTapMs = now
+                                }
+                                mode = 0
+                            }
+                        }
                     }
-                )
+                }
             },
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            val left = 44.dp.toPx()
-            val right = 10.dp.toPx()
+            val left = leftPx
+            val right = rightPx
             val top = 12.dp.toPx()
             val bottom = 26.dp.toPx()
             val chartW = (w - left - right).coerceAtLeast(1f)
             val chartH = (h - top - bottom).coerceAtLeast(1f)
-            val maxY = all.maxOfOrNull { it.second }?.coerceAtLeast(1.0) ?: 1.0
+            val startIdx = vp.start.roundToInt().coerceIn(0, all.lastIndex)
+            val endIdx = (vp.end.roundToInt()).coerceIn(startIdx, all.lastIndex)
+            val visMax = (startIdx..endIdx).maxOfOrNull { all[it].second }?.coerceAtLeast(1.0) ?: 1.0
             val labelPaint = Paint().apply {
                 isAntiAlias = true
                 color = c.muted.toArgb()
@@ -123,41 +188,63 @@ fun MileageChart(data: MileageData, modifier: Modifier = Modifier) {
             }
 
             fun xAt(i: Int): Float {
-                if (all.size <= 1) return left + chartW / 2f
-                return left + chartW * i.toFloat() / (all.size - 1).toFloat()
+                if (vp.visible <= 1f) return left + chartW / 2f
+                return left + chartW * (i - vp.start) / (vp.visible - 1f)
             }
             fun yAt(v: Double): Float {
-                val ratio = (v / maxY).toFloat().coerceIn(0f, 1f)
+                val ratio = (v / visMax).toFloat().coerceIn(0f, 1f)
                 return top + chartH * (1f - ratio)
             }
 
-            // 水平网格与纵轴刻度
+            // 水平网格与纵轴刻度（随缩放区间动态计算最大值）
             for (i in 0..3) {
                 val gy = top + chartH * i / 3f
                 drawLine(c.borderSoft, Offset(left, gy), Offset(w - right, gy), strokeWidth = 1.dp.toPx())
-                val valAt = maxY * (3 - i) / 3.0
+                val valAt = visMax * (3 - i) / 3.0
                 val txt = if (valAt >= 1000) String.format(Locale.CHINA, "%.0fk", valAt / 1000) else String.format(Locale.CHINA, "%.0f", valAt)
                 drawIntoCanvas { canvas ->
                     val tw = labelPaint.measureText(txt)
                     canvas.nativeCanvas.drawText(txt, left - tw - 6.dp.toPx(), gy + 3.dp.toPx(), labelPaint)
                 }
             }
-
-            // 折线
-            val path = Path()
-            points.forEachIndexed { i, p ->
-                val px = xAt(i)
-                val py = yAt(p.second)
-                if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+            // 垂直网格与横轴日期参考线（首/中/末等 5 处，随缩放动态更新）
+            val vLines = 4
+            for (i in 0..vLines) {
+                val idx = (vp.start + (vp.visible - 1f) * i / vLines).roundToInt().coerceIn(0, all.lastIndex)
+                val gx = xAt(idx)
+                drawLine(c.borderSoft, Offset(gx, top), Offset(gx, top + chartH), strokeWidth = 1.dp.toPx())
+                val txt = all[idx].first.takeLast(5)
+                drawIntoCanvas { canvas ->
+                    val tw = labelPaint.measureText(txt)
+                    val tx = (gx - tw / 2f).coerceIn(left, (w - right - tw).coerceAtLeast(left))
+                    canvas.nativeCanvas.drawText(txt, tx, h - 6.dp.toPx(), labelPaint)
+                }
             }
-            drawPath(
-                path = path,
-                color = c.accent,
-                style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-            )
+
+            // 累计折线（仅绘制可视区间）
+            val path = Path()
+            var started = false
+            val firstVisiblePoint = startIdx.coerceAtMost(points.lastIndex)
+            for (i in firstVisiblePoint..points.lastIndex) {
+                val px = xAt(i)
+                val py = yAt(points[i].second)
+                if (!started) {
+                    path.moveTo(px, py)
+                    started = true
+                } else {
+                    path.lineTo(px, py)
+                }
+            }
+            if (started) {
+                drawPath(
+                    path = path,
+                    color = c.accent,
+                    style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+            }
 
             // 当月未汇总的虚线尾段
-            if (tail != null) {
+            if (tail != null && endIdx == all.lastIndex) {
                 val last = points.last()
                 drawLine(
                     color = c.data,
@@ -170,20 +257,11 @@ fun MileageChart(data: MileageData, modifier: Modifier = Modifier) {
             }
             // 末点
             val lastIdx = points.size - 1
-            drawCircle(c.accent, 3.5.dp.toPx(), Offset(xAt(lastIdx), yAt(points.last().second)))
-            drawCircle(c.surface, 1.5.dp.toPx(), Offset(xAt(lastIdx), yAt(points.last().second)))
-
-            // 横轴标签：首、中、末
-            val labelIndices = listOf(0, points.size / 2, points.size - 1).distinct()
-            labelIndices.forEach { idx ->
-                val txt = points.getOrNull(idx)?.first?.takeLast(5) ?: return@forEach
-                val px = xAt(idx)
-                drawIntoCanvas { canvas ->
-                    val tw = labelPaint.measureText(txt)
-                    val tx = (px - tw / 2f).coerceIn(left, w - right - tw)
-                    canvas.nativeCanvas.drawText(txt, tx, h - 6.dp.toPx(), labelPaint)
-                }
+            if (lastIdx in startIdx..endIdx) {
+                drawCircle(c.accent, 3.5.dp.toPx(), Offset(xAt(lastIdx), yAt(points.last().second)))
+                drawCircle(c.surface, 1.5.dp.toPx(), Offset(xAt(lastIdx), yAt(points.last().second)))
             }
+
             // 当前值标注
             data.current?.let { cur ->
                 val txt = String.format(Locale.CHINA, "%.0f km", cur)
@@ -194,7 +272,7 @@ fun MileageChart(data: MileageData, modifier: Modifier = Modifier) {
             }
 
             // 选中点：竖线、高亮点与浮层提示
-            if (selected in all.indices) {
+            if (selected in startIdx..endIdx) {
                 val idx = selected
                 val p = all[idx]
                 val px = xAt(idx)
@@ -283,7 +361,6 @@ fun BarChart(
         EmptyBox("暂无趋势数据", modifier)
         return
     }
-    val density = LocalDensity.current
     val scrollState = rememberScrollState()
     BoxWithConstraints(
         modifier = modifier

@@ -56,6 +56,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -103,13 +104,18 @@ fun SettingsScreen(
     var showSourceCounts by remember { mutableStateOf(false) }
     var showDebug by remember { mutableStateOf(false) }
     var showManualConfig by remember { mutableStateOf(false) }
+    var showExportPassword by remember { mutableStateOf(false) }
+    var exportPassword by remember { mutableStateOf("") }
+    var pendingExportPassword by remember { mutableStateOf<String?>(null) }
+    var importPassword by remember { mutableStateOf("") }
     val saveQr = rememberSaveQrAction { vm.saveQrToGallery() }
     val maxDialogHeight = (LocalConfiguration.current.screenHeightDp * 0.86f).dp
 
     val exportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json")
+        ActivityResultContracts.CreateDocument("application/zip")
     ) { uri ->
-        if (uri != null) vm.exportTo(uri)
+        if (uri != null) vm.exportTo(uri, pendingExportPassword)
+        pendingExportPassword = null
     }
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -120,6 +126,9 @@ fun SettingsScreen(
     LaunchedEffect(state.qr.scanned) {
         if (state.qr.scanned) vm.cancelQr()
     }
+    LaunchedEffect(state.importPasswordPrompt) {
+        if (state.importPasswordPrompt) importPassword = ""
+    }
 
     Column(
         modifier = Modifier
@@ -129,7 +138,7 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (!state.globalError.isNullOrBlank()) {
-            ErrorBanner(state.globalError, onRetry = { vm.syncNow() })
+            ErrorBanner(state.globalError)
         }
         if (!state.busyMessage.isNullOrBlank()) {
             MicarCard(modifier = Modifier.fillMaxWidth()) {
@@ -326,20 +335,30 @@ fun SettingsScreen(
         MicarCard(modifier = Modifier.fillMaxWidth()) {
             SectionTitle("备份与数据")
             Spacer(Modifier.height(8.dp))
-            NoteText("导出为与网页版兼容的 JSON（records 数组，raw_json 原样保留）；导入时按 (source, biz_key) 幂等合并，可把网页版 /api/export 备份一次性搬进 App。")
+            NoteText("导出为与网页版兼容的 JSON 并压缩为 zip；可输入解压密码使用 AES-256 加密（留空则仅压缩不加密）。导入支持 zip（加密包会提示输入密码）与旧版 JSON，按 (source, biz_key) 幂等合并。")
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SecondaryButton(
                     text = "导出备份",
                     onClick = {
-                        val name = "micar-backup-" + TimeUtil.todayCst().replace("-", "") + ".json"
-                        exportLauncher.launch(name)
+                        exportPassword = ""
+                        showExportPassword = true
                     },
                     modifier = Modifier.weight(1f)
                 )
                 SecondaryButton(
                     text = "导入备份",
-                    onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                    onClick = {
+                        importLauncher.launch(
+                            arrayOf(
+                                "application/zip",
+                                "application/x-zip-compressed",
+                                "application/json",
+                                "text/plain",
+                                "*/*"
+                            )
+                        )
+                    },
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -515,6 +534,14 @@ fun SettingsScreen(
                 }
                 SecondaryButton(text = "关于与更新日志", onClick = onOpenAbout)
             }
+            Spacer(Modifier.height(10.dp))
+            SecondaryButton(
+                text = "分享米车助手 APK",
+                onClick = { vm.shareApk() },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(6.dp))
+            NoteText("通过系统分享面板发送当前安装包，文件名为「米车助手-v${AppInfo.VERSION_NAME}.apk」。")
         }
 
         MicarCard(modifier = Modifier.fillMaxWidth()) {
@@ -689,6 +716,115 @@ fun SettingsScreen(
     }
     if (state.qr.awaitingDevice) {
         DeviceIdentityDialog(state = state, vm = vm, onDismiss = { vm.cancelQr() })
+    }
+
+    if (showExportPassword) {
+        AlertDialog(
+            onDismissRequest = {
+                showExportPassword = false
+                exportPassword = ""
+            },
+            containerColor = c.surface,
+            title = { Text("导出备份", color = c.text) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "备份 JSON 会压缩为 zip 文件。设置解压密码后使用 AES-256 加密，导入时需要输入同一密码；留空则仅普通压缩、不加密。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = c.text2
+                    )
+                    OutlinedTextField(
+                        value = exportPassword,
+                        onValueChange = { exportPassword = it },
+                        label = { Text("解压密码（可留空）") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = c.accent,
+                            unfocusedBorderColor = c.border,
+                            focusedTextColor = c.text,
+                            unfocusedTextColor = c.text,
+                            cursorColor = c.accent,
+                            focusedLabelColor = c.accent,
+                            unfocusedLabelColor = c.muted
+                        )
+                    )
+                    NoteText("留空导出后不可再设置密码；如已填写请牢记，忘记密码将无法导入该备份。")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val pwd = exportPassword.takeIf { it.isNotBlank() }
+                    showExportPassword = false
+                    pendingExportPassword = pwd
+                    exportPassword = ""
+                    val name = "micar-backup-" + TimeUtil.todayCst().replace("-", "") + ".zip"
+                    exportLauncher.launch(name)
+                }) { Text(if (exportPassword.isNotBlank()) "加密导出" else "导出（不加密）", color = c.accent) }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showExportPassword = false
+                    exportPassword = ""
+                }) { Text("取消", color = c.muted) }
+            }
+        )
+    }
+
+    if (state.importPasswordPrompt) {
+        val busy = state.busyMessage != null
+        AlertDialog(
+            onDismissRequest = { if (!busy) vm.cancelImportPassword() },
+            containerColor = c.surface,
+            title = { Text("输入解压密码", color = c.text) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "该备份压缩包已加密，请输入导出时设置的解压密码。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = c.text2
+                    )
+                    if (!state.importPasswordError.isNullOrBlank()) {
+                        ErrorBanner(state.importPasswordError)
+                    }
+                    OutlinedTextField(
+                        value = importPassword,
+                        onValueChange = { importPassword = it },
+                        label = { Text("解压密码") },
+                        singleLine = true,
+                        enabled = !busy,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = c.accent,
+                            unfocusedBorderColor = c.border,
+                            focusedTextColor = c.text,
+                            unfocusedTextColor = c.text,
+                            cursorColor = c.accent,
+                            focusedLabelColor = c.accent,
+                            unfocusedLabelColor = c.muted
+                        )
+                    )
+                    if (busy) NoteText("正在解密并导入…")
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !busy,
+                    onClick = { vm.submitImportPassword(importPassword) }
+                ) { Text("解压并导入", color = if (busy) c.muted.copy(alpha = 0.5f) else c.accent) }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !busy,
+                    onClick = {
+                        importPassword = ""
+                        vm.cancelImportPassword()
+                    }
+                ) { Text("取消", color = c.muted) }
+            }
+        )
     }
 }
 

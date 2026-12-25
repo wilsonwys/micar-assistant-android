@@ -104,8 +104,11 @@ fun DebugInfoDialog(
     val clipboard = LocalClipboardManager.current
     val diagLines by Diag.lines.collectAsState()
     var report by remember { mutableStateOf("正在收集调试信息…") }
-    LaunchedEffect(state, diagLines.size) {
-        report = withContext(Dispatchers.IO) { vm.buildDebugReport() }
+    var showSnapshot by remember { mutableStateOf(false) }
+    LaunchedEffect(state, diagLines.size, showSnapshot) {
+        report = withContext(Dispatchers.IO) {
+            if (showSnapshot) vm.buildDataSnapshot() else vm.buildDebugReport()
+        }
     }
     Dialog(
         onDismissRequest = onDismiss,
@@ -125,10 +128,15 @@ fun DebugInfoDialog(
                     .fillMaxWidth()
                     .padding(16.dp)
             ) {
-                Text("登录调试信息", style = MaterialTheme.typography.titleMedium, color = c.text)
+                Text(
+                    if (showSnapshot) "本地字段快照" else "登录调试信息",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = c.text
+                )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "token 等敏感字段已脱敏，可直接复制或分享给开发者排查登录/同步问题。",
+                    if (showSnapshot) "包含车辆状态 iid、统计字段与行程详情字段，用于核对指标口径；不含 token、车牌或坐标。"
+                    else "token 等敏感字段已脱敏，可直接复制或分享给开发者排查登录/同步问题。",
                     style = MaterialTheme.typography.bodySmall,
                     color = c.muted
                 )
@@ -161,6 +169,11 @@ fun DebugInfoDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    SecondaryButton(
+                        text = if (showSnapshot) "登录调试" else "数据快照",
+                        onClick = { showSnapshot = !showSnapshot },
+                        modifier = Modifier.weight(1.2f)
+                    )
                     SecondaryButton(
                         text = "清空日志",
                         onClick = { Diag.clear() },

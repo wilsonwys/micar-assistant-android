@@ -6,7 +6,17 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.ldstudio.micarassistant.MicarApp
 import com.ldstudio.micarassistant.QrSessionService
+import com.ldstudio.micarassistant.core.AppInfo
+import com.ldstudio.micarassistant.core.ApkShare
+import com.ldstudio.micarassistant.core.BackupArchive
+import com.ldstudio.micarassistant.core.BackupFormatException
+import com.ldstudio.micarassistant.core.BackupPasswordRequiredException
+import com.ldstudio.micarassistant.core.BackupWrongPasswordException
 import com.ldstudio.micarassistant.core.Diag
+import com.ldstudio.micarassistant.core.Sources
+import com.ldstudio.micarassistant.core.arr
+import com.ldstudio.micarassistant.core.obj
+import com.ldstudio.micarassistant.core.str
 import com.ldstudio.micarassistant.core.QrImageSaver
 import com.ldstudio.micarassistant.data.local.RawRecordEntity
 import com.ldstudio.micarassistant.data.remote.AuthExpiredException
@@ -37,9 +47,10 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.io.BufferedReader
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import java.io.IOException
-import java.io.InputStreamReader
 
 data class QrState(
     val active: Boolean = false,
@@ -84,7 +95,10 @@ data class AppUiState(
     val recordsLoading: Boolean = false,
     val qr: QrState = QrState(),
     val globalError: String? = null,
-    val busyMessage: String? = null
+    val busyMessage: String? = null,
+    /** 导入加密 ZIP 时弹出密码输入框 */
+    val importPasswordPrompt: Boolean = false,
+    val importPasswordError: String? = null
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -104,6 +118,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var qrJob: Job? = null
     private var syncJob: Job? = null
     private var detailJob: Job? = null
+    /** 等待输入解压密码的备份文件 URI */
+    private var pendingImportUri: Uri? = null
 
     init {
         viewModelScope.launch {
@@ -477,6 +493,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return formatDebugReport(s, auth)
     }
 
+    /** 导出本地原始字段快照（车辆状态 iid、data_page 统计、行程详情字段），用于核对指标口径 */
+    suspend fun buildDataSnapshot(): String = withContext(Dispatchers.IO) {
+        val json = Json { ignoreUnknownKeys = true; isLenient = true }
+        fun parse(raw: String?): JsonObject? =
+            raw?.let { runCatching { json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
+        val sb = StringBuilder()
+        sb.appendLine("=== 米车助手本地字段快照 v${AppInfo.VERSION_NAME} ===")
+        val statusObj = parse(runCatching { repo.rawRecords(Sources.STATUS, 1, 0).firstOrNull() }.getOrNull()?.rawJson)
+        val iids = statusObj?.arr("iids")?.filterIsInstance<JsonObject>().orEmpty()
+        sb.appendLine("--- refreshResults.iids (${iids.size}) ---")
+        iids.forEach { item ->
+            val v = item["value"]?.toString()?.trim('"').orEmpty()
+            sb.appendLine("${item.str("iid") ?: "?"} = $v @ ${item.str("timestamp") ?: ""}")
+        }
+        val dp = parse(runCatching { repo.rawRecords(Sources.DATA_PAGE, 1, 0).firstOrNull() }.getOrNull()?.rawJson)
+        listOf("stat", "energyStat", "noaStat").forEach { key ->
+            sb.appendLine("--- data_page.$key ---")
+            val obj = dp?.obj(key)
+            if (obj == null) sb.appendLine("(空)")
+            else obj.forEach { (k, v) -> sb.appendLine("$k = $v") }
+        }
+        val detail = parse(runCatching { repo.rawRecords(Sources.TRIP_DETAIL, 1, 0).firstOrNull() }.getOrNull()?.rawJson)
+        sb.appendLine("--- trip_detail keys ---")
+        sb.appendLine(detail?.keys?.sorted()?.joinToString(", ").orEmpty())
+        sb.appendLine("--- trip_detail 能耗/NOA/评分字段 ---")
+        detail?.forEach { (k, v) ->
+            if (k.contains("noa", true) || k.contains("pilot", true) || k.contains("energy", true) ||
+                k.contains("Performance", true) || k.contains("mileage", true)
+            ) sb.appendLine("$k = $v")
+        }
+        sb.toString().trimEnd()
+    }
+
     fun logout() {
         QrSessionService.stop(getApplication())
         credentials.clear()
@@ -534,41 +583,146 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // 导入导出
-    fun exportTo(uri: Uri) {
-        _state.update { it.copy(busyMessage = "正在导出备份…") }
+    /** 导出备份为 zip：password 非空时 AES-256 加密，留空仅普通压缩（内含与网页版兼容的 JSON） */
+    fun exportTo(uri: Uri, password: String? = null) {
+        val encrypt = !password.isNullOrBlank()
+        _state.update { it.copy(busyMessage = if (encrypt) "正在加密导出备份…" else "正在压缩导出备份…") }
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
+                val app = getApplication<Application>()
                 val text = repo.exportJson()
-                getApplication<Application>().contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(text.toByteArray(Charsets.UTF_8))
+                val bytes = BackupArchive.pack(text, password)
+                app.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(bytes)
                     out.flush()
                 } ?: throw IllegalStateException("无法写入目标文件")
+                Diag.log("BACKUP", "export zip bytes=${bytes.size} encrypted=$encrypt")
             }.onSuccess {
                 _state.update { it.copy(busyMessage = null) }
-                toast("备份已导出")
+                toast(if (encrypt) "加密备份已导出（请妥善保存解压密码）" else "备份已导出")
             }.onFailure { e ->
                 _state.update { it.copy(busyMessage = null) }
+                Diag.log("BACKUP", "export failed ${e.message}")
                 toast("导出失败：${e.message}")
             }
         }
     }
 
-    fun importFrom(uri: Uri) {
-        _state.update { it.copy(busyMessage = "正在导入备份…") }
+    /**
+     * 导入备份：兼容旧版纯 JSON 与 zip（可选 AES 加密）。
+     * 若 zip 已加密且未提供密码，进入密码输入状态；密码错误则提示重试。
+     */
+    fun importFrom(uri: Uri, password: String? = null) {
+        _state.update {
+            it.copy(
+                busyMessage = if (!password.isNullOrBlank()) "正在解密并导入备份…" else "正在导入备份…",
+                importPasswordError = null
+            )
+        }
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
                 val app = getApplication<Application>()
-                val text = app.contentResolver.openInputStream(uri)?.use { input ->
-                    BufferedReader(InputStreamReader(input, Charsets.UTF_8)).readText()
-                } ?: throw IllegalStateException("无法读取文件")
+                val bytes = app.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: throw IllegalStateException("无法读取文件")
+                val text = BackupArchive.unpack(bytes, password)
                 repo.importJson(text)
             }.onSuccess { res ->
-                _state.update { it.copy(busyMessage = null) }
+                pendingImportUri = null
+                _state.update {
+                    it.copy(
+                        busyMessage = null,
+                        importPasswordPrompt = false,
+                        importPasswordError = null
+                    )
+                }
+                Diag.log("BACKUP", "import done ${res.message}")
                 toast(res.message)
                 reloadAllLoaded()
+                // 若本地此前无数据但已导入，刷新离线数据状态
+                if (res.imported > 0) {
+                    _state.update { it.copy(hasLocalData = true) }
+                }
             }.onFailure { e ->
+                when (e) {
+                    is BackupPasswordRequiredException -> {
+                        pendingImportUri = uri
+                        _state.update {
+                            it.copy(
+                                busyMessage = null,
+                                importPasswordPrompt = true,
+                                importPasswordError = null
+                            )
+                        }
+                        toast("压缩包已加密，请输入解压密码")
+                    }
+                    is BackupWrongPasswordException -> {
+                        pendingImportUri = uri
+                        _state.update {
+                            it.copy(
+                                busyMessage = null,
+                                importPasswordPrompt = true,
+                                importPasswordError = e.message ?: "解压密码错误"
+                            )
+                        }
+                        toast("解压密码错误，请重试")
+                    }
+                    else -> {
+                        pendingImportUri = null
+                        _state.update {
+                            it.copy(
+                                busyMessage = null,
+                                importPasswordPrompt = false,
+                                importPasswordError = null
+                            )
+                        }
+                        val msg = if (e is BackupFormatException) e.message else e.message
+                        Diag.log("BACKUP", "import failed ${e.message}")
+                        toast("导入失败：${msg ?: "未知错误"}")
+                    }
+                }
+            }
+        }
+    }
+
+    /** 提交导入密码：复用已选择的备份文件重新读取 */
+    fun submitImportPassword(password: String) {
+        if (password.isBlank()) {
+            _state.update { it.copy(importPasswordError = "请输入解压密码") }
+            return
+        }
+        val uri = pendingImportUri
+        if (uri == null) {
+            _state.update { it.copy(importPasswordPrompt = false, importPasswordError = null) }
+            toast("请重新选择备份文件")
+            return
+        }
+        importFrom(uri, password)
+    }
+
+    fun cancelImportPassword() {
+        pendingImportUri = null
+        _state.update { it.copy(importPasswordPrompt = false, importPasswordError = null) }
+    }
+
+    /** 通过系统分享面板分享当前安装包（米车助手-v版本号.apk） */
+    fun shareApk() {
+        val app = getApplication<Application>()
+        _state.update { it.copy(busyMessage = "正在准备分享安装包…") }
+        viewModelScope.launch(Dispatchers.IO) {
+            val prepared = runCatching { ApkShare.prepareUri(app) }
+            withContext(Dispatchers.Main) {
                 _state.update { it.copy(busyMessage = null) }
-                toast("导入失败：${e.message}")
+                prepared.onSuccess { uri ->
+                    runCatching { app.startActivity(ApkShare.buildShareIntent(app, uri)) }
+                        .onSuccess { Diag.log("SHARE", "apk=${ApkShare.shareFileName()} uri=$uri") }
+                        .onFailure { e ->
+                            Diag.log("SHARE", "start chooser failed ${e.message}")
+                            toast("无法打开分享面板：${e.message}")
+                        }
+                }.onFailure { e ->
+                    Diag.log("SHARE", "prepare failed ${e.message}")
+                    toast("准备安装包失败：${e.message}")
+                }
             }
         }
     }

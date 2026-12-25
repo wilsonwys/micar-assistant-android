@@ -65,7 +65,7 @@ private val tabs = listOf(
     TabItem("dashboard", "总览", Icons.Outlined.Dashboard),
     TabItem("status", "车况", Icons.Outlined.Speed),
     TabItem("trips", "行程", Icons.Outlined.DirectionsCar),
-    TabItem("efficiency", "能效", Icons.Outlined.Insights),
+    TabItem("efficiency", "统计", Icons.Outlined.Insights),
     TabItem("charging", "充电", Icons.Outlined.Bolt)
 )
 
@@ -110,7 +110,7 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
         "dashboard" -> "总览"
         "trips" -> "行程与足迹"
         "charging" -> "充电"
-        "efficiency" -> "能效"
+        "efficiency" -> "统计"
         "status" -> "车况"
         "settings" -> "设置"
         "records" -> "原始记录"
@@ -218,7 +218,7 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
                 RecordsScreen(state = state, vm = vm)
             }
             composable("about") {
-                AboutScreen()
+                AboutScreen(onShareApk = { vm.shareApk() })
             }
         }
     }

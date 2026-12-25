@@ -68,6 +68,7 @@ import com.ldstudio.micarassistant.ui.components.ErrorBanner
 import com.ldstudio.micarassistant.ui.components.FilterChipButton
 import com.ldstudio.micarassistant.ui.components.InfoGrid
 import com.ldstudio.micarassistant.ui.components.InfoItem
+import com.ldstudio.micarassistant.ui.components.InfoTone
 import com.ldstudio.micarassistant.ui.components.KpiGrid
 import com.ldstudio.micarassistant.ui.components.KpiItem
 import com.ldstudio.micarassistant.ui.components.ListCard
@@ -94,7 +95,6 @@ fun TripsScreen(state: AppUiState, vm: MainViewModel) {
         if (!state.globalError.isNullOrBlank()) {
             ErrorBanner(
                 state.globalError,
-                onRetry = { vm.syncNow() },
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
             )
         }
@@ -768,26 +768,34 @@ private fun PerfChipsRow(title: String, items: List<String>) {
             style = MaterialTheme.typography.labelSmall,
             color = c.muted,
             maxLines = 1,
-            modifier = Modifier.width(52.dp)
+            modifier = Modifier.width(44.dp)
         )
         Spacer(Modifier.width(2.dp))
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            items.forEach { item ->
-                Text(
-                    text = item,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = c.text2,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .border(1.dp, c.border, RoundedCornerShape(8.dp))
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                )
+        // 4 项以内均分铺满可用宽度，消除芯片与右侧展开按钮之间的大片空白；更多项才横向滚动
+        val chips: @Composable (Modifier) -> Unit = { rowModifier ->
+            Row(
+                modifier = rowModifier,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                items.forEach { item ->
+                    Text(
+                        text = item,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = c.text2,
+                        maxLines = 1,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .then(if (items.size <= 4) Modifier.weight(1f) else Modifier)
+                            .border(1.dp, c.border, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 5.dp, vertical = 4.dp)
+                    )
+                }
             }
+        }
+        if (items.size <= 4) {
+            chips(Modifier.weight(1f))
+        } else {
+            chips(Modifier.weight(1f).horizontalScroll(rememberScrollState()))
         }
     }
 }
@@ -945,12 +953,12 @@ private fun FootprintTab(state: AppUiState, data: TripsData) {
                 Spacer(Modifier.height(8.dp))
                 InfoGrid(
                     listOf(
-                        InfoItem("行程总里程", fmtNum(km, 1), unit = "km"),
-                        InfoItem("行程总时长", fmtNum(hours, 1), unit = "h"),
-                        InfoItem("平均速度", fmtNum(avg, 1), unit = "km/h"),
-                        InfoItem("最高速度", fmtNum(maxSpd, 0), unit = "km/h"),
-                        InfoItem("行程次数", selectedDetails.size.toString(), unit = "次"),
-                        InfoItem("用车天数", usedDays.toString(), unit = "天")
+                        InfoItem("行程总里程", fmtNum(km, 1), unit = "km", tone = InfoTone.Data),
+                        InfoItem("行程总时长", fmtNum(hours, 1), unit = "h", tone = InfoTone.Data),
+                        InfoItem("平均速度", fmtNum(avg, 1), unit = "km/h", tone = InfoTone.Data),
+                        InfoItem("最高速度", fmtNum(maxSpd, 0), unit = "km/h", tone = InfoTone.Data),
+                        InfoItem("行程次数", selectedDetails.size.toString(), unit = "次", tone = InfoTone.Data),
+                        InfoItem("用车天数", usedDays.toString(), unit = "天", tone = InfoTone.Data)
                     )
                 )
             }

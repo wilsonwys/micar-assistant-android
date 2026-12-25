@@ -44,11 +44,12 @@ import com.ldstudio.micarassistant.ui.components.ListMaxHeight
 import com.ldstudio.micarassistant.ui.components.MicarCard
 import com.ldstudio.micarassistant.ui.components.NoteText
 import com.ldstudio.micarassistant.ui.components.Pill
+import com.ldstudio.micarassistant.ui.components.SecondaryButton
 import com.ldstudio.micarassistant.ui.components.SectionTitle
 import com.ldstudio.micarassistant.ui.theme.LocalMicarColors
 
 @Composable
-fun AboutScreen() {
+fun AboutScreen(onShareApk: () -> Unit = {}) {
     val c = LocalMicarColors.current
     var showChangelog by remember { mutableStateOf(false) }
     Column(
@@ -115,6 +116,14 @@ fun AboutScreen() {
                     InfoItem("数据位置", "本机 Room 数据库")
                 )
             )
+            Spacer(Modifier.height(10.dp))
+            SecondaryButton(
+                text = "分享米车助手 APK",
+                onClick = onShareApk,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(6.dp))
+            NoteText("通过系统分享面板分享当前安装包：米车助手-v${AppInfo.VERSION_NAME}.apk")
         }
 
         MicarCard(modifier = Modifier.fillMaxWidth()) {

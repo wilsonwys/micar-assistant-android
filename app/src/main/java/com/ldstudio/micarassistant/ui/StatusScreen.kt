@@ -5,12 +5,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,9 +25,7 @@ import com.ldstudio.micarassistant.ui.components.InfoTone
 import com.ldstudio.micarassistant.ui.components.LoadingBox
 import com.ldstudio.micarassistant.ui.components.MicarCard
 import com.ldstudio.micarassistant.ui.components.NoteText
-import com.ldstudio.micarassistant.ui.components.PrimaryButton
 import com.ldstudio.micarassistant.ui.components.SectionTitle
-import com.ldstudio.micarassistant.ui.theme.LocalMicarColors
 
 private data class StatusCell(
     val label: String,
@@ -41,7 +37,6 @@ private data class StatusCell(
 @Composable
 fun StatusScreen(state: AppUiState, vm: MainViewModel) {
     LaunchedEffect(Unit) { vm.ensureStatus() }
-    val c = LocalMicarColors.current
     val st = state.status
 
     Column(
@@ -52,68 +47,89 @@ fun StatusScreen(state: AppUiState, vm: MainViewModel) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (!state.globalError.isNullOrBlank()) {
-            ErrorBanner(state.globalError, onRetry = { vm.syncNow() })
+            ErrorBanner(state.globalError)
         }
         if (st == null) {
             if (state.statusLoading) LoadingBox("正在读取车况…") else EmptyBox("同步后可查看实时车况")
             return@Column
         }
         if (!st.hasData) {
-            EmptyBox("尚未获取实时车况，点击右上角同步按钮刷新")
+            EmptyBox("尚未获取实时车况，点击右上角刷新按钮刷新")
             return@Column
         }
 
-        PrimaryButton(
-            text = if (state.syncState.running) "同步中…" else "刷新车况",
-            onClick = { vm.syncNow() },
-            enabled = !state.syncState.running,
-            icon = Icons.Outlined.Sync,
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        val gear = st.gearText
         val lockTone = when (st.lock) {
             2 -> InfoTone.Ok
             1 -> InfoTone.Warn
             else -> InfoTone.Normal
         }
-        val trunkTone = if (st.trunk == 0) InfoTone.Normal else if (st.trunk == null) InfoTone.Normal else InfoTone.Warn
+        fun closedTone(v: Int?): InfoTone = when (v) {
+            null -> InfoTone.Normal
+            0 -> InfoTone.Ok
+            else -> InfoTone.Warn
+        }
         fun winTone(v: Double?): InfoTone = if (v != null && v.toInt() != 0) InfoTone.Warn else InfoTone.Normal
-        fun tireTone(v: Int?): InfoTone = if (StatusCalculator.tireWarn(v)) InfoTone.Warn else InfoTone.Normal
+        fun onTone(v: Int?): InfoTone = if (v == 1) InfoTone.Warn else InfoTone.Normal
+        fun tireTone(v: Int?): InfoTone = if (StatusCalculator.tireWarn(v)) InfoTone.Warn else InfoTone.Data
 
+        // 重要门舱状态优先靠前，随后为空调座舱、远程与定时、电量续航、胎压
         StatusGroup(
-            title = "电量与续航",
+            title = "门舱与锁闭",
             meta = st.timestamp?.let { "数据时间 ${TimeUtil.formatDateTime(it)}" } ?: "",
             cells = listOf(
-                StatusCell("剩余电量", fmtNum(st.batteryLevel, 0), "%", InfoTone.Data),
-                StatusCell("预估续航", fmtNum(st.remainingRange, 0), "km"),
-                StatusCell("累计里程", fmtNum(st.totalMileage, 0), "km"),
-                StatusCell("当前车速", fmtNum(st.speed, 0), "km/h"),
-                StatusCell("档位", gear)
+                StatusCell("车锁", StatusCalculator.lockText(st.lock), tone = lockTone),
+                StatusCell("前备箱", StatusCalculator.openCloseText(st.frunk), tone = closedTone(st.frunk)),
+                StatusCell("后备箱", StatusCalculator.trunkText(st.trunk), tone = closedTone(st.trunk)),
+                StatusCell("充电口", StatusCalculator.openCloseText(st.chargePort), tone = closedTone(st.chargePort)),
+                StatusCell("主驾车窗", StatusCalculator.windowText(st.windowFl), tone = winTone(st.windowFl)),
+                StatusCell("副驾车窗", StatusCalculator.windowText(st.windowFr), tone = winTone(st.windowFr)),
+                StatusCell("左后车窗", StatusCalculator.windowText(st.windowRl), tone = winTone(st.windowRl)),
+                StatusCell("右后车窗", StatusCalculator.windowText(st.windowRr), tone = winTone(st.windowRr))
             )
         )
 
         StatusGroup(
             title = "空调与座舱",
             cells = listOf(
-                StatusCell("车内温度", fmtNum(st.inTemp, 0), "°C"),
-                StatusCell("目标温度", fmtNum(st.targetTemp, 0), "°C"),
-                StatusCell("空调", StatusCalculator.onOff(st.acOn), tone = if (st.acOn == 1) InfoTone.Ok else InfoTone.Normal),
-                StatusCell("空调除霜", StatusCalculator.onOff(st.defrost), tone = if (st.defrost == 1) InfoTone.Ok else InfoTone.Normal),
-                StatusCell("极速制冷", StatusCalculator.onOff(st.maxCool), tone = if (st.maxCool == 1) InfoTone.Ok else InfoTone.Normal),
-                StatusCell("极速制热", StatusCalculator.onOff(st.maxHeat), tone = if (st.maxHeat == 1) InfoTone.Ok else InfoTone.Normal)
+                StatusCell("空调", StatusCalculator.onOff(st.acOn), tone = onTone(st.acOn)),
+                StatusCell("空调温度", fmtNum(st.targetTemp, 0), "°C", InfoTone.Data),
+                StatusCell("车内温度", fmtNum(st.inTemp, 0), "°C", InfoTone.Data),
+                StatusCell("前挡除雾", StatusCalculator.onOff(st.defrost), tone = onTone(st.defrost)),
+                StatusCell("后档加热", StatusCalculator.onOff(st.rearDefrost), tone = onTone(st.rearDefrost)),
+                StatusCell("极速制冷", StatusCalculator.onOff(st.maxCool), tone = onTone(st.maxCool)),
+                StatusCell("极速制热", StatusCalculator.onOff(st.maxHeat), tone = onTone(st.maxHeat))
             )
         )
 
         StatusGroup(
-            title = "车门与车窗",
+            title = "远程与定时",
             cells = listOf(
-                StatusCell("车门锁", StatusCalculator.lockText(st.lock), tone = lockTone),
-                StatusCell("电动后备箱", StatusCalculator.trunkText(st.trunk), tone = trunkTone),
-                StatusCell("主驾车窗", StatusCalculator.windowText(st.windowFl), tone = winTone(st.windowFl)),
-                StatusCell("副驾车窗", StatusCalculator.windowText(st.windowFr), tone = winTone(st.windowFr)),
-                StatusCell("左后车窗", StatusCalculator.windowText(st.windowRl), tone = winTone(st.windowRl)),
-                StatusCell("右后车窗", StatusCalculator.windowText(st.windowRr), tone = winTone(st.windowRr))
+                StatusCell(
+                    "远程启动",
+                    when (st.remoteStart) {
+                        null -> "—"
+                        0 -> "关闭"
+                        else -> "开启"
+                    },
+                    tone = onTone(st.remoteStart)
+                ),
+                StatusCell("上次远程启动", st.lastRemoteStart?.let { TimeUtil.formatSync(it) } ?: "—"),
+                StatusCell("哨兵模式", StatusCalculator.onOff(st.sentry), tone = onTone(st.sentry)),
+                StatusCell("定时充电", StatusCalculator.onOff(st.scheduledCharge), tone = if (st.scheduledCharge == 1) InfoTone.Ok else InfoTone.Normal),
+                StatusCell("定时充电开始", st.scheduledStart ?: "—"),
+                StatusCell("定时充电结束", st.scheduledEnd ?: "—")
+            )
+        )
+
+        StatusGroup(
+            title = "电量与续航",
+            cells = listOf(
+                StatusCell("剩余电量", fmtNum(st.batteryLevel, 0), "%", InfoTone.Data),
+                StatusCell("续航(CLTC)", fmtNum(st.cltcRange, 0), "km", InfoTone.Data),
+                StatusCell("续航(WLTC)", fmtNum(st.wltcRange, 0), "km", InfoTone.Data),
+                StatusCell("累计里程", fmtNum(st.totalMileage, 0), "km", InfoTone.Data),
+                StatusCell("当前车速", fmtNum(st.speed, 0), "km/h", InfoTone.Data),
+                StatusCell("档位", st.gearText)
             )
         )
 
@@ -128,26 +144,7 @@ fun StatusScreen(state: AppUiState, vm: MainViewModel) {
             )
         )
 
-        StatusGroup(
-            title = "车辆状态",
-            cells = listOf(
-                StatusCell(
-                    "远程启动",
-                    when (st.remoteStart) {
-                        null -> "—"
-                        0 -> "未启动"
-                        else -> "已启动"
-                    },
-                    tone = if (st.remoteStart != null && st.remoteStart != 0) InfoTone.Warn else InfoTone.Normal
-                ),
-                StatusCell(
-                    "上次远程启动",
-                    st.lastRemoteStart?.let { TimeUtil.formatSync(it) } ?: "—"
-                )
-            )
-        )
-
-        NoteText("字段来自 refreshResults 的 iids 数组，每次同步刷新一次；仅展示含义已确认且有值的状态。")
+        NoteText("字段来自 refreshResults 的 iids 数组，每次同步刷新一次；仅展示含义已确认且有值的状态，可在设置页「调试信息」导出 iid 原始数据核对。")
         Spacer(Modifier.height(4.dp))
     }
 }

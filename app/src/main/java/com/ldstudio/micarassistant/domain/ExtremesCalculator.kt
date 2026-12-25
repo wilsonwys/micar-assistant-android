@@ -9,6 +9,8 @@ object ExtremesCalculator {
         val duration: Double,
         val avgSpeed: Double,
         val maxSpeed: Double,
+        val energy: Double?,
+        val scores: Map<String, Double>,
         val from: String,
         val to: String
     ) {
@@ -30,6 +32,10 @@ object ExtremesCalculator {
             if (!Regex("^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}").containsMatchIn(start) ||
                 !Regex("^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}").containsMatchIn(end)
             ) return@mapNotNull null
+            val scores = d.drivingPerformance.mapNotNull { p ->
+                val v = p.score.trim().toDoubleOrNull() ?: Regex("-?\\d+(?:\\.\\d+)?").find(p.score)?.value?.toDoubleOrNull()
+                if (p.item.isBlank() || v == null) null else p.item.trim() to v
+            }.toMap()
             Row(
                 tripId = d.tripId,
                 start = start,
@@ -38,6 +44,8 @@ object ExtremesCalculator {
                 duration = d.durationMs,
                 avgSpeed = d.avgSpeed ?: 0.0,
                 maxSpeed = d.maxSpeed ?: 0.0,
+                energy = d.energyConsumption,
+                scores = scores,
                 from = d.startLocation,
                 to = d.endLocation
             )
@@ -49,6 +57,8 @@ object ExtremesCalculator {
         val byAvg = rows.filter { it.avgSpeed > 0 && it.mileage > 0 }
         val byMaxCandidate = rows.filter { it.maxSpeed > 0 && it.mileage >= 10000 }
         val maxPool = if (byMaxCandidate.isNotEmpty()) byMaxCandidate else rows.filter { it.maxSpeed > 0 }
+        val byEnergy = rows.filter { it.energy != null && it.energy > 0 }
+        val byEfficiency = rows.filter { it.energy != null && it.energy > 0 && it.mileage >= 1000 }
 
         fun extreme(list: List<Row>, score: (Row) -> Double, max: Boolean = true): Row? {
             var best: Row? = null
@@ -111,6 +121,25 @@ object ExtremesCalculator {
         addNumeric("topSpeed", "最高速度", extreme(maxPool, { it.maxSpeed }), { it.maxSpeed }, 0, "km/h")
         addNumeric("fastestAvg", "最快均速", extreme(byAvg, { it.avgSpeed }), { it.avgSpeed }, 1, "km/h")
         addNumeric("slowestAvg", "最慢均速", extreme(byAvg, { it.avgSpeed }, false), { it.avgSpeed }, 1, "km/h")
+        // 从已有行程详情挖掘能耗与评分之最
+        addNumeric("maxEnergy", "单次能耗最高", extreme(byEnergy, { it.energy!! }), { it.energy!! }, 1, "kWh")
+        addNumeric("minEnergy", "单次能耗最低", extreme(byEnergy, { it.energy!! }, false), { it.energy!! }, 1, "kWh")
+        // 行程详情 energy 为 kWh、mileage 为米，百公里电耗 = energy / (mileage/1000) * 100
+        fun kwhPer100(r: Row): Double = r.energy!! * 100000.0 / r.mileage
+        addNumeric("worstEfficiency", "百公里最费", extreme(byEfficiency, ::kwhPer100),
+            ::kwhPer100, 1, "kWh/100km")
+        addNumeric("bestEfficiency", "百公里最省", extreme(byEfficiency, ::kwhPer100, false),
+            ::kwhPer100, 1, "kWh/100km")
+        fun scoreRow(keyword: String, max: Boolean): Row? = extreme(
+            rows.filter { it.scores.keys.any { k -> k.contains(keyword) } },
+            { r -> r.scores.entries.first { it.key.contains(keyword) }.value },
+            max
+        )
+        fun scoreValue(row: Row, keyword: String): Double =
+            row.scores.entries.first { it.key.contains(keyword) }.value
+        scoreRow("安全", true)?.let { addNumeric("bestSafety", "安全最高分", it, { scoreValue(it, "安全") }, 0, "分") }
+        scoreRow("节能", true)?.let { addNumeric("bestEcoScore", "节能最高分", it, { scoreValue(it, "节能") }, 0, "分") }
+        scoreRow("智能", true)?.let { addNumeric("bestSmart", "智能最高分", it, { scoreValue(it, "智能") }, 0, "分") }
 
         return ExtremeResult(total = rows.size, speedMinKm = 10.0, items = items)
     }

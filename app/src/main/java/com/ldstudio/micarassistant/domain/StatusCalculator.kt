@@ -34,7 +34,10 @@ object StatusCalculator {
 
         return StatusInfo(
             batteryLevel = numOrNull("4.4.1"),
-            remainingRange = numOrNull("4.4.3"),
+            // 优先 CLTC 续航(4.4.18)，旧字段 4.4.3 作为 WLTC/兜底
+            remainingRange = numOrNull("4.4.18") ?: numOrNull("4.4.3"),
+            cltcRange = numOrNull("4.4.18"),
+            wltcRange = numOrNull("4.4.3"),
             totalMileage = numOrNull("13.2.1"),
             speed = numOrNull("13.3.1"),
             gear = intOrNull("13.6.1"),
@@ -42,10 +45,17 @@ object StatusCalculator {
             targetTemp = numOrNull("7.2.3"),
             acOn = intOrNull("7.1.1"),
             defrost = intOrNull("7.1.4"),
+            rearDefrost = intOrNull("12.1.2"),
             maxCool = intOrNull("7.7.13"),
             maxHeat = intOrNull("7.7.12"),
             lock = intOrNull("2.1.3"),
-            trunk = intOrNull("2.8.3"),
+            frunk = intOrNull("2.7.1"),
+            trunk = intOrNull("2.8.1") ?: intOrNull("2.8.3"),
+            chargePort = intOrNull("8.1.1"),
+            sentry = intOrNull("10.1.1"),
+            scheduledCharge = intOrNull("17.1.5"),
+            scheduledStart = values["17.1.6"].asStringOrNull(),
+            scheduledEnd = values["17.1.7"].asStringOrNull(),
             windowFl = numOrNull("5.1.1"),
             windowFr = numOrNull("5.2.1"),
             windowRl = numOrNull("5.3.1"),
@@ -90,12 +100,18 @@ object StatusCalculator {
 
     fun trunkText(trunk: Int?): String = when (trunk) {
         null -> "—"
-        0 -> "关闭"
-        6 -> "开启"
+        0 -> "已关闭"
+        1, 6 -> "已开启"
         2 -> "正在关闭"
         3 -> "已停止"
         5 -> "正在开启"
         else -> "状态 $trunk"
+    }
+
+    fun openCloseText(v: Int?): String = when (v) {
+        null -> "—"
+        0 -> "已关闭"
+        else -> "已开启"
     }
 
     fun onOff(v: Int?): String = when (v) {

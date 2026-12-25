@@ -24,8 +24,8 @@ android {
         applicationId = "com.ldstudio.micarassistant"
         minSdk = 26
         targetSdk = 36
-        versionCode = 22
-        versionName = "1.0.21"
+        versionCode = 23
+        versionName = "1.0.22"
         vectorDrawables { useSupportLibrary = true }
     }
 
@@ -122,6 +122,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 
     implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("net.lingala.zip4j:zip4j:2.11.5")
     implementation("org.osmdroid:osmdroid-android:6.1.20")
     implementation("com.amap.api:3dmap:10.0.600")
 

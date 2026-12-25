@@ -166,7 +166,7 @@ fun KpiCard(
                 text = sub,
                 style = MaterialTheme.typography.labelSmall,
                 color = c.muted,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -178,7 +178,8 @@ data class KpiItem(
     val value: String,
     val sub: String = "",
     val unit: String = "",
-    val dataAccent: Boolean = false
+    /** 统一规则：核心量化指标用强调色 c.data；状态/非量化信息用中性色 c.text */
+    val dataAccent: Boolean = true
 )
 
 /** KPI 卡片网格：两列布局，同一行卡片按内容取最大高度并拉伸等高，避免高度参差 */
