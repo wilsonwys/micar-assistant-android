@@ -82,6 +82,7 @@ fun formatDebugReport(state: AppUiState, auth: XiaomiAuth?): String {
         sb.appendLine("xiaomiUserId: ${briefField(auth.xiaomiUserId)}")
         sb.appendLine("cUserIdAlt: ${auth.cUserIdAlt.size} 个 ${auth.cUserIdAlt.map { briefField(it) }}")
         sb.appendLine("deviceId: ${briefField(auth.deviceId)}")
+        sb.appendLine("eui: ${if (auth.eui.isBlank()) "空" else "已配置(${auth.eui.length})"}")
         sb.appendLine("mobileId: ${briefField(auth.mobileId)}")
         sb.appendLine("ph=${auth.ph.length} slh=${auth.slh.length} ssecurity=${auth.ssecurity.length} userId=${auth.userId.length}")
         sb.appendLine("历史字段: phoneDeviceId=${briefField(auth.phoneDeviceId)} deviceRegistered=${auth.deviceRegistered}")

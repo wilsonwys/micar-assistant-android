@@ -25,6 +25,17 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.19",
+            commit = "",
+            date = "2026-12-26",
+            changes = listOf(
+                "扫码成功后优先列出账号常用设备供选择，可选当前登录小米汽车 App 的手机以同一设备身份绑定",
+                "常用设备未带出时可手动填写 deviceId；两者留空则沿用之前的随机设备号规则",
+                "设置页新增非扫码手动配置（需同时填写 deviceId 与 EUI，留空恢复默认）",
+                "调试信息增加 EUI 是否已配置摘要"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.18",
             commit = "ef4ca7a",
             date = "2026-12-25",

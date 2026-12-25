@@ -147,4 +147,30 @@ class XiaomiClientTest {
         assertEquals("123456789", client.pickCUserId(listOf("123456789", "123")))
         assertEquals("", client.pickCUserId(emptyList()))
     }
+
+    @Test
+    fun passportHeadersIncludeEuiOnlyWhenConfigured() {
+        val plain = client.passportHeaders("an_test")
+        assertFalse(plain.containsKey("EUI"))
+        assertEquals("deviceId=an_test", plain["Cookie"])
+        val manual = client.passportHeaders("an_real", "signed-eui")
+        assertEquals("signed-eui", manual["EUI"])
+        assertEquals(Constants.UA_PASSPORT, manual["User-Agent"])
+    }
+
+    @Test
+    fun parsesDeviceListRecords() {
+        val body = """{"code":0,"data":{"records":[
+            {"deviceId":"an_phone_a","deviceName":"小米手机","modelName":"25128PNA1C","isOnline":"1"},
+            {"deviceId":"an_phone_b","name":"iPhone 16 Pro","online":"0"},
+            {"deviceName":"无 ID 设备"}
+        ]}}"""
+        val opts = client.parseDeviceOptions(body)
+        assertEquals(2, opts.size)
+        assertEquals("an_phone_a", opts[0].deviceId)
+        assertEquals("小米手机", opts[0].name)
+        assertTrue(opts[0].online)
+        assertEquals("iPhone 16 Pro", opts[1].name)
+        assertFalse(opts[1].online)
+    }
 }

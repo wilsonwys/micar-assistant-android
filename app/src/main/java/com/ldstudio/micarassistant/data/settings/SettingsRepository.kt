@@ -23,7 +23,11 @@ data class UserSettings(
     val replayEnabled: Boolean = true,
     val autoSyncEnabled: Boolean = true,
     val syncIntervalMinutes: Long = 60,
-    val selectedVid: String = ""
+    val selectedVid: String = "",
+    /** 登录设备号：空 = 每次扫码随机生成；非空 = 扫码/续期复用该设备身份（避免挤掉小米汽车 App） */
+    val loginDeviceId: String = "",
+    /** 非扫码手动配置的 EUI：空 = 不发送 EUI，按原有扫码规则 */
+    val loginEui: String = ""
 )
 
 class SettingsRepository(private val context: Context) {
@@ -37,6 +41,8 @@ class SettingsRepository(private val context: Context) {
         val autoSyncEnabled = booleanPreferencesKey("auto_sync_enabled")
         val syncIntervalMinutes = longPreferencesKey("sync_interval_minutes")
         val selectedVid = stringPreferencesKey("selected_vid")
+        val loginDeviceId = stringPreferencesKey("login_device_id")
+        val loginEui = stringPreferencesKey("login_eui")
     }
 
     val settings: Flow<UserSettings> = context.micarDataStore.data.map { p ->
@@ -49,7 +55,9 @@ class SettingsRepository(private val context: Context) {
             replayEnabled = p[Keys.replayEnabled] ?: true,
             autoSyncEnabled = p[Keys.autoSyncEnabled] ?: true,
             syncIntervalMinutes = p[Keys.syncIntervalMinutes] ?: 60L,
-            selectedVid = p[Keys.selectedVid] ?: ""
+            selectedVid = p[Keys.selectedVid] ?: "",
+            loginDeviceId = p[Keys.loginDeviceId] ?: "",
+            loginEui = p[Keys.loginEui] ?: ""
         )
     }
 
@@ -64,4 +72,10 @@ class SettingsRepository(private val context: Context) {
     suspend fun setAutoSyncEnabled(value: Boolean) = context.micarDataStore.edit { it[Keys.autoSyncEnabled] = value }
     suspend fun setSyncIntervalMinutes(value: Long) = context.micarDataStore.edit { it[Keys.syncIntervalMinutes] = value }
     suspend fun setSelectedVid(value: String) = context.micarDataStore.edit { it[Keys.selectedVid] = value }
+    suspend fun setLoginDeviceId(value: String) = context.micarDataStore.edit { it[Keys.loginDeviceId] = value }
+    suspend fun setLoginEui(value: String) = context.micarDataStore.edit { it[Keys.loginEui] = value }
+    suspend fun setLoginIdentity(deviceId: String, eui: String) = context.micarDataStore.edit {
+        it[Keys.loginDeviceId] = deviceId
+        it[Keys.loginEui] = eui
+    }
 }

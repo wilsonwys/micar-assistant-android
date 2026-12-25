@@ -189,5 +189,8 @@ fun LoginScreen(state: AppUiState, vm: MainViewModel) {
         if (showDebug) {
             DebugInfoDialog(state = state, vm = vm, onDismiss = { showDebug = false })
         }
+        if (state.qr.awaitingDevice) {
+            DeviceIdentityDialog(state = state, vm = vm, onDismiss = { vm.cancelQr() })
+        }
     }
 }

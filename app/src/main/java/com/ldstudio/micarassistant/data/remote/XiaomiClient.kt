@@ -138,12 +138,14 @@ class XiaomiClient(
         throw XiaomiException("登录跳转过多次")
     }
 
-    private fun passportHeaders(deviceId: String): Map<String, String> = mapOf(
-        "User-Agent" to Constants.UA_PASSPORT,
-        "Content-Type" to "application/x-www-form-urlencoded",
-        "Accept" to "*/*",
-        "Cookie" to "deviceId=$deviceId"
-    )
+    /** Passport 请求头；EUI 非空时附加（非扫码手动配置需要，留空则不发送） */
+    internal fun passportHeaders(deviceId: String, eui: String = ""): Map<String, String> = buildMap {
+        put("User-Agent", Constants.UA_PASSPORT)
+        put("Content-Type", "application/x-www-form-urlencoded")
+        put("Accept", "*/*")
+        put("Cookie", "deviceId=$deviceId")
+        if (eui.isNotBlank()) put("EUI", eui)
+    }
 
     /**
      * 与网页版 qrInit 完全一致的 URL：
@@ -163,12 +165,14 @@ class XiaomiClient(
             .build()
             .toString()
 
-    suspend fun qrInit(): QrInit {
-        // 与网页版一致：每次扫码生成独立的随机设备号，不复用本机设备号，也不使用小米汽车 App 的设备号
-        val deviceId = "an_" + UUID.randomUUID().toString().replace("-", "")
+    suspend fun qrInit(deviceId: String? = null, eui: String = ""): QrInit {
+        // 留空则沿用之前规则：每次扫码生成独立随机设备号；
+        // 填了常用设备/抓包 deviceId 时，以同一设备身份登录，避免挤掉小米汽车 App
+        val resolvedDeviceId = deviceId?.trim().takeUnless { it.isNullOrBlank() }
+            ?: ("an_" + UUID.randomUUID().toString().replace("-", ""))
         val url = buildQrInitUrl(System.currentTimeMillis())
         val req = Request.Builder().url(url).get().apply {
-            passportHeaders(deviceId).forEach { (k, v) -> header(k, v) }
+            passportHeaders(resolvedDeviceId, eui).forEach { (k, v) -> header(k, v) }
         }.build()
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) throw XiaomiException("获取二维码失败 HTTP ${resp.code}")
@@ -177,16 +181,16 @@ class XiaomiClient(
             val qr = d.str("qr") ?: ""
             val loginUrl = d.str("loginUrl") ?: ""
             val timeout = d.long("timeout")?.toInt() ?: 300
-            Diag.log("QR", "qrInit ok timeout=$timeout hasQr=${qr.isNotBlank()} hasLoginUrl=${loginUrl.isNotBlank()} device=${Diag.brief(deviceId)}")
-            return QrInit(qr = qr, loginUrl = loginUrl, lp = lp, timeout = timeout, deviceId = deviceId)
+            Diag.log("QR", "qrInit ok timeout=$timeout hasQr=${qr.isNotBlank()} hasLoginUrl=${loginUrl.isNotBlank()} device=${Diag.brief(resolvedDeviceId)} eui=${eui.isNotBlank()}")
+            return QrInit(qr = qr, loginUrl = loginUrl, lp = lp, timeout = timeout, deviceId = resolvedDeviceId)
         }
     }
 
-    suspend fun qrPoll(lpUrl: String, deviceId: String): QrPollResult {
+    suspend fun qrPoll(lpUrl: String, deviceId: String, eui: String = ""): QrPollResult {
         // 长轮询会被服务端挂起约 1 分钟，用独立的短超时客户端，超时后由上层继续轮询
         val res = getFollow(
             lpUrl,
-            passportHeaders(deviceId),
+            passportHeaders(deviceId, eui),
             mapOf("deviceId" to deviceId),
             httpClient = lpClient
         )
@@ -263,7 +267,8 @@ class XiaomiClient(
             ph = finalCookies["${Constants.SID}_ph"] ?: cookieBag["${Constants.SID}_ph"] ?: "",
             slh = finalCookies["${Constants.SID}_slh"] ?: cookieBag["${Constants.SID}_slh"] ?: "",
             deviceId = deviceId,
-            mobileId = UUID.randomUUID().toString()
+            mobileId = UUID.randomUUID().toString(),
+            eui = eui
         )
         if (serviceToken.isBlank()) throw XiaomiException("扫码成功但未拿到 serviceToken")
         if (cUserId.isBlank()) throw XiaomiException("扫码成功但未拿到 cUserId，请重新扫码")
@@ -289,12 +294,10 @@ class XiaomiClient(
         // 不能用账号设备列表里小米汽车 App 的设备号续期，否则同设备同账号会话会被替换，把小米汽车 App 顶下线。
         val refreshDeviceId = auth.deviceId
         val cookie = "passToken=${auth.passToken}; userId=${auth.userId}; deviceId=$refreshDeviceId"
-        val headers = mapOf(
-            "User-Agent" to Constants.UA_PASSPORT,
-            "Content-Type" to "application/x-www-form-urlencoded",
-            "Accept" to "*/*",
-            "Cookie" to cookie
-        )
+        val headers = buildMap {
+            putAll(passportHeaders(refreshDeviceId, auth.eui))
+            put("Cookie", cookie)
+        }
         val first = getFollow(url, headers)
         val d = parseJsonObject(first.body)
         val code = d.long("code") ?: 0L
@@ -341,6 +344,64 @@ class XiaomiClient(
             ph = c["${Constants.SID}_ph"] ?: loc.cookies["${Constants.SID}_ph"] ?: auth.ph,
             slh = c["${Constants.SID}_slh"] ?: loc.cookies["${Constants.SID}_slh"] ?: auth.slh
         )
+    }
+
+    /**
+     * 查询小米账号常用设备列表（扫码成功、拿到 passToken 后调用）。
+     * 用于在扫码后让用户选择「当前登录小米汽车 App 的那台手机」，以同一 deviceId 完成绑定。
+     */
+    suspend fun fetchDeviceList(auth: XiaomiAuth): List<XiaomiDeviceOption> {
+        if (auth.passToken.isBlank() || auth.userId.isBlank()) return emptyList()
+        val url = "https://account.xiaomi.com/v3/device/user/list".toHttpUrl().newBuilder()
+            .addQueryParameter("userId", auth.userId)
+            .addQueryParameter("page", "1")
+            .addQueryParameter("pageSize", "50")
+            .addQueryParameter("_locale", "zh_CN")
+            .build()
+            .toString()
+        val headers = buildMap {
+            putAll(passportHeaders(auth.deviceId, auth.eui))
+            put("Cookie", "passToken=${auth.passToken}; userId=${auth.userId}; deviceId=${auth.deviceId}")
+        }
+        return try {
+            val res = getFollow(url, headers)
+            val options = parseDeviceOptions(res.body)
+            Diag.log("AUTH", "deviceList status=${res.status} count=${options.size}")
+            options
+        } catch (e: Exception) {
+            Diag.log("AUTH", "deviceList 失败 ${e.message}")
+            emptyList()
+        }
+    }
+
+    internal fun parseDeviceOptions(body: String): List<XiaomiDeviceOption> {
+        val d = runCatching { parseJsonObject(body) }.getOrNull() ?: return emptyList()
+        val records = d.obj("data")?.arr("records") ?: d.arr("records") ?: return emptyList()
+        return records.filterIsInstance<JsonObject>().mapNotNull { rec ->
+            val id = rec.str("deviceId")?.trim().orEmpty()
+            if (id.isBlank()) return@mapNotNull null
+            val name = listOfNotNull(
+                rec.str("deviceName"), rec.str("name"), rec.str("alias"),
+                rec.str("modelName"), rec.str("model")
+            ).firstOrNull { it.isNotBlank() } ?: "未知设备"
+            val model = listOfNotNull(rec.str("modelName"), rec.str("model")).firstOrNull { it.isNotBlank() } ?: ""
+            val online = rec.str("isOnline") == "1" || rec.str("online") == "1" ||
+                rec.str("status") == "1" || rec.str("active") == "1"
+            XiaomiDeviceOption(deviceId = id, name = name, model = model, online = online)
+        }.distinctBy { it.deviceId }
+    }
+
+    /** 以选中的设备身份重新换取 serviceToken，确保登录、续期与业务会话使用同一个 deviceId */
+    suspend fun bindDeviceIdentity(auth: XiaomiAuth, targetDeviceId: String): XiaomiAuth {
+        if (targetDeviceId.isBlank() || targetDeviceId == auth.deviceId) return auth
+        val switched = auth.copy(deviceId = targetDeviceId)
+        val refreshed = refreshAuth(switched, withClientSign = false)
+        Diag.log(
+            "AUTH",
+            "bindDeviceIdentity device=${Diag.brief(targetDeviceId)} " +
+                "token ${Diag.brief(auth.serviceToken)} -> ${Diag.brief(refreshed.serviceToken)}"
+        )
+        return refreshed.copy(deviceId = targetDeviceId)
     }
 
     /**

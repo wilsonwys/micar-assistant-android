@@ -21,7 +21,17 @@ data class XiaomiAuth(
     /** 历史字段（是否调用过 loginDevice），仅兼容旧凭据，当前不再使用 */
     val deviceRegistered: Boolean = false,
     /** 业务请求配置：空 / web = 网页版最小请求；android = Android App 完整设备头（自动回退成功后记录） */
-    val apiProfile: String = ""
+    val apiProfile: String = "",
+    /** 非扫码手动配置时的 EUI 请求头（抓包获得；空则不发送） */
+    val eui: String = ""
+)
+
+/** 账号常用设备列表中的一条记录（用于扫码后选择与小米汽车 App 一致的设备身份） */
+data class XiaomiDeviceOption(
+    val deviceId: String,
+    val name: String,
+    val model: String = "",
+    val online: Boolean = false
 )
 
 /** ICCC 业务请求配置：两套配置各自内部一致，不能混用 UA 与设备头 */

@@ -102,6 +102,7 @@ fun SettingsScreen(
     var clearConfirmInput by remember { mutableStateOf("") }
     var showSourceCounts by remember { mutableStateOf(false) }
     var showDebug by remember { mutableStateOf(false) }
+    var showManualConfig by remember { mutableStateOf(false) }
     val saveQr = rememberSaveQrAction { vm.saveQrToGallery() }
     val maxDialogHeight = (LocalConfiguration.current.screenHeightDp * 0.86f).dp
 
@@ -176,13 +177,23 @@ fun SettingsScreen(
                 )
             }
             Spacer(Modifier.height(10.dp))
-            SecondaryButton(
-                text = "调试信息（登录 / 同步）",
-                onClick = { showDebug = true },
-                modifier = Modifier.fillMaxWidth()
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SecondaryButton(
+                    text = "调试信息",
+                    onClick = { showDebug = true },
+                    modifier = Modifier.weight(1f)
+                )
+                SecondaryButton(
+                    text = "手动配置设备",
+                    onClick = { showManualConfig = true },
+                    modifier = Modifier.weight(1f)
+                )
+            }
             Spacer(Modifier.height(6.dp))
-            NoteText("登录或同步异常时，可复制脱敏后的调试信息提供给开发者排查。")
+            NoteText(
+                "扫码成功后优先列出常用设备供选择；非扫码手动配置需填写 deviceId 与 EUI，留空则按之前规则。" +
+                    "登录或同步异常时可复制脱敏调试信息排查。"
+            )
         }
 
         // 同步
@@ -672,6 +683,12 @@ fun SettingsScreen(
 
     if (showDebug) {
         DebugInfoDialog(state = state, vm = vm, onDismiss = { showDebug = false })
+    }
+    if (showManualConfig) {
+        ManualConfigDialog(state = state, vm = vm, onDismiss = { showManualConfig = false })
+    }
+    if (state.qr.awaitingDevice) {
+        DeviceIdentityDialog(state = state, vm = vm, onDismiss = { vm.cancelQr() })
     }
 }
 

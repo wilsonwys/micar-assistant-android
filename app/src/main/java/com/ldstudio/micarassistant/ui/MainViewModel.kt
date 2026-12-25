@@ -12,6 +12,8 @@ import com.ldstudio.micarassistant.data.local.RawRecordEntity
 import com.ldstudio.micarassistant.data.remote.AuthExpiredException
 import com.ldstudio.micarassistant.data.remote.NotBoundException
 import com.ldstudio.micarassistant.data.remote.QrInit
+import com.ldstudio.micarassistant.data.remote.XiaomiAuth
+import com.ldstudio.micarassistant.data.remote.XiaomiDeviceOption
 import com.ldstudio.micarassistant.data.settings.UserSettings
 import com.ldstudio.micarassistant.data.sync.SyncUiState
 import com.ldstudio.micarassistant.domain.ChargingData
@@ -45,7 +47,13 @@ data class QrState(
     val timeoutSec: Int = 300,
     val expiresAt: Long = 0L,
     val error: String? = null,
-    val scanned: Boolean = false
+    val scanned: Boolean = false,
+    /** 扫码成功后等待选择设备身份（优先常用设备列表，否则手动填 deviceId） */
+    val awaitingDevice: Boolean = false,
+    val deviceListLoading: Boolean = false,
+    val deviceOptions: List<XiaomiDeviceOption> = emptyList(),
+    val pendingAuth: XiaomiAuth? = null,
+    val deviceSelectError: String? = null
 )
 
 data class AppUiState(
@@ -268,9 +276,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         qrJob?.cancel()
         _state.update { it.copy(qr = QrState(active = true, loading = true)) }
         qrJob = viewModelScope.launch(Dispatchers.IO) {
+            val cfg = runCatching { settingsRepo.current() }.getOrDefault(_state.value.settings)
             var init: QrInit? = null
             try {
-                init = client.qrInit()
+                init = client.qrInit(cfg.loginDeviceId.ifBlank { null }, cfg.loginEui)
             } catch (e: Exception) {
                 _state.update { it.copy(qr = QrState(error = e.message ?: "获取二维码失败")) }
                 return@launch
@@ -294,7 +303,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 while (isActive && System.currentTimeMillis() < expiresAt) {
                     val r = try {
-                        client.qrPoll(q.lp, q.deviceId)
+                        client.qrPoll(q.lp, q.deviceId, cfg.loginEui)
                     } catch (e: IOException) {
                         // 长轮询超时/网络抖动：继续等，二维码在有效期内仍可被扫描
                         if (!isActive) return@launch
@@ -309,12 +318,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     if (r.scanned && r.auth != null) {
                         QrSessionService.stop(getApplication())
-                        credentials.save(r.auth)
-                        _state.update { it.copy(bound = true, qr = QrState(scanned = true), globalError = null) }
-                        toast("绑定成功，开始同步")
-                        loadDashboardInternal()
-                        loadStatusInternal()
-                        syncNow()
+                        // 优先查询账号常用设备，让用户选择与小米汽车 App 一致的设备身份；
+                        // 列表为空或失败时由界面提供手动填写 deviceId，留空则沿用之前规则
+                        val options = try {
+                            client.fetchDeviceList(r.auth)
+                        } catch (e: Exception) {
+                            Diag.log("AUTH", "fetchDeviceList 异常 ${e.message}")
+                            emptyList()
+                        }
+                        _state.update {
+                            it.copy(
+                                qr = QrState(
+                                    awaitingDevice = true,
+                                    deviceOptions = options,
+                                    pendingAuth = r.auth
+                                )
+                            )
+                        }
                         return@launch
                     }
                     delay(1200)
@@ -338,6 +358,76 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         qrJob?.cancel()
         QrSessionService.stop(getApplication())
         _state.update { it.copy(qr = QrState()) }
+    }
+
+    /**
+     * 确认扫码后的设备身份：优先用常用设备列表中选中的 deviceId，否则用手动填写的 deviceId；
+     * 留空（[deviceId] 为空白）则沿用之前规则（本次扫码生成的随机设备号）。
+     */
+    fun confirmDeviceIdentity(deviceId: String, eui: String? = null, remember: Boolean = true) {
+        val pending = _state.value.qr.pendingAuth ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            _state.update { it.copy(qr = it.qr.copy(deviceListLoading = true, deviceSelectError = null)) }
+            val targetId = deviceId.trim()
+            val targetEui = (eui ?: settingsRepo.current().loginEui).trim()
+            val finalAuth = try {
+                client.bindDeviceIdentity(pending.copy(eui = targetEui), targetId)
+            } catch (e: Exception) {
+                Diag.log("AUTH", "切换设备身份失败 ${e.message}")
+                _state.update {
+                    it.copy(qr = it.qr.copy(deviceListLoading = false, deviceSelectError = e.message))
+                }
+                toast("切换设备身份失败：${e.message}；可留空沿用当前设备")
+                return@launch
+            }
+            if (remember && targetId.isNotBlank()) {
+                settingsRepo.setLoginIdentity(targetId, targetEui)
+            }
+            credentials.save(finalAuth)
+            _state.update { it.copy(bound = true, qr = QrState(), globalError = null) }
+            toast(if (targetId.isNotBlank()) "已按所选设备绑定，开始同步" else "绑定成功，开始同步")
+            loadDashboardInternal()
+            loadStatusInternal()
+            syncNow()
+        }
+    }
+
+    /** 跳过设备选择，按本次扫码原有规则绑定 */
+    fun skipDeviceIdentity() = confirmDeviceIdentity("", remember = false)
+
+    /**
+     * 非扫码手动配置：需同时填写 deviceId 与 EUI；两项都留空则清除配置、按之前规则运行。
+     * 已登录时会立即以该设备身份续期并重新同步。
+     */
+    fun applyManualConfig(deviceId: String, eui: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val id = deviceId.trim()
+            val e = eui.trim()
+            if (id.isBlank() && e.isBlank()) {
+                settingsRepo.setLoginIdentity("", "")
+                toast("已恢复默认规则：随机设备号、不发送 EUI")
+                return@launch
+            }
+            if (id.isBlank() || e.isBlank()) {
+                toast("非扫码手动配置需同时填写 deviceId 与 EUI；留空请清空两项")
+                return@launch
+            }
+            settingsRepo.setLoginIdentity(id, e)
+            val current = credentials.load()
+            if (current != null && current.passToken.isNotBlank()) {
+                try {
+                    val switched = client.bindDeviceIdentity(current.copy(eui = e), id)
+                    credentials.save(switched)
+                    toast("已切换到手动配置设备身份，开始同步")
+                    syncNow()
+                } catch (ex: Exception) {
+                    Diag.log("AUTH", "手动配置切换失败 ${ex.message}")
+                    toast("配置已保存，但续期失败：${ex.message}；可重新扫码绑定")
+                }
+            } else {
+                toast("手动配置已保存，下次扫码将使用该设备身份")
+            }
+        }
     }
 
     /** 保存当前登录二维码到系统相册，方便无法同时扫码时用其他设备扫码 */
