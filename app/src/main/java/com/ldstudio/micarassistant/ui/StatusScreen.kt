@@ -113,7 +113,7 @@ fun StatusScreen(state: AppUiState, vm: MainViewModel) {
                     },
                     tone = onTone(st.remoteStart)
                 ),
-                StatusCell("上次远程启动", st.lastRemoteStart?.let { TimeUtil.formatSync(it) } ?: "—"),
+                StatusCell("远程启动时间", st.lastRemoteStart?.let { TimeUtil.formatSync(it) } ?: "—"),
                 StatusCell("哨兵模式", StatusCalculator.onOff(st.sentry), tone = onTone(st.sentry)),
                 StatusCell("定时充电", StatusCalculator.onOff(st.scheduledCharge), tone = if (st.scheduledCharge == 1) InfoTone.Ok else InfoTone.Normal),
                 StatusCell("定时充电开始", st.scheduledStart ?: "—"),

@@ -4,9 +4,7 @@ import com.ldstudio.micarassistant.core.Constants
 import com.ldstudio.micarassistant.core.TimeUtil
 import com.ldstudio.micarassistant.core.arr
 import com.ldstudio.micarassistant.core.asDoubleOrNull
-import com.ldstudio.micarassistant.core.asLongOrNull
 import com.ldstudio.micarassistant.core.asStringOrNull
-import com.ldstudio.micarassistant.core.long
 import com.ldstudio.micarassistant.core.num
 import com.ldstudio.micarassistant.core.obj
 import com.ldstudio.micarassistant.core.str
@@ -20,11 +18,10 @@ object StatusCalculator {
         val iids = raw.arr("iids").filterIsInstance<JsonObject>()
         if (iids.isEmpty()) return StatusInfo()
         val values = LinkedHashMap<String, JsonElement?>()
-        var ts: Long? = null
+        val ts = epochMillis(iids.firstOrNull()?.get("timestamp"))
         for (it in iids) {
             val code = it.str("iid") ?: continue
             values[code] = it["value"]
-            if (ts == null) ts = it["timestamp"].asLongOrNull() ?: TimeUtil.parseTime(it.str("timestamp"))
         }
         fun numOrNull(code: String): Double? = values[code].asDoubleOrNull()
         fun intOrNull(code: String): Int? = numOrNull(code)?.toInt()
@@ -54,8 +51,8 @@ object StatusCalculator {
             chargePort = intOrNull("8.1.1"),
             sentry = intOrNull("10.1.1"),
             scheduledCharge = intOrNull("17.1.5"),
-            scheduledStart = values["17.1.6"].asStringOrNull(),
-            scheduledEnd = values["17.1.7"].asStringOrNull(),
+            scheduledStart = clockText(values["17.1.6"]),
+            scheduledEnd = clockText(values["17.1.7"]),
             windowFl = numOrNull("5.1.1"),
             windowFr = numOrNull("5.2.1"),
             windowRl = numOrNull("5.3.1"),
@@ -66,10 +63,34 @@ object StatusCalculator {
             tireRr = tire("9.4.1"),
             tireUnit = tireUnit,
             remoteStart = intOrNull("13.11.4"),
-            lastRemoteStart = values["13.11.5"].asLongOrNull() ?: TimeUtil.parseTime(values["13.11.5"].asStringOrNull()),
+            lastRemoteStart = epochMillis(values["13.11.5"]),
             timestamp = ts,
             hasData = true
         )
+    }
+
+    /** 兼容 10 位秒级与 13 位毫秒级时间戳，以及日期字符串 */
+    private fun epochMillis(element: JsonElement?): Long? {
+        val raw = element.asStringOrNull()?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return TimeUtil.parseTime(raw)
+    }
+
+    /** 定时充电时间：兼容 "22:00"、"2200"、"800" 等形态，统一显示 HH:mm */
+    internal fun clockText(element: JsonElement?): String? {
+        val raw = element.asStringOrNull()?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val hm = Regex("^(\\d{1,2}):(\\d{2})$").matchEntire(raw)
+        if (hm != null) {
+            val h = hm.groupValues[1].toIntOrNull()
+            val m = hm.groupValues[2].toIntOrNull()
+            if (h != null && m != null && h in 0..23 && m in 0..59) {
+                return String.format(java.util.Locale.CHINA, "%02d:%02d", h, m)
+            }
+        }
+        val n = raw.toIntOrNull()
+        if (n != null && n in 0..2359 && n % 100 in 0..59) {
+            return String.format(java.util.Locale.CHINA, "%02d:%02d", n / 100, n % 100)
+        }
+        return raw
     }
 
     private fun toTireKpa(element: JsonElement?, unit: Int?): Int? {

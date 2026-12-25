@@ -25,6 +25,16 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.24",
+            commit = "待回填",
+            date = "2026-12-26",
+            changes = listOf(
+                "车况请求集合补齐为 33 项：新增前备箱 2.7.1、后备箱 2.8.1、充电口 8.1.1、哨兵模式 10.1.1、后档加热 12.1.2、CLTC 4.4.18、定时充电 17.1.5~17.1.7",
+                "定时充电开始/结束兼容 HH:mm 与 2200/800 格式统一显示；远程启动时间与车况时间戳兼容秒级/毫秒级时间戳",
+                "「上次远程启动」更名为「远程启动时间」，车况页与截图全部状态一一对应"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.23",
             commit = "a74b3ba",
             date = "2026-12-26",

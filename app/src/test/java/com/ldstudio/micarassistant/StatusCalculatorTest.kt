@@ -1,6 +1,8 @@
 package com.ldstudio.micarassistant
 
+import com.ldstudio.micarassistant.core.Constants
 import com.ldstudio.micarassistant.domain.StatusCalculator
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -54,6 +56,77 @@ class StatusCalculatorTest {
         assertEquals(250, s.tireRr)
         assertFalse(StatusCalculator.tireWarn(230))
         assertTrue(StatusCalculator.tireWarn(229))
+    }
+
+    @Test
+    fun parsesScreenshotStatusIidsAndFormatsValues() {
+        val raw = buildJsonObject {
+            put("iids", buildJsonArray {
+                add(iid("2.1.3", 2))
+                add(iid("13.6.1", 0))
+                add(iid("2.7.1", 0))
+                add(iid("2.8.1", 0))
+                add(iid("8.1.1", 0))
+                add(iid("10.1.1", 1))
+                add(iid("4.4.18", 498))
+                add(iid("4.4.3", 365))
+                add(iid("7.1.1", 0))
+                add(iid("7.2.3", 24))
+                add(iid("7.2.1", 32))
+                add(iid("4.4.1", 65))
+                add(iid("7.1.4", 0))
+                add(iid("12.1.2", 0))
+                add(iid("17.1.5", 1))
+                add(iid("17.1.6", "22:00"))
+                add(iid("17.1.7", "08:00"))
+                add(iid("13.11.4", 0))
+                add(iid("13.11.5", 1780521078))
+            })
+        }
+        val s = StatusCalculator.parse(raw)
+        assertTrue(s.hasData)
+        assertEquals(65.0, s.batteryLevel!!, 0.01)
+        assertEquals(498.0, s.cltcRange!!, 0.01)
+        assertEquals(365.0, s.wltcRange!!, 0.01)
+        assertEquals(498.0, s.remainingRange!!, 0.01)
+        assertEquals("已锁定", StatusCalculator.lockText(s.lock))
+        assertEquals("P", s.gearText)
+        assertEquals("已关闭", StatusCalculator.openCloseText(s.frunk))
+        assertEquals("已关闭", StatusCalculator.trunkText(s.trunk))
+        assertEquals("已关闭", StatusCalculator.openCloseText(s.chargePort))
+        assertEquals("关闭", StatusCalculator.onOff(s.acOn))
+        assertEquals(24.0, s.targetTemp!!, 0.01)
+        assertEquals(32.0, s.inTemp!!, 0.01)
+        assertEquals("关闭", StatusCalculator.onOff(s.defrost))
+        assertEquals("关闭", StatusCalculator.onOff(s.rearDefrost))
+        assertEquals("开启", StatusCalculator.onOff(s.sentry))
+        assertEquals("开启", StatusCalculator.onOff(s.scheduledCharge))
+        assertEquals("22:00", s.scheduledStart)
+        assertEquals("08:00", s.scheduledEnd)
+        assertEquals("关闭", StatusCalculator.onOff(s.remoteStart))
+        // 10 位秒级时间戳统一转毫秒
+        assertEquals(1_780_521_078_000L, s.lastRemoteStart)
+    }
+
+    @Test
+    fun refreshIidsCoverScreenshotStatusCodes() {
+        val required = setOf(
+            "2.1.3", "13.6.1", "2.7.1", "2.8.1", "8.1.1", "10.1.1",
+            "4.4.18", "4.4.3", "7.1.1", "7.2.3", "7.2.1", "4.4.1",
+            "7.1.4", "12.1.2", "17.1.5", "17.1.6", "17.1.7", "13.11.4", "13.11.5"
+        )
+        assertTrue(Constants.REFRESH_IIDS.containsAll(required))
+        assertEquals(Constants.REFRESH_IIDS.size, Constants.REFRESH_IIDS.toSet().size)
+    }
+
+    @Test
+    fun clockTextAcceptsCommonFormats() {
+        assertEquals("22:00", StatusCalculator.clockText(JsonPrimitive("22:00")))
+        assertEquals("08:05", StatusCalculator.clockText(JsonPrimitive("8:05")))
+        assertEquals("22:00", StatusCalculator.clockText(JsonPrimitive(2200)))
+        assertEquals("08:00", StatusCalculator.clockText(JsonPrimitive("800")))
+        assertEquals(null, StatusCalculator.clockText(JsonNull))
+        assertEquals(null, StatusCalculator.clockText(null))
     }
 
     @Test
