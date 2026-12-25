@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.16",
-            commit = "",
+            commit = "2ad5bd7",
             date = "2026-12-25",
             changes = listOf(
                 "行程卡片直接展示最高车速、能耗与 NOA 里程，移除列表顶部的选中行程信息块",
