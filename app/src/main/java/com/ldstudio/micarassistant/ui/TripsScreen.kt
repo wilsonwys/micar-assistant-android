@@ -510,13 +510,13 @@ private fun TripCard(trip: TripDetail, selected: Boolean, onClick: () -> Unit) {
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     PerfChipsRow(
-                        title = "能耗构成",
+                        title = "能耗",
                         items = if (hasEnergy) trip.energyPerformance.map { "${it.item} ${it.score}%" } else listOf("—")
                     )
                     if (expanded && hasDriving) {
                         Spacer(Modifier.height(6.dp))
                         PerfChipsRow(
-                            title = "驾驶评分",
+                            title = "评分",
                             items = trip.drivingPerformance.map { "${it.item} ${it.score}" }
                         )
                     }
@@ -533,7 +533,7 @@ private fun TripCard(trip: TripDetail, selected: Boolean, onClick: () -> Unit) {
                     ) {
                         Icon(
                             imageVector = if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
-                            contentDescription = if (expanded) "收起驾驶评分" else "展开驾驶评分",
+                            contentDescription = if (expanded) "收起评分" else "展开评分",
                             tint = if (expanded) c.accent else c.muted,
                             modifier = Modifier.size(18.dp)
                         )

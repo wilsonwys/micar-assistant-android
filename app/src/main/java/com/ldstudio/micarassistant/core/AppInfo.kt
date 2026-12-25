@@ -25,6 +25,14 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.17",
+            commit = "",
+            date = "2026-12-25",
+            changes = listOf(
+                "行程卡片折叠行文案简化：「能耗构成」改为「能耗」，「驾驶评分」改为「评分」"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.16",
             commit = "2ad5bd7",
             date = "2026-12-25",
