@@ -207,6 +207,7 @@ private fun FilterDropdown(
 private fun TripsListTab(state: AppUiState, vm: MainViewModel, data: TripsData) {
     val c = LocalMicarColors.current
     val details = data.details
+    var mapTouching by remember { mutableStateOf(false) }
     var tripFilter by rememberSaveable { mutableStateOf("all") }
     var year by rememberSaveable { mutableStateOf("all") }
     var month by rememberSaveable { mutableStateOf("all") }
@@ -306,7 +307,8 @@ private fun TripsListTab(state: AppUiState, vm: MainViewModel, data: TripsData) 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        userScrollEnabled = !mapTouching
     ) {
         item {
             KpiGrid(
@@ -365,7 +367,8 @@ private fun TripsListTab(state: AppUiState, vm: MainViewModel, data: TripsData) 
                 state = state,
                 selectedId = selectedId,
                 lines = lines,
-                trackPts = trackPts
+                trackPts = trackPts,
+                onTouchActive = { mapTouching = it }
             )
         }
         item {
@@ -514,7 +517,8 @@ private fun TripMapCard(
     state: AppUiState,
     selectedId: String,
     lines: List<TrackLine>,
-    trackPts: List<TrackPoint>
+    trackPts: List<TrackPoint>,
+    onTouchActive: (Boolean) -> Unit
 ) {
     val c = LocalMicarColors.current
     val replayPath = remember(trackPts) { ReplayPath.build(trackPts) }
@@ -576,7 +580,8 @@ private fun TripMapCard(
             amapKey = state.settings.amapKey,
             amapPrivacyAgreed = state.settings.amapPrivacyAgreed,
             replayPoint = replayPoint,
-            height = 240
+            height = 240,
+            onTouchActive = onTouchActive
         )
         if (state.settings.mapEnabled && state.settings.mapProvider == "amap" &&
             (state.settings.amapKey.isBlank() || !state.settings.amapPrivacyAgreed)
@@ -806,6 +811,7 @@ private fun FootprintDayRow(
 private fun FootprintTab(state: AppUiState, data: TripsData) {
     val c = LocalMicarColors.current
     val details = data.details
+    var mapTouching by remember { mutableStateOf(false) }
     var year by rememberSaveable { mutableStateOf("all") }
     var month by rememberSaveable { mutableStateOf("all") }
     var day by rememberSaveable { mutableStateOf("all") }
@@ -867,7 +873,8 @@ private fun FootprintTab(state: AppUiState, data: TripsData) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        userScrollEnabled = !mapTouching
     ) {
         item {
             MicarCard(modifier = Modifier.fillMaxWidth(), padding = 12.dp) {
@@ -930,7 +937,8 @@ private fun FootprintTab(state: AppUiState, data: TripsData) {
                     mapProvider = state.settings.mapProvider,
                     amapKey = state.settings.amapKey,
                     amapPrivacyAgreed = state.settings.amapPrivacyAgreed,
-                    height = 240
+                    height = 240,
+                    onTouchActive = { mapTouching = it }
                 )
             }
         }

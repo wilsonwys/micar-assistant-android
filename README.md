@@ -4,7 +4,7 @@
 
 - 包名：`com.ldstudio.micarassistant`
 - 技术栈：Kotlin + Jetpack Compose + Material 3 + Room + OkHttp + WorkManager + osmdroid / 高德 SDK
-- 当前版本：`1.0.9`
+- 当前版本：`1.0.10`
 - 当前范围：只读数据展示；单车辆（数据层与设置已预留 `vid` 字段，便于后续多车切换）
 - 项目目录：`/workspace/micar-assistant-android`
 

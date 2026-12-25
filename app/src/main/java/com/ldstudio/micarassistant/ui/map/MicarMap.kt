@@ -30,10 +30,13 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -179,7 +182,9 @@ fun MicarMap(
     modifier: Modifier = Modifier,
     replayPoint: TrackPoint? = null,
     height: Int = 260,
-    allowFullscreen: Boolean = true
+    allowFullscreen: Boolean = true,
+    /** 手指按在未全屏地图上时回调 true，抬起/取消时回调 false；页面据此暂时禁用整页滚动 */
+    onTouchActive: ((Boolean) -> Unit)? = null
 ) {
     val c = LocalMicarColors.current
     val shape = RoundedCornerShape(12.dp)
@@ -191,6 +196,32 @@ fun MicarMap(
         return
     }
     var fullscreen by remember { mutableStateOf(false) }
+    val touchCallback = rememberUpdatedState(onTouchActive)
+    // 地图嵌入可滚动页面时，监听地图区域内的按压状态：不消费事件、不干扰地图自身手势，
+    // 仅通知页面在地图被按住期间禁用整页滚动，避免拖动地图时页面跟着上下滚动。
+    val interactiveModifier = remember(onTouchActive != null) {
+        if (onTouchActive == null) {
+            Modifier.fillMaxSize()
+        } else {
+            Modifier.fillMaxSize().pointerInput(Unit) {
+                var active = false
+                try {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val pressed = event.changes.any { it.pressed }
+                            if (pressed != active) {
+                                active = pressed
+                                touchCallback.value?.invoke(pressed)
+                            }
+                        }
+                    }
+                } finally {
+                    if (active) touchCallback.value?.invoke(false)
+                }
+            }
+        }
+    }
     Box(boxModifier) {
         MicarMapCanvas(
             lines = lines,
@@ -198,7 +229,7 @@ fun MicarMap(
             amapKey = amapKey,
             amapPrivacyAgreed = amapPrivacyAgreed,
             replayPoint = replayPoint,
-            modifier = Modifier.fillMaxSize()
+            modifier = interactiveModifier
         )
         if (lines.isEmpty()) {
             Box(

@@ -25,6 +25,14 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.10",
+            commit = "PENDING",
+            date = "2026-12-25",
+            changes = listOf(
+                "手指在未全屏地图上拖动或缩放时，页面不再跟着上下滚动"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.9",
             commit = "69145da",
             date = "2026-12-25",
