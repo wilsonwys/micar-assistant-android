@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.15",
-            commit = "",
+            commit = "1c0349b",
             date = "2026-12-25",
             changes = listOf(
                 "关于页更新日志移至页面最下方，默认收起，点击后展开查看",
