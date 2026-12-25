@@ -49,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ldstudio.micarassistant.core.TimeUtil
@@ -313,7 +314,7 @@ private fun TripsListTab(state: AppUiState, vm: MainViewModel, data: TripsData) 
                     KpiItem("行程总数", filtered.size.toString(), "按筛选统计", "次"),
                     KpiItem("总里程", fmtNum(totalKm, 1), "行程详情汇总", "km", dataAccent = true),
                     KpiItem("总时长", fmtNum(totalMin / 60.0, 1), "${fmtNum(totalMin, 0)} 分钟", "小时"),
-                    KpiItem("平均速度", fmtNum(avgSpeed, 0), "总里程 / 总时长", "km/h")
+                    KpiItem("平均速度", fmtNum(avgSpeed, 0), "按总里程与总时长计算", "km/h")
                 )
             )
         }
@@ -377,7 +378,7 @@ private fun TripsListTab(state: AppUiState, vm: MainViewModel, data: TripsData) 
             MicarCard(modifier = Modifier.fillMaxWidth(), padding = 12.dp) {
                 SectionTitle(
                     "行程列表",
-                    meta = "共 ${filtered.size} 条" + if (filtered.size > 4) " · 上下滑动查看" else ""
+                    meta = "共 ${filtered.size} 条" + if (filtered.size > 4) "，上下滑动查看" else ""
                 )
                 Spacer(Modifier.height(6.dp))
                 if (filtered.isEmpty()) {
@@ -770,13 +771,33 @@ private fun FootprintDayRow(
                     maxLines = 1
                 )
             }
-            Text(
-                "${group.size} 次行程 · 平均 ${fmtNum(gAvg, 1)} km/h · 最高 ${fmtNum(gMax, 0)} km/h",
-                style = MaterialTheme.typography.labelSmall,
-                color = c.muted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    "${group.size} 次行程",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.muted,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    "均速 ${fmtNum(gAvg, 1)} km/h",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.muted,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    "最高 ${fmtNum(gMax, 0)} km/h",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.muted,
+                    maxLines = 1,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
     }
 }
@@ -900,7 +921,7 @@ private fun FootprintTab(state: AppUiState, data: TripsData) {
             MicarCard(modifier = Modifier.fillMaxWidth(), padding = 12.dp) {
                 SectionTitle(
                     "足迹地图",
-                    meta = if (state.settings.mapEnabled) "已选 ${effectiveSelected.size} 天 · ${tracks.size} 条轨迹" else "已关闭"
+                    meta = if (state.settings.mapEnabled) "已选 ${effectiveSelected.size} 天，${tracks.size} 条轨迹" else "已关闭"
                 )
                 Spacer(Modifier.height(8.dp))
                 MicarMap(
@@ -926,7 +947,7 @@ private fun FootprintTab(state: AppUiState, data: TripsData) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("每日行程", style = MaterialTheme.typography.titleMedium, color = c.text, maxLines = 1)
                             Text(
-                                "共 ${filteredDays.size} 天" + if (filteredDays.size > 5) " · 上下滑动查看" else "",
+                                "共 ${filteredDays.size} 天" + if (filteredDays.size > 5) "，上下滑动查看" else "",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = c.muted,
                                 maxLines = 1,
@@ -987,7 +1008,7 @@ private fun FootprintTab(state: AppUiState, data: TripsData) {
             MicarCard(modifier = Modifier.fillMaxWidth(), padding = 12.dp) {
                 SectionTitle(
                     "常去地点",
-                    meta = if (places.isNotEmpty()) "共 ${places.size} 处" + if (places.size > 5) " · 上下滑动查看" else "" else null
+                    meta = if (places.isNotEmpty()) "共 ${places.size} 处" + if (places.size > 5) "，上下滑动查看" else "" else null
                 )
                 Spacer(Modifier.height(6.dp))
                 if (places.isEmpty()) {

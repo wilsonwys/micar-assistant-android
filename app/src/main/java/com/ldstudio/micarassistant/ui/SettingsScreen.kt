@@ -137,11 +137,17 @@ fun SettingsScreen(
             InfoGrid(
                 listOf(
                     InfoItem("绑定状态", if (state.bound) "已绑定" else "未绑定"),
-                    InfoItem("登录态", if (state.bound) "本地加密存储" else "—")
+                    InfoItem("登录态", if (state.bound) "本地加密存储" else if (state.hasLocalData) "仅查看本地数据" else "—")
                 )
             )
             Spacer(Modifier.height(8.dp))
-            NoteText("凭据使用 Android Keystore AES-GCM 加密后保存在本机，不进入备份文件、日志或 git。其他端重新扫码可能顶替 passToken，失效时在此重新绑定。")
+            NoteText(
+                if (state.bound) {
+                    "凭据使用 Android Keystore AES-GCM 加密后保存在本机，不进入备份文件、日志或 git。其他端重新扫码可能顶替 passToken，失效时在此重新绑定。"
+                } else {
+                    "当前未登录：本地历史数据仍可正常查看；重新扫码绑定后可继续同步新数据。凭据使用 Android Keystore AES-GCM 加密存储，不进入备份文件、日志或 git。"
+                }
+            )
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PrimaryButton(
@@ -210,8 +216,12 @@ fun SettingsScreen(
             }
             Spacer(Modifier.height(10.dp))
             PrimaryButton(
-                text = if (state.syncState.running) "同步中…" else "立即同步",
-                onClick = { vm.syncNow() },
+                text = when {
+                    state.syncState.running -> "同步中…"
+                    !state.bound -> "扫码绑定后同步"
+                    else -> "立即同步"
+                },
+                onClick = { if (!state.bound) vm.startQr() else vm.syncNow() },
                 enabled = !state.syncState.running,
                 modifier = Modifier.fillMaxWidth()
             )

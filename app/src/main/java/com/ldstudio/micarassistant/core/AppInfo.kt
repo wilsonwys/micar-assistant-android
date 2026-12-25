@@ -25,6 +25,16 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.7",
+            commit = "PENDING",
+            date = "2026-12-25",
+            changes = listOf(
+                "卡片内多项数据改为分行显示，不再用圆点连成一行",
+                "登录态失效或退出登录后仍可查看本地历史数据，设置页可重新扫码绑定",
+                "同步按钮在未登录时引导重新扫码，离线提示更清晰"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.6",
             commit = "1168147",
             date = "2026-12-25",

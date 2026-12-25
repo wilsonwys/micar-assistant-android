@@ -65,7 +65,7 @@ fun AboutScreen() {
                 Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
                     Text(AppInfo.APP_NAME, style = MaterialTheme.typography.headlineSmall, color = c.text, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(2.dp))
-                    Text("v${AppInfo.VERSION_NAME} · build ${AppInfo.VERSION_CODE}", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                    Text("v${AppInfo.VERSION_NAME}（build ${AppInfo.VERSION_CODE}）", style = MaterialTheme.typography.bodySmall, color = c.muted)
                     Spacer(Modifier.height(2.dp))
                     Text(AppInfo.PACKAGE_NAME, style = MaterialTheme.typography.labelSmall, color = c.muted)
                 }

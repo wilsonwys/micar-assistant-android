@@ -101,7 +101,7 @@ fun LoginScreen(state: AppUiState, vm: MainViewModel) {
         Spacer(Modifier.height(14.dp))
         Text(AppInfo.APP_NAME, style = MaterialTheme.typography.displaySmall, color = c.text, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(4.dp))
-        Text("小米汽车个人数据台账 · 本地存储", style = MaterialTheme.typography.bodyMedium, color = c.muted)
+        Text("小米汽车个人数据台账，本地存储", style = MaterialTheme.typography.bodyMedium, color = c.muted)
         Spacer(Modifier.height(22.dp))
 
         MicarCard(modifier = Modifier.fillMaxWidth()) {
@@ -141,7 +141,7 @@ fun LoginScreen(state: AppUiState, vm: MainViewModel) {
                         }
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            text = "请用小米汽车 App 扫码 · 剩余 ${remain}s",
+                            text = "请用小米汽车 App 扫码，剩余 ${remain} 秒",
                             style = MaterialTheme.typography.bodySmall,
                             color = c.muted
                         )

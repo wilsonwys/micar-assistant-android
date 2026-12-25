@@ -48,6 +48,7 @@ data class QrState(
 
 data class AppUiState(
     val bound: Boolean = false,
+    val hasLocalData: Boolean = false,
     val bootLoading: Boolean = true,
     val settings: UserSettings = UserSettings(),
     val syncState: SyncUiState = SyncUiState(),
@@ -105,8 +106,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch(Dispatchers.IO) {
             val bound = syncEngine.hasAuth()
-            _state.update { it.copy(bound = bound, bootLoading = false) }
-            if (bound) {
+            val hasLocal = runCatching { repo.countAll() > 0 }.getOrDefault(false)
+            _state.update { it.copy(bound = bound, hasLocalData = hasLocal, bootLoading = false) }
+            // 未登录但有本地历史数据时同样加载，登录态失效也能继续查看
+            if (bound || hasLocal) {
                 loadDashboardInternal()
                 loadStatusInternal()
             }
@@ -120,7 +123,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun loadDashboardInternal() {
         _state.update { it.copy(dashboardLoading = true) }
         runCatching { repo.loadDashboard() }
-            .onSuccess { d -> _state.update { it.copy(dashboard = d, dashboardLoading = false, globalError = null) } }
+            .onSuccess { d ->
+                _state.update {
+                    it.copy(
+                        dashboard = d,
+                        dashboardLoading = false,
+                        globalError = null,
+                        hasLocalData = it.hasLocalData || d.counts.sumOf { c -> c.second } > 0
+                    )
+                }
+            }
             .onFailure { e -> _state.update { it.copy(dashboardLoading = false, globalError = e.message) } }
     }
 
@@ -200,6 +212,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun syncNow() {
+        if (!_state.value.bound) {
+            toast("当前未登录，请先在设置中扫码绑定后同步")
+            return
+        }
         if (syncJob?.isActive == true || _state.value.syncState.running) return
         syncJob = viewModelScope.launch(Dispatchers.IO) {
             try {
@@ -212,26 +228,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 reloadAllLoaded()
             } catch (e: AuthExpiredException) {
+                // 仅清除登录态，保留本地已归档数据，允许继续离线查看历史
                 credentials.clear()
-                _state.update {
-                    it.copy(
-                        bound = false,
-                        dashboard = null,
-                        trips = null,
-                        selectedTripId = "",
-                        tripFocusDate = "",
-                        selectedTripData = null,
-                        charging = null,
-                        efficiency = null,
-                        status = null,
-                        records = emptyList(),
-                        qr = QrState(),
-                        globalError = null
-                    )
-                }
-                toast(e.message ?: "登录态已失效，请重新扫码")
+                _state.update { it.copy(bound = false, globalError = null) }
+                toast("登录态已失效，可继续查看本地历史数据；重新扫码后可恢复同步")
             } catch (e: NotBoundException) {
                 _state.update { it.copy(bound = false) }
+                toast("当前未登录，请先在设置中扫码绑定后同步")
             } catch (e: Exception) {
                 _state.update { it.copy(globalError = e.message) }
                 toast("同步失败：${e.message}")
@@ -339,22 +342,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         QrSessionService.stop(getApplication())
         credentials.clear()
         qrJob?.cancel()
-        _state.update {
-            it.copy(
-                bound = false,
-                dashboard = null,
-                trips = null,
-                selectedTripId = "",
-                tripFocusDate = "",
-                selectedTripData = null,
-                charging = null,
-                efficiency = null,
-                status = null,
-                records = emptyList(),
-                qr = QrState(),
-                globalError = null
-            )
-        }
+        // 退出登录只清除凭据，本地历史数据仍可离线查看；无本地数据时回到登录页
+        _state.update { it.copy(bound = false, qr = QrState(), globalError = null) }
     }
 
     fun dismissError() {
@@ -461,7 +450,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             selectedTripId = "",
                             selectedTripData = null,
                             records = emptyList(),
-                            recordTotal = 0
+                            recordTotal = 0,
+                            hasLocalData = false
                         )
                     }
                     toast("本地数据已清空")

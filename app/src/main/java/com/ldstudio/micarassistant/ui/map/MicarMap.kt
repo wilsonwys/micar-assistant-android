@@ -360,8 +360,8 @@ private fun OSMDroidComposable(
                             map.overlays.add(poly)
                             holder.geometryOverlays.add(poly)
                         }
-                        val startTitle = if (line.startLabel.isBlank()) "起点" else "起点 · ${line.startLabel}"
-                        val endTitle = if (line.endLabel.isBlank()) "终点" else "终点 · ${line.endLabel}"
+                        val startTitle = if (line.startLabel.isBlank()) "起点" else "起点：${line.startLabel}"
+                        val endTitle = if (line.endLabel.isBlank()) "终点" else "终点：${line.endLabel}"
                         val startMarker = newOsmMarker(map, line.start, startTitle, "#2F7CF6", 14)
                         map.overlays.add(startMarker)
                         holder.geometryOverlays.add(startMarker)
@@ -557,8 +557,8 @@ private fun AMapComposable(
                                     .geodesic(true)
                             )
                         }
-                        val startTitle = if (line.startLabel.isBlank()) "起点" else "起点 · ${line.startLabel}"
-                        val endTitle = if (line.endLabel.isBlank()) "终点" else "终点 · ${line.endLabel}"
+                        val startTitle = if (line.startLabel.isBlank()) "起点" else "起点：${line.startLabel}"
+                        val endTitle = if (line.endLabel.isBlank()) "终点" else "终点：${line.endLabel}"
                         map.addMarker(
                             MarkerOptions()
                                 .position(LatLng(line.start.lat, line.start.lng))

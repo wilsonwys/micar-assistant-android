@@ -143,7 +143,7 @@ private fun ExtremeCard(item: ExtremeItem, onClick: () -> Unit, modifier: Modifi
     } else {
         fmtNum(item.numericValue, item.digits)
     }
-    MicarCard(modifier = modifier.heightIn(min = 92.dp), padding = 12.dp, onClick = onClick) {
+    MicarCard(modifier = modifier.heightIn(min = 104.dp), padding = 12.dp, onClick = onClick) {
         Text(item.label, style = MaterialTheme.typography.labelSmall, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(3.dp))
         Row(verticalAlignment = Alignment.Bottom) {
@@ -168,7 +168,14 @@ private fun ExtremeCard(item: ExtremeItem, onClick: () -> Unit, modifier: Modifi
         }
         Spacer(Modifier.height(4.dp))
         Text(
-            "${item.date} · ${item.from.ifBlank { "—" }} → ${item.to.ifBlank { "—" }}",
+            item.date,
+            style = MaterialTheme.typography.labelSmall,
+            color = c.muted,
+            maxLines = 1
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            "${item.from.ifBlank { "—" }} → ${item.to.ifBlank { "—" }}",
             style = MaterialTheme.typography.labelSmall,
             color = c.muted,
             maxLines = 2,

@@ -32,7 +32,7 @@ import com.ldstudio.micarassistant.ui.components.NoteText
 import com.ldstudio.micarassistant.ui.components.SectionTitle
 
 @Composable
-fun DashboardScreen(state: AppUiState, vm: MainViewModel) {
+fun DashboardScreen(state: AppUiState, vm: MainViewModel, onOpenSettings: () -> Unit) {
     LaunchedEffect(Unit) { vm.ensureDashboard() }
     val data = state.dashboard
 
@@ -43,6 +43,13 @@ fun DashboardScreen(state: AppUiState, vm: MainViewModel) {
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        if (!state.bound) {
+            ErrorBanner(
+                message = "当前未登录，仅可查看本地历史数据；重新扫码后可继续同步新数据。",
+                onRetry = onOpenSettings,
+                actionText = "去设置"
+            )
+        }
         if (!state.globalError.isNullOrBlank()) {
             ErrorBanner(state.globalError, onRetry = { vm.syncNow() })
         }
@@ -81,8 +88,10 @@ private fun DashboardContent(data: DashboardData, state: AppUiState) {
         KpiItem(
             "平均电耗",
             if (sum.avgEnergyConsumption != null) fmtNum(sum.avgEnergyConsumption, 1) else "—",
-            listOf(sum.energyTitle, if (sum.energyRank.isNotBlank()) "排名 ${sum.energyRank}" else "")
-                .filter { it.isNotBlank() }.joinToString(" · "),
+            buildList {
+                if (sum.energyTitle.isNotBlank()) add(sum.energyTitle)
+                if (sum.energyRank.isNotBlank()) add("排名 ${sum.energyRank}")
+            }.joinToString("\n"),
             "kWh/100km",
             dataAccent = true
         ),
@@ -132,25 +141,22 @@ private fun DashboardContent(data: DashboardData, state: AppUiState) {
         Spacer(Modifier.height(8.dp))
         val noaText = if (sum.adMileagePercent.isNotBlank()) {
             val p = if (sum.adMileagePercent.endsWith("%")) sum.adMileagePercent else "${sum.adMileagePercent}%"
-            if (sum.adMileage != null) "$p · ${fmtNum(sum.adMileage, 0)} km" else p
+            if (sum.adMileage != null) "$p\n${fmtNum(sum.adMileage, 0)} km" else p
         } else "—"
-        val tempLabel: String
-        val tempText: String
-        if (st.inTemp != null && st.targetTemp != null) {
-            tempLabel = "座舱 / 设定"
-            tempText = "${fmtNum(st.inTemp, 0)}°C / ${fmtNum(st.targetTemp, 0)}°C"
-        } else {
-            tempLabel = "座舱温度"
-            tempText = st.inTemp?.let { "${fmtNum(it, 0)}°C" } ?: "—"
+        val tempText: String = when {
+            st.inTemp != null && st.targetTemp != null ->
+                "${fmtNum(st.inTemp, 0)}°C\n设定 ${fmtNum(st.targetTemp, 0)}°C"
+            st.inTemp != null -> "${fmtNum(st.inTemp, 0)}°C"
+            else -> "—"
         }
         val carModel = data.vehicle?.carModel?.ifBlank { "—" } ?: "—"
         val carPlate = data.vehicle?.carPlate?.ifBlank { "—" } ?: "—"
         InfoGrid(
             listOf(
                 InfoItem("车辆", data.vehicle?.let { v -> v.carName.ifBlank { v.carModel } }?.ifBlank { "未绑定" } ?: "未绑定"),
-                InfoItem("车型 / 车牌", "$carModel\n$carPlate", maxLines = 2),
-                InfoItem("智驾占比", noaText),
-                InfoItem(tempLabel, tempText),
+                InfoItem("车型与车牌", "$carModel\n$carPlate", maxLines = 2),
+                InfoItem("智驾占比", noaText, maxLines = 2),
+                InfoItem("座舱温度", tempText, maxLines = 2),
                 InfoItem("同步状态", SyncPhases.label(data.cursor.phase)),
                 InfoItem("最后同步", TimeUtil.formatSync(data.cursor.lastOk ?: data.cursor.lastRun)),
                 InfoItem("停车位", data.parking.ifBlank { "—" }),
@@ -178,7 +184,7 @@ private fun DashboardContent(data: DashboardData, state: AppUiState) {
     }
 
     MicarCard(modifier = Modifier.fillMaxWidth()) {
-        SectionTitle("最近一次行程 / 充电")
+        SectionTitle("最近行程与充电")
         Spacer(Modifier.height(8.dp))
         InfoGrid(
             listOf(

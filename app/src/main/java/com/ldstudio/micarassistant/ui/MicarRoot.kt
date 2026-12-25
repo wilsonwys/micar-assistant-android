@@ -91,7 +91,7 @@ fun MicarRoot(vm: MainViewModel = viewModel()) {
                     modifier = Modifier.fillMaxSize().systemBarsPadding(),
                     contentAlignment = Alignment.Center
                 ) { LoadingBox("正在启动…") }
-                !state.bound -> LoginScreen(state = state, vm = vm)
+                !state.bound && !state.hasLocalData -> LoginScreen(state = state, vm = vm)
                 else -> MainScaffold(state = state, vm = vm)
             }
         }
@@ -125,6 +125,8 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
                 title = title,
                 subtitle = if (state.syncState.running) {
                     state.syncState.message.ifBlank { "同步中…" }
+                } else if (!state.bound) {
+                    "未登录，仅查看本地数据"
                 } else {
                     val last = state.syncState.lastOk ?: state.dashboard?.cursor?.lastOk
                     if (last != null) "最后同步 ${TimeUtil.formatSync(last)}" else "尚未同步"
@@ -175,7 +177,11 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
             modifier = Modifier.padding(inner)
         ) {
             composable("dashboard") {
-                DashboardScreen(state = state, vm = vm)
+                DashboardScreen(
+                    state = state,
+                    vm = vm,
+                    onOpenSettings = { navController.navigate("settings") }
+                )
             }
             composable("trips") {
                 TripsScreen(state = state, vm = vm)

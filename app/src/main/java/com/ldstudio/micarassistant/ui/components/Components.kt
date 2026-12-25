@@ -142,7 +142,7 @@ fun KpiCard(
                 text = sub,
                 style = MaterialTheme.typography.labelSmall,
                 color = c.muted,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -339,7 +339,12 @@ fun LoadingBox(message: String = "正在加载…", modifier: Modifier = Modifie
 }
 
 @Composable
-fun ErrorBanner(message: String, onRetry: (() -> Unit)? = null, modifier: Modifier = Modifier) {
+fun ErrorBanner(
+    message: String,
+    onRetry: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    actionText: String = "重试"
+) {
     val c = LocalMicarColors.current
     Row(
         modifier = modifier
@@ -359,7 +364,7 @@ fun ErrorBanner(message: String, onRetry: (() -> Unit)? = null, modifier: Modifi
         if (onRetry != null) {
             Spacer(Modifier.width(8.dp))
             Text(
-                text = "重试",
+                text = actionText,
                 style = MaterialTheme.typography.labelMedium,
                 color = c.danger,
                 modifier = Modifier
