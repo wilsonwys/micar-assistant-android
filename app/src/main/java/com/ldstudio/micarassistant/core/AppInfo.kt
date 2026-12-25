@@ -25,6 +25,16 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.23",
+            commit = "待回填",
+            date = "2026-12-26",
+            changes = listOf(
+                "累计里程曲线重写手势：区分纵向滚动与横向操作，滑动图表时不再与页面滚动冲突",
+                "去掉缩放/平移的动画追值改为即时跟手；双指以间距缩放并支持双指平移，抬起一指不误触点击",
+                "优化绘制性能：限定可视区间绘制折线并复用画笔路径，放大后不再遍历全量点位"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.22",
             commit = "122469c",
             date = "2026-12-26",
