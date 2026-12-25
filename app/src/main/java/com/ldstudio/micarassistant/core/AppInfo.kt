@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.7",
-            commit = "PENDING",
+            commit = "3a4652c",
             date = "2026-12-25",
             changes = listOf(
                 "卡片内多项数据改为分行显示，不再用圆点连成一行",
