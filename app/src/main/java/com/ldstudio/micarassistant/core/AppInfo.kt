@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.25",
-            commit = "待回填",
+            commit = "dc69791",
             date = "2026-12-26",
             changes = listOf(
                 "全 App 信息层级重排：筛选统一置于统计之前，总览按「核心指标 → 行车速览 → 驾驶方式 → 车辆信息 → 图表」展示",
