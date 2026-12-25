@@ -15,6 +15,7 @@ import com.ldstudio.micarassistant.data.local.MicarDatabase
 import com.ldstudio.micarassistant.data.local.RawRecordEntity
 import com.ldstudio.micarassistant.data.local.SyncStateEntity
 import com.ldstudio.micarassistant.data.local.VehicleEntity
+import com.ldstudio.micarassistant.data.remote.ApiProfile
 import com.ldstudio.micarassistant.data.remote.AuthExpiredException
 import com.ldstudio.micarassistant.data.remote.NotBoundException
 import com.ldstudio.micarassistant.data.remote.XiaomiAuth
@@ -497,8 +498,9 @@ class SyncEngine(
      * 推进同步。maxSteps 控制最多推进多少个阶段批次；timeBudgetMs>0 时到点即返回未完成状态，
      * 由 WorkManager 继续排程。返回 completed=true 表示这一轮增量检查已跑完。
      *
-     * 默认直接使用现有 serviceToken（扫码刚拿到的 token 优先）；遇到 401 时再走恢复阶梯：
-     * 用本次扫码的独立设备号带 clientSign 静默续期 → 逐个尝试备用 cUserId。
+     * 默认直接使用现有 serviceToken（扫码刚拿到的 token 优先），业务请求先走与网页版一致的最小配置；
+     * 遇到 401 时再走恢复阶梯：切换另一套一致的请求配置（Android 设备头 + loginDevice）→
+     * 静默续期（网页配置不带 clientSign、Android 配置带 clientSign）→ 逐个尝试备用 cUserId。
      * 不查询/不使用账号设备列表里小米汽车 App 的设备号，避免与同机小米汽车 App 互相顶掉登录。
      */
     suspend fun runSync(
@@ -563,7 +565,8 @@ class SyncEngine(
 
     /**
      * 401 恢复阶梯，返回可用的新凭据与成功推进的结果。
-     * 每一步都只做真实协议请求并记录诊断日志，失败后继续尝试下一候选。
+     * 两套请求配置各自内部一致：网页版最小请求（默认）与 Android App 完整设备头；
+     * 每套都只使用本次扫码生成的独立设备号，绝不使用小米汽车 App 的设备号。
      */
     private suspend fun recoverFrom401(
         current: XiaomiAuth,
@@ -575,57 +578,73 @@ class SyncEngine(
             if (a.serviceToken.isBlank()) return
             if (a.xiaomiUserId.isBlank()) return
             val dup = candidates.any {
-                it.serviceToken == a.serviceToken && it.xiaomiUserId == a.xiaomiUserId
+                it.serviceToken == a.serviceToken &&
+                    it.xiaomiUserId == a.xiaomiUserId &&
+                    it.apiProfile == a.apiProfile
             }
             if (!dup) candidates.add(a)
         }
 
-        var cur = current
-        // 1) 带 clientSign 的静默续期（只使用本次扫码设备号，与网页版一致）
-        val refreshed = try {
-            val r = client.refreshAuth(cur)
-            val mergedAlt = (cur.cUserIdAlt + r.cUserIdAlt + listOfNotNull(cur.cUserId, r.cUserId))
-                .filter { it.isNotBlank() }.distinct()
-            r.copy(cUserIdAlt = mergedAlt)
-        } catch (e: Exception) {
-            Diag.log("AUTH", "refresh 失败 ${e.message}")
-            null
-        }
-        if (refreshed != null) {
-            Diag.log(
-                "AUTH",
-                "refresh 后 token=${Diag.brief(refreshed.serviceToken)} cUserId=${Diag.brief(refreshed.cUserId)}"
-            )
-            add(refreshed)
-            cur = refreshed
-        }
-        // 2) 备用 cUserId 候选（lp 响应 / 回调 Cookie / 响应体）
-        val alts = (cur.cUserIdAlt + original.cUserIdAlt +
-            listOfNotNull(original.cUserId, original.xiaomiUserId, cur.cUserId, cur.xiaomiUserId))
-            .filter { it.isNotBlank() }.distinct()
-        for (alt in alts) {
-            add(cur.copy(cUserId = alt, xiaomiUserId = alt))
-            if (cur.serviceToken != original.serviceToken) {
-                add(original.copy(cUserId = alt, xiaomiUserId = alt, phoneDeviceId = cur.phoneDeviceId))
+        val curProfile = ApiProfile.fromKey(current.apiProfile) ?: ApiProfile.WEB
+        val otherProfile = if (curProfile == ApiProfile.WEB) ApiProfile.ANDROID_APP else ApiProfile.WEB
+
+        // 1) 先用另一套一致的请求配置重试当前凭据（不改 token，成本最低）
+        add(current.copy(apiProfile = otherProfile.key))
+
+        // 2) 静默续期：网页配置不带 clientSign，Android 配置带 clientSign
+        for (profile in listOf(otherProfile, curProfile).distinct()) {
+            val refreshed = try {
+                val r = client.refreshAuth(current, withClientSign = profile == ApiProfile.ANDROID_APP)
+                val mergedAlt = (current.cUserIdAlt + r.cUserIdAlt + listOfNotNull(current.cUserId, r.cUserId))
+                    .filter { it.isNotBlank() }.distinct()
+                r.copy(cUserIdAlt = mergedAlt, apiProfile = profile.key)
+            } catch (e: Exception) {
+                Diag.log("AUTH", "refresh(${profile.key}) 失败 ${e.message}")
+                null
+            }
+            if (refreshed != null) {
+                Diag.log(
+                    "AUTH",
+                    "refresh(${profile.key}) 后 token=${Diag.brief(refreshed.serviceToken)} " +
+                        "cUserId=${Diag.brief(refreshed.cUserId)}"
+                )
+                add(refreshed)
             }
         }
 
-        Diag.log("SYNC", "恢复候选 ${candidates.size} 个")
-        for (cand in candidates.take(8)) {
+        // 3) 备用 cUserId 候选（lp 响应 / 回调 Cookie / 响应体），两套配置各试一次
+        val alts = (current.cUserIdAlt + original.cUserIdAlt +
+            listOfNotNull(original.cUserId, original.xiaomiUserId, current.cUserId, current.xiaomiUserId))
+            .filter { it.isNotBlank() }.distinct()
+        for (alt in alts) {
+            for (profile in listOf(otherProfile, curProfile).distinct()) {
+                add(current.copy(cUserId = alt, xiaomiUserId = alt, apiProfile = profile.key))
+            }
+        }
+
+        Diag.log("SYNC", "恢复候选 ${candidates.size} 个（当前配置=${curProfile.key}）")
+        for (cand in candidates.take(10)) {
+            val profile = ApiProfile.fromKey(cand.apiProfile) ?: ApiProfile.WEB
+            if (profile == ApiProfile.ANDROID_APP) {
+                // Android 配置按公开实现要求先注册本会话设备；只注册本次扫码的独立设备
+                client.loginDevice(cand)
+            }
             try {
                 val outcome = stepOnce(cand, cursor)
                 Diag.log(
                     "SYNC",
-                    "恢复成功 token=${Diag.brief(cand.serviceToken)} cUserId=${Diag.brief(cand.xiaomiUserId)}"
+                    "恢复成功 profile=${profile.key} token=${Diag.brief(cand.serviceToken)} " +
+                        "cUserId=${Diag.brief(cand.xiaomiUserId)}"
                 )
                 return cand to outcome
             } catch (e: AuthExpiredException) {
                 Diag.log(
                     "SYNC",
-                    "候选仍 401 token=${Diag.brief(cand.serviceToken)} cUserId=${Diag.brief(cand.xiaomiUserId)}"
+                    "候选仍 401 profile=${profile.key} token=${Diag.brief(cand.serviceToken)} " +
+                        "cUserId=${Diag.brief(cand.xiaomiUserId)}"
                 )
             } catch (e: Exception) {
-                Diag.log("SYNC", "候选异常 ${e.message}")
+                Diag.log("SYNC", "候选异常 profile=${profile.key} ${e.message}")
             }
         }
         return null

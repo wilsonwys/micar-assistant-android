@@ -1,9 +1,14 @@
 package com.ldstudio.micarassistant
 
+import com.ldstudio.micarassistant.core.Constants
+import com.ldstudio.micarassistant.data.remote.ApiProfile
+import com.ldstudio.micarassistant.data.remote.XiaomiAuth
 import com.ldstudio.micarassistant.data.remote.XiaomiClient
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Base64
 
@@ -88,5 +93,58 @@ class XiaomiClientTest {
             put("carPlate", "京A00000")
         }
         assertEquals(vid, client.decodeVid(car))
+    }
+
+    @Test
+    fun webProfileUsesMinimalWebHeaders() {
+        val auth = XiaomiAuth(
+            serviceToken = "tok",
+            cUserId = "cid_long",
+            xiaomiUserId = "cid_long",
+            deviceId = "an_1",
+            mobileId = "mob"
+        )
+        val headers = client.buildApiHeaders(auth, ApiProfile.WEB)
+        assertEquals(Constants.UA_HTTP, headers["User-Agent"])
+        assertEquals("serviceToken=tok;cUserId=cid_long", headers["Cookie"])
+        assertFalse(headers.containsKey("mobileid"))
+        assertFalse(headers.containsKey("devicemodel"))
+        assertFalse(headers.containsKey("request-source"))
+    }
+
+    @Test
+    fun androidProfileHeadersAreSelfConsistent() {
+        val auth = XiaomiAuth(
+            serviceToken = "tok",
+            cUserId = "cid",
+            xiaomiUserId = "cid",
+            deviceId = "an_1",
+            mobileId = "mob",
+            ph = "phv",
+            slh = "slhv",
+            ssecurity = "sec"
+        )
+        val headers = client.buildApiHeaders(auth, ApiProfile.ANDROID_APP)
+        assertEquals(Constants.UA_ANDROID_HTTP, headers["User-Agent"])
+        assertEquals("okhttp/3.14.9", Constants.UA_ANDROID_HTTP)
+        assertEquals("android", headers["deviceostype"])
+        assertEquals(Constants.DEVICE_MODEL, headers["devicemodel"])
+        assertEquals(Constants.DEVICE_OS_VERSION, headers["deviceosversion"])
+        // 登录 UA 与业务设备头必须是同一套 Android 设备信息
+        assertTrue(Constants.UA_PASSPORT.contains("Android 15"))
+        assertTrue(Constants.UA_PASSPORT.contains(Constants.DEVICE_MODEL))
+        assertTrue(Constants.UA_PASSPORT.contains(Constants.DEVICE_OS_VERSION))
+        assertEquals(
+            "serviceToken=tok;cUserId=cid;mobileId=mob;ph=phv;slh=slhv;ssecurity=sec",
+            headers["Cookie"]
+        )
+    }
+
+    @Test
+    fun picksLongCUserIdOverShortUid() {
+        assertEquals("V2_long_abc", client.pickCUserId(listOf("1234567", "V2_long_abc")))
+        assertEquals("V2_first", client.pickCUserId(listOf("V2_first", "V2_second")))
+        assertEquals("123456789", client.pickCUserId(listOf("123456789", "123")))
+        assertEquals("", client.pickCUserId(emptyList()))
     }
 }

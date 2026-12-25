@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -27,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.ArrowDropUp
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -50,9 +53,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.ldstudio.micarassistant.R
 import com.ldstudio.micarassistant.core.AppInfo
@@ -558,19 +564,40 @@ fun SettingsScreen(
     }
 
     if (state.qr.active || state.qr.qrUrl.isNotBlank() || !state.qr.error.isNullOrBlank()) {
-        AlertDialog(
+        Dialog(
             onDismissRequest = { vm.cancelQr() },
-            containerColor = c.surface,
-            title = { Text("扫码绑定小米账号", color = c.text) },
-            text = {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier
+                    .padding(horizontal = 24.dp)
+                    .widthIn(max = 360.dp)
+                    .fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                color = c.surface,
+                border = BorderStroke(1.dp, c.border)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        "扫码绑定小米账号",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = c.text,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(14.dp))
                     when {
                         state.qr.loading -> LoadingBox("正在获取二维码…")
                         state.qr.qrUrl.isNotBlank() -> {
                             Box(
                                 modifier = Modifier
-                                    .size(210.dp)
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .size(220.dp)
+                                    .clip(RoundedCornerShape(14.dp))
                                     .background(Color.White)
                                     .padding(8.dp),
                                 contentAlignment = Alignment.Center
@@ -582,21 +609,37 @@ fun SettingsScreen(
                                     contentScale = ContentScale.Fit
                                 )
                             }
-                            Spacer(Modifier.height(8.dp))
-                            Text("用小米汽车 App 扫码并确认设备", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                "用小米汽车 App 扫码并确认设备",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.muted,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
                         !state.qr.error.isNullOrBlank() -> ErrorBanner(state.qr.error)
                         else -> NoteText("准备中…")
                     }
+                    Spacer(Modifier.height(18.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        SecondaryButton(
+                            text = "关闭",
+                            onClick = { vm.cancelQr() },
+                            modifier = Modifier.weight(1f)
+                        )
+                        PrimaryButton(
+                            text = "刷新二维码",
+                            onClick = { vm.startQr() },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { vm.startQr() }) { Text("刷新二维码", color = c.accent) }
-            },
-            dismissButton = {
-                TextButton(onClick = { vm.cancelQr() }) { Text("关闭", color = c.muted) }
             }
-        )
+        }
     }
 }
 

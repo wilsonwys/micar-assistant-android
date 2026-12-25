@@ -25,6 +25,16 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.14",
+            commit = "",
+            date = "2026-12-25",
+            changes = listOf(
+                "修复扫码后提示 401：业务请求默认对齐网页版最小请求，401 时自动切换 Android 完整设备头配置并注册设备",
+                "修正请求 UA 与设备信息不一致的问题，登录与续期仍使用独立设备号，不占用小米汽车 App 设备号",
+                "扫码绑定弹窗改为居中对称布局，二维码、提示文字与按钮对齐"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.13",
             commit = "e5e5710",
             date = "2026-12-25",

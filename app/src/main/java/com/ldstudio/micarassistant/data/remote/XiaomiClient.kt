@@ -69,6 +69,12 @@ class XiaomiClient(
             ?: ""
     }
 
+    /** 从按优先级排列的候选里取长 cUserId；保留候选顺序，短数字 uid 只在没有其他候选时兜底 */
+    internal fun pickCUserId(candidates: List<String>): String = pickLongId(*candidates.toTypedArray())
+
+    internal fun profileOf(auth: XiaomiAuth): ApiProfile =
+        ApiProfile.fromKey(auth.apiProfile) ?: ApiProfile.WEB
+
     fun parseXiaomiText(text: String): String =
         text.replace(Regex("^\\s*&&&START&&&"), "").replace("&&&START&&&", "")
 
@@ -225,7 +231,8 @@ class XiaomiClient(
             ?: ""
 
         // 与网页版优先级一致：最终回调响应的 cUserId Cookie 优先，其次 lp 响应的 cUserId；
-        // 其余来源（响应体 / 历史跳转 Cookie）作为 401 重试的备用候选，不做启发式猜测。
+        // 但必须取账号绑定的长 ID（含非数字字符或更长），短数字 uid 会导致业务接口全部 401。
+        // 其余来源（响应体 / 历史跳转 Cookie）作为 401 重试的备用候选。
         val candidates = mutableListOf<String>()
         listOf(
             finalCookies["cUserId"],
@@ -236,12 +243,13 @@ class XiaomiClient(
         ).forEach { v ->
             if (!v.isNullOrBlank() && !candidates.contains(v)) candidates.add(v)
         }
-        val cUserId = candidates.firstOrNull() ?: ""
+        val cUserId = pickCUserId(candidates)
 
         Diag.log(
             "QR",
             "sts status=${loc.status} cookies=[${Diag.summarize(cookieBag)}] final=[${Diag.summarize(finalCookies)}] " +
-                "token=${Diag.brief(serviceToken)} cUserId候选=${candidates.map { Diag.brief(it) }} body=${loc.body.take(80)}"
+                "tokenLen=${serviceToken.length} cUserIdLen=${cUserId.length} " +
+                "cUserId候选=${candidates.map { Diag.brief(it) }} body=${loc.body.take(80)}"
         )
 
         val auth = XiaomiAuth(
@@ -269,7 +277,7 @@ class XiaomiClient(
         return Base64.getEncoder().encodeToString(digest)
     }
 
-    suspend fun refreshAuth(auth: XiaomiAuth): XiaomiAuth {
+    suspend fun refreshAuth(auth: XiaomiAuth, withClientSign: Boolean = true): XiaomiAuth {
         val url = "${Constants.ACCOUNT_BASE}/serviceLogin".toHttpUrl().newBuilder()
             .addQueryParameter("_json", "true")
             .addQueryParameter("appName", Constants.APP_PACKAGE)
@@ -295,10 +303,11 @@ class XiaomiClient(
             Diag.log("AUTH", "serviceLogin code=$code location=空")
             throw XiaomiException("passToken 失效(code=$code)，需重新扫码")
         }
-        // 手机 App 式续期会在 sts 地址上附加 clientSign
+        // 手机 App 式续期会在 sts 地址上附加 clientSign；网页版续期不带 clientSign。
+        // 两套请求配置各自配套：Android 配置带 clientSign，网页配置不带。
         val nonce = d.str("nonce") ?: ""
         val ssec = d.str("ssecurity") ?: auth.ssecurity
-        if (nonce.isNotBlank() && ssec.isNotBlank()) {
+        if (withClientSign && nonce.isNotBlank() && ssec.isNotBlank()) {
             runCatching {
                 location = location!!.toHttpUrl().newBuilder()
                     .addQueryParameter("clientSign", computeClientSign(nonce, ssec))
@@ -319,7 +328,7 @@ class XiaomiClient(
         val newCUserId = auth.cUserId.ifBlank { candidate.firstOrNull() ?: "" }
         Diag.log(
             "AUTH",
-            "refresh deviceId=${Diag.brief(refreshDeviceId)} code=$code clientSign=${nonce.isNotBlank()} " +
+            "refresh deviceId=${Diag.brief(refreshDeviceId)} code=$code clientSign=${withClientSign && nonce.isNotBlank()} " +
                 "token ${Diag.brief(auth.serviceToken)} -> ${Diag.brief(newToken)} cUserId=${Diag.brief(newCUserId)}"
         )
         return auth.copy(
@@ -334,66 +343,128 @@ class XiaomiClient(
         )
     }
 
+    /**
+     * 构造业务请求头。两套配置必须各自内部一致：
+     * - [ApiProfile.WEB]：与网页版完全一致，Runner/iOS UA + 仅 serviceToken/cUserId，不带设备头；
+     * - [ApiProfile.ANDROID_APP]：okhttp Android UA + Android 设备头（型号/系统/版本与登录 UA 同一套）。
+     * 混用 iOS UA 与 Android 设备头会被 ICCC 网关判定为异常请求并返回 401。
+     */
+    internal fun buildApiHeaders(auth: XiaomiAuth, profile: ApiProfile): Map<String, String> {
+        val cUserId = auth.xiaomiUserId.ifBlank { auth.cUserId }
+        val mobileId = auth.mobileId.ifBlank { auth.deviceId }
+        return when (profile) {
+            ApiProfile.WEB -> linkedMapOf(
+                "Content-Type" to "application/json; charset=UTF-8",
+                "User-Agent" to Constants.UA_HTTP,
+                "Cookie" to "serviceToken=${auth.serviceToken};cUserId=$cUserId"
+            )
+            ApiProfile.ANDROID_APP -> {
+                val cookie = buildList {
+                    add("serviceToken=${auth.serviceToken}")
+                    add("cUserId=$cUserId")
+                    if (mobileId.isNotBlank()) add("mobileId=$mobileId")
+                    if (auth.ph.isNotBlank()) add("ph=${auth.ph}")
+                    if (auth.slh.isNotBlank()) add("slh=${auth.slh}")
+                    if (auth.ssecurity.isNotBlank()) add("ssecurity=${auth.ssecurity}")
+                }.joinToString(";")
+                linkedMapOf(
+                    "Content-Type" to "application/json; charset=UTF-8",
+                    "User-Agent" to Constants.UA_ANDROID_HTTP,
+                    "Accept" to "application/json, text/plain, */*",
+                    "Accept-Language" to "zh-CN",
+                    "Cookie" to cookie,
+                    "request-source" to "app",
+                    "mobileid" to mobileId,
+                    "deviceostype" to "android",
+                    "devicevendor" to "Xiaomi",
+                    "devicemodel" to Constants.DEVICE_MODEL,
+                    "deviceosversion" to Constants.DEVICE_OS_VERSION,
+                    "androidsdkversion" to Constants.ANDROID_SDK,
+                    "deviceappversion" to Constants.APP_VERSION,
+                    "deviceappversionname" to Constants.APP_VERSION,
+                    "deviceappversioncode" to Constants.APP_VERSION_CODE,
+                    "devicereleasechannel" to "1",
+                    "devicepackagetype" to "1"
+                )
+            }
+        }
+    }
+
     suspend fun apiCall(path: String, body: JsonObject, auth: XiaomiAuth): JsonObject {
         val cUserId = auth.xiaomiUserId.ifBlank { auth.cUserId }
         if (auth.serviceToken.isBlank()) throw NotBoundException()
         if (cUserId.isBlank()) throw XiaomiException("缺少 cUserId，请重新扫码绑定设备")
+        val profile = profileOf(auth)
         val mobileId = auth.mobileId.ifBlank { auth.deviceId }
-        val cookie = buildList {
-            add("serviceToken=${auth.serviceToken}")
-            add("cUserId=$cUserId")
-            if (mobileId.isNotBlank()) add("mobileId=$mobileId")
-            if (auth.ph.isNotBlank()) add("ph=${auth.ph}")
-            if (auth.slh.isNotBlank()) add("slh=${auth.slh}")
-            if (auth.ssecurity.isNotBlank()) add("ssecurity=${auth.ssecurity}")
-        }.joinToString(";")
         val media = "application/json; charset=UTF-8".toMediaType()
+        val headers = buildApiHeaders(auth, profile)
         val req = Request.Builder()
             .url(Constants.ICCC_BASE + path)
             .post(body.toString().toRequestBody(media))
-            .header("Content-Type", "application/json; charset=UTF-8")
-            .header("User-Agent", Constants.UA_HTTP)
-            .header("Accept", "application/json, text/plain, */*")
-            .header("Accept-Language", "zh-CN")
-            .header("Cookie", cookie)
-            // 与手机 App / 公开参考实现一致的业务请求头
-            .header("request-source", "app")
-            .header("mobileid", mobileId)
-            .header("deviceostype", "android")
-            .header("devicevendor", "Xiaomi")
-            .header("devicemodel", Constants.DEVICE_MODEL)
-            .header("deviceosversion", Constants.DEVICE_OS_VERSION)
-            .header("androidsdkversion", Constants.ANDROID_SDK)
-            .header("deviceappversion", Constants.APP_VERSION)
-            .header("deviceappversionname", Constants.APP_VERSION)
-            .header("deviceappversioncode", Constants.APP_VERSION_CODE)
-            .header("devicereleasechannel", "1")
-            .header("devicepackagetype", "1")
+            .apply { headers.forEach { (k, v) -> header(k, v) } }
             .build()
         client.newCall(req).execute().use { resp ->
             if (resp.code == 401) {
                 val snippet = resp.body?.string()?.take(240) ?: ""
                 Diag.log(
                     "ICCC",
-                    "HTTP 401 $path cUserId=${Diag.brief(cUserId)} token=${Diag.brief(auth.serviceToken)} " +
+                    "HTTP 401 $path profile=${profile.key} cUserId=${Diag.brief(cUserId)} " +
+                        "token=${Diag.brief(auth.serviceToken)} tokenLen=${auth.serviceToken.length} " +
                         "mobileId=${Diag.brief(mobileId)} body=${Diag.sanitize(snippet)}"
                 )
                 throw AuthExpiredException("小米登录态失效（HTTP 401），请重新扫码")
             }
             if (!resp.isSuccessful) {
                 val snippet = resp.body?.string()?.take(240) ?: ""
-                Diag.log("ICCC", "HTTP ${resp.code} $path body=${Diag.sanitize(snippet)}")
+                Diag.log("ICCC", "HTTP ${resp.code} $path profile=${profile.key} body=${Diag.sanitize(snippet)}")
                 throw XiaomiException("ICCC $path HTTP ${resp.code}")
             }
             val text = resp.body?.string() ?: ""
             val d = runCatching { parseJsonObject(text) }.getOrNull()
                 ?: throw XiaomiException("ICCC $path 返回非 JSON")
             if (d.long("code") == 401L) {
-                Diag.log("ICCC", "code=401 $path body=${Diag.sanitize(text.take(240))}")
+                Diag.log("ICCC", "code=401 $path profile=${profile.key} body=${Diag.sanitize(text.take(240))}")
                 throw AuthExpiredException()
             }
-            if (path.endsWith("getUserCarListV3")) Diag.log("ICCC", "getUserCarListV3 OK code=${d.str("code")}")
+            if (path.endsWith("getUserCarListV3")) {
+                Diag.log("ICCC", "getUserCarListV3 OK profile=${profile.key} code=${d.str("code")}")
+            }
             return d
+        }
+    }
+
+    /**
+     * 注册本会话设备（Android App 配置下部分 ICCC 接口要求先注册）。
+     * 只使用本次扫码生成的独立 mobileId/deviceId，不读取也不使用小米汽车 App 的设备号，避免互相顶登录。
+     */
+    suspend fun loginDevice(auth: XiaomiAuth): Boolean {
+        return try {
+            val resp = apiCall(
+                "/clientbusiness/IcccUserDeviceService/loginDevice",
+                buildJsonObject {
+                    put(
+                        "infoBoxGroups",
+                        buildJsonArray {
+                            listOf("interact", "notice", "car", "chosen").forEach { add(JsonPrimitive(it)) }
+                        }
+                    )
+                    put("pushType", "")
+                    put("regId", "")
+                    put("supportDuration", 1)
+                    put("deviceAppVersion", Constants.APP_VERSION)
+                    put("deviceModel", Constants.DEVICE_MODEL)
+                    put("deviceOsType", "android")
+                    put("deviceOsVersion", Constants.DEVICE_OS_VERSION)
+                    put("deviceVendor", "Xiaomi")
+                },
+                auth.copy(apiProfile = ApiProfile.ANDROID_APP.key)
+            )
+            val ok = (resp.long("code") ?: 0L) == 0L
+            Diag.log("AUTH", "loginDevice code=${resp.str("code")} ok=$ok")
+            ok
+        } catch (e: Exception) {
+            Diag.log("AUTH", "loginDevice 失败 ${e.message}")
+            false
         }
     }
 

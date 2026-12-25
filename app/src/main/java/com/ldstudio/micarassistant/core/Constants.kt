@@ -7,8 +7,11 @@ object Constants {
     const val CALLBACK = "$ICCC_BASE/sts"
     const val APP_PACKAGE = "com.mi.car.mobile"
 
+    // 网页版（Cloudflare Workers / iOS Runner）业务请求 UA：只配最小 Cookie（serviceToken + cUserId）
     const val UA_HTTP = "Runner/25121723 CFNetwork/3860.300.31 Darwin/25.2.0"
-    // 固定模拟设备信息与 UA（与网页版一致，不读取本机设备信息，避免与同机小米汽车 App 登录冲突）
+    // Android 端小米汽车 App 业务请求 UA：需与下方 Android 设备头成套使用
+    const val UA_ANDROID_HTTP = "okhttp/3.14.9"
+    // 固定模拟设备信息与 UA（不读取本机设备信息，避免与同机小米汽车 App 登录冲突；UA 与设备头保持同一套 Android 设备）
     const val DEVICE_MODEL = "25128PNA1C"
     const val DEVICE_OS_VERSION = "BP2A.250605.031.A3"
     const val ANDROID_SDK = "36"

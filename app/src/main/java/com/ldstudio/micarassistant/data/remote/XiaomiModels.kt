@@ -19,8 +19,22 @@ data class XiaomiAuth(
     /** 历史字段（早期版本保存的小米汽车 App 设备号），仅兼容旧凭据，当前不再使用 */
     val phoneDeviceId: String = "",
     /** 历史字段（是否调用过 loginDevice），仅兼容旧凭据，当前不再使用 */
-    val deviceRegistered: Boolean = false
+    val deviceRegistered: Boolean = false,
+    /** 业务请求配置：空 / web = 网页版最小请求；android = Android App 完整设备头（自动回退成功后记录） */
+    val apiProfile: String = ""
 )
+
+/** ICCC 业务请求配置：两套配置各自内部一致，不能混用 UA 与设备头 */
+enum class ApiProfile(val key: String) {
+    /** 网页版配置：Runner/iOS UA + 仅 serviceToken/cUserId Cookie，不带任何设备头 */
+    WEB("web"),
+    /** Android App 配置：okhttp UA + Android 设备头 + 完整 Cookie */
+    ANDROID_APP("android");
+
+    companion object {
+        fun fromKey(key: String?): ApiProfile? = entries.firstOrNull { it.key == key }
+    }
+}
 
 data class QrInit(
     val qr: String,
