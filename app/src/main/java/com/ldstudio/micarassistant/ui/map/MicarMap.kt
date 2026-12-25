@@ -108,8 +108,8 @@ private fun initOsmConfig(context: Context) {
  * 注意：osmdroid 的 Marker 依赖 Drawable 的固有宽高，GradientDrawable 固有尺寸为 -1 会导致点不可见，
  * 因此统一用 Bitmap 绘制，osmdroid 与高德 SDK 共用。
  */
-/** 起点/终点小圆点直径（dp），约为旧版 14dp 的三分之一 */
-private const val ENDPOINT_DOT_DP = 4
+/** 起点/终点小圆点直径（dp） */
+private const val ENDPOINT_DOT_DP = 8
 
 private fun dotBitmap(context: Context, colorHex: String, sizeDp: Int): Bitmap {
     val density = context.resources.displayMetrics.density

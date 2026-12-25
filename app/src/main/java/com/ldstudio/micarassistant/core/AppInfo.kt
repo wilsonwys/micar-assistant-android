@@ -25,6 +25,14 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.9",
+            commit = "PENDING",
+            date = "2026-12-25",
+            changes = listOf(
+                "地图起点蓝点、终点红点调整为 8dp，更清晰易认"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.8",
             commit = "77d880f",
             date = "2026-12-25",
