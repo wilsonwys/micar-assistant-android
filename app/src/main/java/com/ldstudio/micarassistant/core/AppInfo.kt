@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.24",
-            commit = "待回填",
+            commit = "2927352",
             date = "2026-12-26",
             changes = listOf(
                 "车况请求集合补齐为 33 项：新增前备箱 2.7.1、后备箱 2.8.1、充电口 8.1.1、哨兵模式 10.1.1、后档加热 12.1.2、CLTC 4.4.18、定时充电 17.1.5~17.1.7",
