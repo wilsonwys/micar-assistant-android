@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.14",
-            commit = "",
+            commit = "b2d7158",
             date = "2026-12-25",
             changes = listOf(
                 "修复扫码后提示 401：业务请求默认对齐网页版最小请求，401 时自动切换 Android 完整设备头配置并注册设备",
