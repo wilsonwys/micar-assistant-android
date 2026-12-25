@@ -25,6 +25,17 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.16",
+            commit = "",
+            date = "2026-12-25",
+            changes = listOf(
+                "行程卡片直接展示最高车速、能耗与 NOA 里程，移除列表顶部的选中行程信息块",
+                "能耗构成独立一行，右侧新增圆形展开按钮，点击展开或收起驾驶评分",
+                "地图配色随外观主题切换：暗色主题下高德公开瓦片自动压暗，高德 SDK 使用夜间模式",
+                "兼容多种 NOA 里程字段并在诊断日志记录行程详情原始字段，便于排查 NOA 里程恒为 0"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.15",
             commit = "1c0349b",
             date = "2026-12-25",

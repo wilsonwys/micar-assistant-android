@@ -1,5 +1,6 @@
 package com.ldstudio.micarassistant.data.repo
 
+import com.ldstudio.micarassistant.core.Diag
 import com.ldstudio.micarassistant.core.Sources
 import com.ldstudio.micarassistant.core.TimeUtil
 import com.ldstudio.micarassistant.core.arr
@@ -173,10 +174,24 @@ class DataRepository(
 
     suspend fun loadTripDetail(tripId: String): TripDetailData {
         val detailRow = rawDao.byKey(Sources.TRIP_DETAIL, tripId)
-        val detail = detailRow?.let { parseObj(it.rawJson)?.let { o ->
+        val detailObj = detailRow?.let { parseObj(it.rawJson) }
+        // 排查 NOA 里程恒为 0：记录当前行程详情实际返回的字段名与 NOA 相关原始值（脱敏后进入调试信息）
+        if (detailObj != null) {
+            val noaKeys = detailObj.keys.filter {
+                it.contains("noa", ignoreCase = true) ||
+                    it.contains("pilot", ignoreCase = true) ||
+                    it.contains("adMileage", ignoreCase = true)
+            }
+            Diag.log(
+                "TRIP",
+                "detail noa=[${noaKeys.joinToString(",") { "$it=${detailObj.str(it)}" }}] " +
+                    "keys=[${detailObj.keys.joinToString(",")}]"
+            )
+        }
+        val detail = detailObj?.let { o ->
             val d = DataParsers.parseTripDetail(o)
             if (d.tripId.isBlank()) d.copy(tripId = tripId) else d
-        } }
+        }
         val trackRow = rawDao.byKey(Sources.TRIP_TRACK, tripId)
         val pts = trackRow?.let { parseObj(it.rawJson)?.let { o -> DataParsers.parseTrackPoints(o) } } ?: emptyList()
         return TripDetailData(detail = detail, fullTrack = pts)

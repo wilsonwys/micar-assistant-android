@@ -116,7 +116,10 @@ object DataParsers {
             avgSpeed = obj.num("avgSpeed"),
             maxSpeed = obj.num("maxSpeed"),
             energyConsumption = obj.num("tripEnergyConsumption"),
-            noaMileageMeters = obj.num("noaMileage") ?: 0.0,
+            // 不同版本/车型的 trip/detail 可能用不同字段名，优先取非零的 NOA 里程（单位均为米）
+            noaMileageMeters = listOf(
+                "noaMileage", "noaMileageMeters", "noaDistance", "noaDistanceMeters", "pilotMileage"
+            ).mapNotNull { obj.num(it) }.firstOrNull { it > 0.0 } ?: 0.0,
             drivingPerformance = perf,
             energyPerformance = eperf,
             startLng = okCoord(obj.str("tripStartLongitude")),

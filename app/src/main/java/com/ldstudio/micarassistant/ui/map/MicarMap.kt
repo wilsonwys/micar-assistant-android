@@ -3,6 +3,8 @@ package com.ldstudio.micarassistant.ui.map
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Color as AndroidColor
 import android.graphics.Paint
 import android.graphics.drawable.BitmapDrawable
@@ -41,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -66,15 +69,18 @@ import com.ldstudio.micarassistant.ui.components.PanelShape
 import com.ldstudio.micarassistant.ui.theme.LocalMicarColors
 import kotlinx.coroutines.delay
 import org.osmdroid.config.Configuration
+import org.osmdroid.tileprovider.MapTileProviderBase
 import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
 import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.util.MapTileIndex
+import org.osmdroid.views.Projection
 import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView as OsmMapView
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Overlay
 import org.osmdroid.views.overlay.Polyline
+import org.osmdroid.views.overlay.TilesOverlay
 import java.io.File
 import kotlin.math.roundToInt
 
@@ -110,6 +116,55 @@ private fun initOsmConfig(context: Context) {
         config.osmdroidBasePath = base
         config.osmdroidTileCache = tiles
         config.userAgentValue = "MicarAssistant/1.0 (Android)"
+    }
+}
+
+/**
+ * 暗色主题下的瓦片滤镜：降饱和 → 反色 → 压暗偏蓝。
+ * 高德公开瓦片只有亮色样式，直接用在深色界面会刺眼；滤镜只作用于瓦片层，
+ * 轨迹线、起终点圆点与回放点保持原色。
+ */
+private val DARK_TILE_MATRIX = ColorMatrix().apply {
+    setSaturation(0.35f)
+    postConcat(
+        ColorMatrix(
+            floatArrayOf(
+                -0.80f, 0f, 0f, 0f, 218f,
+                0f, -0.82f, 0f, 0f, 224f,
+                0f, 0f, -0.78f, 0f, 232f,
+                0f, 0f, 0f, 1f, 0f
+            )
+        )
+    )
+}
+
+/** 可随主题切换滤镜的 osmdroid 瓦片图层 */
+private class TintedTilesOverlay(
+    provider: MapTileProviderBase,
+    context: Context,
+    dark: Boolean
+) : TilesOverlay(provider, context) {
+    @Volatile
+    private var darkMode: Boolean = dark
+    private val filterPaint = Paint().apply {
+        colorFilter = ColorMatrixColorFilter(DARK_TILE_MATRIX)
+    }
+
+    fun setDarkMode(value: Boolean) {
+        darkMode = value
+    }
+
+    override fun draw(canvas: Canvas, projection: Projection) {
+        if (!darkMode) {
+            super.draw(canvas, projection)
+            return
+        }
+        val layer = canvas.saveLayer(null, filterPaint)
+        try {
+            super.draw(canvas, projection)
+        } finally {
+            canvas.restoreToCount(layer)
+        }
     }
 }
 
@@ -168,6 +223,9 @@ private class OsmOverlayHolder {
     var lastReplay: TrackPoint? = null
     var pendingFit: List<TrackPoint>? = null
     var mapView: OsmMapView? = null
+    var tilesOverlay: TintedTilesOverlay? = null
+    var lastDark: Boolean? = null
+    var lastBg: Int? = null
 }
 
 private class AMapOverlayHolder {
@@ -416,6 +474,9 @@ private fun OSMDroidComposable(
     modifier: Modifier
 ) {
     val context = LocalContext.current
+    val colors = LocalMicarColors.current
+    val dark = colors.isDark
+    val bgArgb = colors.surface2.toArgb()
     val density = context.resources.displayMetrics.density
     val holder = remember { OsmOverlayHolder() }
     val markerClick = rememberUpdatedState(onMarkerClick)
@@ -426,6 +487,16 @@ private fun OSMDroidComposable(
             initOsmConfig(ctx)
             OsmMapView(ctx).apply {
                 setTileSource(AMapPublicTileSource())
+                // 复用 MapView 自身的 tileProvider，仅替换瓦片图层为可应用主题滤镜的子类；
+                // 高德公开瓦片只有亮色，暗色主题下由滤镜压暗，轨迹与标记不受影响
+                runCatching {
+                    val tinted = TintedTilesOverlay(tileProvider, ctx, dark)
+                    overlayManager.setTilesOverlay(tinted)
+                    holder.tilesOverlay = tinted
+                    holder.lastDark = dark
+                }
+                setBackgroundColor(bgArgb)
+                holder.lastBg = bgArgb
                 setMultiTouchControls(true)
                 setTilesScaledToDpi(true)
                 setBuiltInZoomControls(false)
@@ -446,6 +517,16 @@ private fun OSMDroidComposable(
         },
         update = { map ->
             runCatching {
+                // 主题切换时同步更新瓦片滤镜与地图底色
+                if (holder.lastDark != dark) {
+                    holder.tilesOverlay?.setDarkMode(dark)
+                    holder.lastDark = dark
+                    map.invalidate()
+                }
+                if (holder.lastBg != bgArgb) {
+                    map.setBackgroundColor(bgArgb)
+                    holder.lastBg = bgArgb
+                }
                 val key = linesKey(lines)
                 if (key != holder.geometryKey) {
                     holder.geometryOverlays.forEach { map.overlays.remove(it) }
@@ -519,6 +600,7 @@ private fun OSMDroidComposable(
         },
         onRelease = { map ->
             holder.mapView = null
+            holder.tilesOverlay = null
             runCatching {
                 map.onPause()
                 map.onDetach()
