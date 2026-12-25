@@ -10,22 +10,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -34,21 +28,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.ldstudio.micarassistant.R
 import com.ldstudio.micarassistant.core.AppInfo
-import com.ldstudio.micarassistant.core.Diag
 import com.ldstudio.micarassistant.ui.components.ErrorBanner
 import com.ldstudio.micarassistant.ui.components.LoadingBox
 import com.ldstudio.micarassistant.ui.components.MicarCard
@@ -62,10 +49,9 @@ import kotlinx.coroutines.delay
 fun LoginScreen(state: AppUiState, vm: MainViewModel) {
     val c = LocalMicarColors.current
     val uriHandler = LocalUriHandler.current
-    val clipboard = LocalClipboardManager.current
     val qr = state.qr
-    var showDiag by remember { mutableStateOf(false) }
-    val diagLines by Diag.lines.collectAsState()
+    var showDebug by remember { mutableStateOf(false) }
+    val saveQr = rememberSaveQrAction { vm.saveQrToGallery() }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(qr.expiresAt) {
         while (true) {
@@ -124,21 +110,7 @@ fun LoginScreen(state: AppUiState, vm: MainViewModel) {
                         modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(220.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(Color.White)
-                                .padding(8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            AsyncImage(
-                                model = qr.qrUrl,
-                                contentDescription = "小米登录二维码",
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Fit
-                            )
-                        }
+                        QrImageBox(qrUrl = qr.qrUrl)
                         Spacer(Modifier.height(10.dp))
                         Text(
                             text = "请用小米汽车 App 扫码，剩余 ${remain} 秒",
@@ -157,16 +129,32 @@ fun LoginScreen(state: AppUiState, vm: MainViewModel) {
                             ErrorBanner(qr.error)
                         }
                         Spacer(Modifier.height(12.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            PrimaryButton(text = "刷新二维码", onClick = { vm.startQr() })
-                            SecondaryButton(text = "取消", onClick = { vm.cancelQr() })
-                        }
-                        if (qr.loginUrl.isNotBlank()) {
-                            Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
                             SecondaryButton(
-                                text = "无法扫码？打开登录链接",
-                                onClick = { runCatching { uriHandler.openUri(qr.loginUrl) } },
-                                modifier = Modifier.fillMaxWidth()
+                                text = "保存二维码",
+                                onClick = saveQr,
+                                modifier = Modifier.weight(1f)
+                            )
+                            PrimaryButton(
+                                text = "刷新二维码",
+                                onClick = { vm.startQr() },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        SecondaryButton(
+                            text = "取消",
+                            onClick = { vm.cancelQr() },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (qr.error.isNullOrBlank() && qr.loginUrl.isNotBlank()) {
+                            Spacer(Modifier.height(10.dp))
+                            QrLoginLinkActions(
+                                loginUrl = qr.loginUrl,
+                                onOpen = { runCatching { uriHandler.openUri(qr.loginUrl) } }
                             )
                         }
                     }
@@ -196,40 +184,10 @@ fun LoginScreen(state: AppUiState, vm: MainViewModel) {
         Spacer(Modifier.height(12.dp))
         Text("v${AppInfo.VERSION_NAME}", style = MaterialTheme.typography.labelSmall, color = c.muted)
         Spacer(Modifier.height(8.dp))
-        SecondaryButton(text = "诊断日志", onClick = { showDiag = true })
+        SecondaryButton(text = "调试信息", onClick = { showDebug = true })
 
-        if (showDiag) {
-            AlertDialog(
-                onDismissRequest = { showDiag = false },
-                title = { Text("诊断日志（含敏感信息已脱敏）") },
-                text = {
-                    Column(
-                        modifier = Modifier
-                            .heightIn(max = 420.dp)
-                            .verticalScroll(rememberScrollState())
-                    ) {
-                        SelectionContainer {
-                            Text(
-                                text = diagLines.joinToString("\n").ifBlank { "暂无日志" },
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 10.sp,
-                                color = c.text2
-                            )
-                        }
-                    }
-                },
-                confirmButton = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(onClick = {
-                            clipboard.setText(AnnotatedString(Diag.text()))
-                        }) { Text("复制") }
-                        TextButton(onClick = { showDiag = false }) { Text("关闭") }
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { Diag.clear() }) { Text("清空") }
-                }
-            )
+        if (showDebug) {
+            DebugInfoDialog(state = state, vm = vm, onDismiss = { showDebug = false })
         }
     }
 }

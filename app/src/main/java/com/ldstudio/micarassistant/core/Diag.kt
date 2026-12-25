@@ -13,7 +13,7 @@ import java.util.Locale
  */
 object Diag {
     private const val MAX_LINES = 200
-    private const val MAX_LINE_LEN = 300
+    private const val MAX_LINE_LEN = 600
     private val fmt = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
     private val buffer = ArrayList<String>()
     private val _lines = MutableStateFlow<List<String>>(emptyList())

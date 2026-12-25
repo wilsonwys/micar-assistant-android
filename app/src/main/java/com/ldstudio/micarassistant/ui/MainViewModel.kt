@@ -6,6 +6,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.ldstudio.micarassistant.MicarApp
 import com.ldstudio.micarassistant.QrSessionService
+import com.ldstudio.micarassistant.core.Diag
+import com.ldstudio.micarassistant.core.QrImageSaver
 import com.ldstudio.micarassistant.data.local.RawRecordEntity
 import com.ldstudio.micarassistant.data.remote.AuthExpiredException
 import com.ldstudio.micarassistant.data.remote.NotBoundException
@@ -336,6 +338,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         qrJob?.cancel()
         QrSessionService.stop(getApplication())
         _state.update { it.copy(qr = QrState()) }
+    }
+
+    /** 保存当前登录二维码到系统相册，方便无法同时扫码时用其他设备扫码 */
+    fun saveQrToGallery() {
+        val url = _state.value.qr.qrUrl
+        if (url.isBlank()) {
+            toast("当前没有可保存的二维码")
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { QrImageSaver.saveToGallery(getApplication(), url) }
+                .onSuccess {
+                    Diag.log("QR", "二维码已保存到相册")
+                    toast("二维码已保存到相册")
+                }
+                .onFailure { e ->
+                    Diag.log("QR", "保存二维码失败 ${e.message}")
+                    toast("保存失败：${e.message ?: "未知错误"}")
+                }
+        }
+    }
+
+    /** 收集脱敏后的登录/同步调试信息，供用户复制给开发者排查 */
+    suspend fun buildDebugReport(): String {
+        val s = _state.value
+        val auth = runCatching { credentials.load() }.getOrNull()
+        return formatDebugReport(s, auth)
     }
 
     fun logout() {

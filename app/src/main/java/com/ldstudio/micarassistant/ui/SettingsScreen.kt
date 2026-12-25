@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -49,7 +50,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -91,12 +94,16 @@ fun SettingsScreen(
     LaunchedEffect(Unit) { vm.ensureDashboard() }
     val c = LocalMicarColors.current
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
     val settings = state.settings
     val dashboard = state.dashboard
     var amapKeyInput by remember(settings.amapKey) { mutableStateOf(settings.amapKey) }
     var showClearConfirm by remember { mutableStateOf(false) }
     var clearConfirmInput by remember { mutableStateOf("") }
     var showSourceCounts by remember { mutableStateOf(false) }
+    var showDebug by remember { mutableStateOf(false) }
+    val saveQr = rememberSaveQrAction { vm.saveQrToGallery() }
+    val maxDialogHeight = (LocalConfiguration.current.screenHeightDp * 0.86f).dp
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -168,6 +175,14 @@ fun SettingsScreen(
                     modifier = Modifier.weight(1f)
                 )
             }
+            Spacer(Modifier.height(10.dp))
+            SecondaryButton(
+                text = "调试信息（登录 / 同步）",
+                onClick = { showDebug = true },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(6.dp))
+            NoteText("登录或同步异常时，可复制脱敏后的调试信息提供给开发者排查。")
         }
 
         // 同步
@@ -580,6 +595,8 @@ fun SettingsScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(max = maxDialogHeight)
+                        .verticalScroll(rememberScrollState())
                         .padding(horizontal = 20.dp, vertical = 20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -594,21 +611,7 @@ fun SettingsScreen(
                     when {
                         state.qr.loading -> LoadingBox("正在获取二维码…")
                         state.qr.qrUrl.isNotBlank() -> {
-                            Box(
-                                modifier = Modifier
-                                    .size(220.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(Color.White)
-                                    .padding(8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                AsyncImage(
-                                    model = state.qr.qrUrl,
-                                    contentDescription = "小米登录二维码",
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Fit
-                                )
-                            }
+                            QrImageBox(qrUrl = state.qr.qrUrl)
                             Spacer(Modifier.height(12.dp))
                             Text(
                                 "用小米汽车 App 扫码并确认设备",
@@ -617,8 +620,33 @@ fun SettingsScreen(
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth()
                             )
+                            if (!state.qr.error.isNullOrBlank()) {
+                                Spacer(Modifier.height(8.dp))
+                                ErrorBanner(state.qr.error)
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            SecondaryButton(
+                                text = "保存二维码到相册",
+                                onClick = saveQr,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            if (state.qr.error.isNullOrBlank() && state.qr.loginUrl.isNotBlank()) {
+                                Spacer(Modifier.height(10.dp))
+                                QrLoginLinkActions(
+                                    loginUrl = state.qr.loginUrl,
+                                    onOpen = { runCatching { uriHandler.openUri(state.qr.loginUrl) } }
+                                )
+                            }
                         }
-                        !state.qr.error.isNullOrBlank() -> ErrorBanner(state.qr.error)
+                        !state.qr.error.isNullOrBlank() -> {
+                            ErrorBanner(state.qr.error)
+                            Spacer(Modifier.height(10.dp))
+                            SecondaryButton(
+                                text = "查看调试信息",
+                                onClick = { showDebug = true },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                         else -> NoteText("准备中…")
                     }
                     Spacer(Modifier.height(18.dp))
@@ -640,6 +668,10 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    if (showDebug) {
+        DebugInfoDialog(state = state, vm = vm, onDismiss = { showDebug = false })
     }
 }
 

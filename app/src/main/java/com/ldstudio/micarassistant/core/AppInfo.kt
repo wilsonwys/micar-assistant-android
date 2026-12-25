@@ -25,6 +25,16 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.15",
+            commit = "",
+            date = "2026-12-25",
+            changes = listOf(
+                "关于页更新日志移至页面最下方，默认收起，点击后展开查看",
+                "登录与设置页新增调试信息入口：汇总版本、登录态摘要与诊断日志，支持一键复制或分享",
+                "扫码界面新增保存二维码到相册；登录页与设置页扫码弹窗均支持打开登录链接或复制链接登录"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.14",
             commit = "b2d7158",
             date = "2026-12-25",
