@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.8",
-            commit = "PENDING",
+            commit = "77d880f",
             date = "2026-12-25",
             changes = listOf(
                 "登录与同步改为使用本机设备信息：手机型号、Android 版本、系统构建号与本机小米汽车 App 版本",
