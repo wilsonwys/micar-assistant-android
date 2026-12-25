@@ -25,6 +25,16 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.13",
+            commit = "PENDING",
+            date = "2026-12-25",
+            changes = listOf(
+                "地图点击轨迹不再弹出空白框，点击起点/终点改为在地图内气泡显示地点名",
+                "选中行程的补充信息合并到行程列表卡片顶部，不再单独占一张卡片",
+                "更新日志列表限高并支持在卡片内上下滚动"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.12",
             commit = "94dfe45",
             date = "2026-12-25",

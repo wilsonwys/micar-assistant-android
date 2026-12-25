@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -30,6 +31,8 @@ import com.ldstudio.micarassistant.R
 import com.ldstudio.micarassistant.core.AppInfo
 import com.ldstudio.micarassistant.ui.components.InfoGrid
 import com.ldstudio.micarassistant.ui.components.InfoItem
+import com.ldstudio.micarassistant.ui.components.ListCard
+import com.ldstudio.micarassistant.ui.components.ListMaxHeight
 import com.ldstudio.micarassistant.ui.components.MicarCard
 import com.ldstudio.micarassistant.ui.components.NoteText
 import com.ldstudio.micarassistant.ui.components.Pill
@@ -92,35 +95,43 @@ fun AboutScreen() {
             NoteText(AppInfo.PRIVACY)
         }
 
-        MicarCard(modifier = Modifier.fillMaxWidth()) {
-            SectionTitle("更新日志")
-            Spacer(Modifier.height(10.dp))
-            AppInfo.changelog.forEachIndexed { idx, entry ->
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "v${entry.version}",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = c.text,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Pill(entry.date, c.muted, c.surface2)
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "commit ${entry.commit}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                        color = c.accent
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    entry.changes.forEach { change ->
-                        Row(modifier = Modifier.padding(vertical = 2.dp)) {
-                            Text("· ", color = c.accent, style = MaterialTheme.typography.bodyMedium)
-                            Text(change, style = MaterialTheme.typography.bodyMedium, color = c.text2)
+        ListCard(
+            title = "更新日志",
+            meta = "共 ${AppInfo.changelog.size} 个版本" + if (AppInfo.changelog.size > 2) "，上下滑动查看" else ""
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = ListMaxHeight)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                AppInfo.changelog.forEachIndexed { idx, entry ->
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "v${entry.version}",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = c.text,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Pill(entry.date, c.muted, c.surface2)
                         }
-                    }
-                    if (idx < AppInfo.changelog.lastIndex) {
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "commit ${entry.commit}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                            color = c.accent
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        entry.changes.forEach { change ->
+                            Row(modifier = Modifier.padding(vertical = 2.dp)) {
+                                Text("· ", color = c.accent, style = MaterialTheme.typography.bodyMedium)
+                                Text(change, style = MaterialTheme.typography.bodyMedium, color = c.text2)
+                            }
+                        }
+                        if (idx < AppInfo.changelog.lastIndex) {
+                            Spacer(Modifier.height(12.dp))
+                        }
                     }
                 }
             }

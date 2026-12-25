@@ -272,6 +272,8 @@ private fun TripsListTab(state: AppUiState, vm: MainViewModel, data: TripsData) 
         }
     }
     val selectedDetail = details.find { it.tripId == selectedId }
+    // 补充信息优先使用单独拉取的完整详情，未返回时退回列表里的详情数据
+    val selectedFullDetail = state.selectedTripData?.takeIf { it.detail?.tripId == selectedId }?.detail ?: selectedDetail
     LaunchedEffect(selectedId) {
         if (selectedId.isNotBlank() && state.selectedTripData?.detail?.tripId != selectedId && !state.selectedTripLoading) {
             vm.selectTrip(selectedId)
@@ -374,16 +376,38 @@ private fun TripsListTab(state: AppUiState, vm: MainViewModel, data: TripsData) 
             )
         }
         item {
-            TripDetailCard(
-                detail = selectedDetail,
-                loading = state.selectedTripLoading
-            )
-        }
-        item {
             ListCard(
                 title = "行程列表",
                 meta = "共 ${filtered.size} 条" + if (filtered.size > 4) "，上下滑动查看" else ""
             ) {
+                // 选中行程的补充信息（最高车速、能耗、NOA、评分）直接放在列表卡片顶部，不再单独占一张卡片
+                if (selectedDetail != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "选中行程",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = c.muted,
+                            maxLines = 1
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "${TimeUtil.formatDay(selectedDetail.dayKey)} ${TimeUtil.hourMinute(selectedDetail.startTimeRaw)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = c.accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                }
+                TripExtraInfo(detail = selectedFullDetail, loading = state.selectedTripLoading)
+                Spacer(Modifier.height(8.dp))
+                HorizontalDivider(color = c.borderSoft)
+                Spacer(Modifier.height(8.dp))
                 if (filtered.isEmpty()) {
                     NoteText(if (details.isEmpty()) "暂无行程明细，请先同步" else "当前筛选范围内暂无行程")
                 } else {
@@ -662,56 +686,81 @@ private fun TripMapCard(
 }
 
 @Composable
-private fun TripDetailCard(detail: TripDetail?, loading: Boolean) {
-    MicarCard(modifier = Modifier.fillMaxWidth()) {
-        SectionTitle("选中行程详情")
-        Spacer(Modifier.height(8.dp))
-        if (loading && detail == null) {
-            LoadingBox("正在读取行程详情…")
-            return@MicarCard
+private fun TripExtraInfo(detail: TripDetail?, loading: Boolean) {
+    val c = LocalMicarColors.current
+    if (detail == null) {
+        Text(
+            text = if (loading) "正在读取行程详情…" else "暂无行程详情",
+            style = MaterialTheme.typography.labelSmall,
+            color = c.muted,
+            maxLines = 1
+        )
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ExtraMetric("最高车速", fmtNum(detail.maxSpeed, 0), "km/h", Modifier.weight(1f))
+            ExtraMetric("能耗", fmtNum(detail.energyConsumption, 1), "kWh", Modifier.weight(1f))
+            ExtraMetric("NOA 里程", fmtNum(detail.noaKm, 1), "km", Modifier.weight(1f))
         }
-        if (detail == null) {
-            NoteText("暂无行程详情")
-            return@MicarCard
+        if (detail.drivingPerformance.isNotEmpty()) {
+            PerfRow("驾驶评分", detail.drivingPerformance.map { "${it.item} ${it.score}" })
         }
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            InfoGrid(
-                listOf(
-                    InfoItem("开始", detailDateTime(detail.startTimeRaw), maxLines = 2),
-                    InfoItem("结束", detailDateTime(detail.endTimeRaw), maxLines = 2),
-                    InfoItem("起点", detail.startLocation.ifBlank { "—" }, maxLines = 2),
-                    InfoItem("终点", detail.endLocation.ifBlank { "—" }, maxLines = 2),
-                    InfoItem("里程", fmtNum(detail.km, 2), unit = "km"),
-                    InfoItem("时长", fmtNum(detail.minutes, 1), unit = "分钟"),
-                    InfoItem("平均车速", fmtNum(detail.avgSpeed, 1), unit = "km/h"),
-                    InfoItem("最高车速", fmtNum(detail.maxSpeed, 0), unit = "km/h"),
-                    InfoItem("能耗", fmtNum(detail.energyConsumption, 1), unit = "kWh"),
-                    InfoItem("NOA 里程", fmtNum(detail.noaKm, 1), unit = "km")
-                )
+        if (detail.energyPerformance.isNotEmpty()) {
+            PerfRow("能耗构成", detail.energyPerformance.map { "${it.item} ${it.score}%" })
+        }
+    }
+}
+
+@Composable
+private fun ExtraMetric(label: String, value: String, unit: String, modifier: Modifier = Modifier) {
+    val c = LocalMicarColors.current
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(c.surface2)
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+    ) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = c.muted, maxLines = 1)
+        Spacer(Modifier.height(2.dp))
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                value,
+                style = MaterialTheme.typography.titleSmall,
+                color = c.text,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
             )
-            if (detail.drivingPerformance.isNotEmpty()) {
-                PerfRow("驾驶评分", detail.drivingPerformance.map { "${it.item} ${it.score}" })
-            }
-            if (detail.energyPerformance.isNotEmpty()) {
-                PerfRow("能耗构成", detail.energyPerformance.map { "${it.item} ${it.score}%" })
+            if (unit.isNotBlank()) {
+                Spacer(Modifier.width(3.dp))
+                Text(unit, style = MaterialTheme.typography.labelSmall, color = c.muted, maxLines = 1)
             }
         }
     }
 }
 
-private fun detailDateTime(raw: String): String {
-    val full = TimeUtil.formatDateTime(raw)
-    return if (full.length >= 16) "${full.take(10)}\n${full.substring(11, 16)}" else full
-}
-
 @Composable
 private fun PerfRow(title: String, items: List<String>) {
     val c = LocalMicarColors.current
-    Column {
-        Text(title, style = MaterialTheme.typography.labelSmall, color = c.muted)
-        Spacer(Modifier.height(4.dp))
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            title,
+            style = MaterialTheme.typography.labelSmall,
+            color = c.muted,
+            maxLines = 1,
+            modifier = Modifier.width(48.dp)
+        )
+        Spacer(Modifier.width(4.dp))
         Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            modifier = Modifier
+                .weight(1f)
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             items.forEach { item ->

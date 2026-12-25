@@ -10,23 +10,27 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -59,6 +64,7 @@ import com.ldstudio.micarassistant.domain.TrackLine
 import com.ldstudio.micarassistant.domain.TrackPoint
 import com.ldstudio.micarassistant.ui.components.PanelShape
 import com.ldstudio.micarassistant.ui.theme.LocalMicarColors
+import kotlinx.coroutines.delay
 import org.osmdroid.config.Configuration
 import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
 import org.osmdroid.util.BoundingBox
@@ -197,6 +203,14 @@ fun MicarMap(
         return
     }
     var fullscreen by remember { mutableStateOf(false) }
+    // 点击地图起点/终点后在页面内显示地点气泡，几秒后自动消失
+    var markerInfo by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(markerInfo) {
+        if (markerInfo != null) {
+            delay(5000)
+            markerInfo = null
+        }
+    }
     val touchCallback = rememberUpdatedState(onTouchActive)
     // 地图嵌入可滚动页面时，监听地图区域内的按压状态：不消费事件、不干扰地图自身手势，
     // 仅通知页面在地图被按住期间禁用整页滚动，避免拖动地图时页面跟着上下滚动。
@@ -230,6 +244,7 @@ fun MicarMap(
             amapKey = amapKey,
             amapPrivacyAgreed = amapPrivacyAgreed,
             replayPoint = replayPoint,
+            onMarkerClick = { markerInfo = it },
             modifier = interactiveModifier
         )
         if (lines.isEmpty()) {
@@ -255,6 +270,13 @@ fun MicarMap(
                     .padding(horizontal = 10.dp, vertical = 5.dp)
             )
         }
+        markerInfo?.let { info ->
+            MapMarkerBubble(
+                text = info,
+                onDismiss = { markerInfo = null },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
+        }
     }
     if (fullscreen) {
         Dialog(
@@ -268,6 +290,7 @@ fun MicarMap(
                     amapKey = amapKey,
                     amapPrivacyAgreed = amapPrivacyAgreed,
                     replayPoint = replayPoint,
+                    onMarkerClick = { markerInfo = it },
                     modifier = Modifier.fillMaxSize()
                 )
                 if (lines.isEmpty()) {
@@ -292,7 +315,7 @@ fun MicarMap(
                 ) {
                     Text("退出全屏", style = MaterialTheme.typography.labelMedium, color = c.text, maxLines = 1)
                 }
-                if (replayPoint != null) {
+                if (replayPoint != null && markerInfo == null) {
                     Text(
                         text = "轨迹回放中",
                         style = MaterialTheme.typography.labelSmall,
@@ -307,8 +330,52 @@ fun MicarMap(
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     )
                 }
+                markerInfo?.let { info ->
+                    MapMarkerBubble(
+                        text = info,
+                        onDismiss = { markerInfo = null },
+                        modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                    )
+                }
             }
         }
+    }
+}
+
+/** 地图内的地点提示气泡（替代系统通知条），点击气泡可提前关闭 */
+@Composable
+private fun MapMarkerBubble(
+    text: String,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = LocalMicarColors.current
+    val isStart = text.startsWith("起点")
+    Row(
+        modifier = modifier
+            .padding(10.dp)
+            .widthIn(max = 320.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(c.surface.copy(alpha = 0.96f))
+            .border(1.dp, c.border, RoundedCornerShape(10.dp))
+            .clickable(onClick = onDismiss)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(if (isStart) c.start else c.end)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = c.text,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -319,6 +386,7 @@ private fun MicarMapCanvas(
     amapKey: String,
     amapPrivacyAgreed: Boolean,
     replayPoint: TrackPoint?,
+    onMarkerClick: (String) -> Unit,
     modifier: Modifier
 ) {
     val useAmap = mapProvider == "amap" && amapKey.isNotBlank() && amapPrivacyAgreed
@@ -327,12 +395,14 @@ private fun MicarMapCanvas(
             lines = lines,
             amapKey = amapKey,
             replayPoint = replayPoint,
+            onMarkerClick = onMarkerClick,
             modifier = modifier
         )
     } else {
         OSMDroidComposable(
             lines = lines,
             replayPoint = replayPoint,
+            onMarkerClick = onMarkerClick,
             modifier = modifier
         )
     }
@@ -342,11 +412,13 @@ private fun MicarMapCanvas(
 private fun OSMDroidComposable(
     lines: List<TrackLine>,
     replayPoint: TrackPoint?,
+    onMarkerClick: (String) -> Unit,
     modifier: Modifier
 ) {
     val context = LocalContext.current
     val density = context.resources.displayMetrics.density
     val holder = remember { OsmOverlayHolder() }
+    val markerClick = rememberUpdatedState(onMarkerClick)
 
     AndroidView(
         modifier = modifier,
@@ -393,16 +465,22 @@ private fun OSMDroidComposable(
                             poly.outlinePaint.color = AndroidColor.parseColor("#FF6700")
                             poly.outlinePaint.strokeWidth = line.weight * density
                             poly.outlinePaint.alpha = (line.opacity * 255).toInt().coerceIn(0, 255)
+                            // osmdroid 的 Polyline 点击默认会弹出空白 InfoWindow，这里消费掉点击事件
+                            poly.setOnClickListener { _, _, _ -> true }
                             map.overlays.add(poly)
                             holder.geometryOverlays.add(poly)
                         }
                         val startTitle = if (line.startLabel.isBlank()) "起点" else "起点：${line.startLabel}"
                         val endTitle = if (line.endLabel.isBlank()) "终点" else "终点：${line.endLabel}"
-                        val startMarker = newOsmMarker(map, line.start, startTitle, "#2F7CF6", ENDPOINT_DOT_DP)
+                        val startMarker = newOsmMarker(map, line.start, startTitle, "#2F7CF6", ENDPOINT_DOT_DP) {
+                            markerClick.value(it)
+                        }
                         map.overlays.add(startMarker)
                         holder.geometryOverlays.add(startMarker)
                         if (!samePoint(line.end, line.start)) {
-                            val endMarker = newOsmMarker(map, line.end, endTitle, "#E5484D", ENDPOINT_DOT_DP)
+                            val endMarker = newOsmMarker(map, line.end, endTitle, "#E5484D", ENDPOINT_DOT_DP) {
+                                markerClick.value(it)
+                            }
                             map.overlays.add(endMarker)
                             holder.geometryOverlays.add(endMarker)
                         }
@@ -422,7 +500,7 @@ private fun OSMDroidComposable(
                     if (holder.lastReplay != rp) {
                         val marker = holder.replayMarker
                         if (marker == null) {
-                            val created = newOsmMarker(map, rp, "回放位置", "#00B8A9", 22)
+                            val created = newOsmMarker(map, rp, "回放位置", "#00B8A9", 22) { markerClick.value(it) }
                             map.overlays.add(created)
                             holder.replayMarker = created
                         } else {
@@ -472,7 +550,8 @@ private fun newOsmMarker(
     p: TrackPoint,
     title: String,
     color: String,
-    sizeDp: Int
+    sizeDp: Int,
+    onClick: (String) -> Unit
 ): Marker {
     val marker = Marker(map)
     marker.position = GeoPoint(p.lat, p.lng)
@@ -484,9 +563,7 @@ private fun newOsmMarker(
     marker.title = title
     marker.setOnMarkerClickListener { m, _ ->
         val text = m.title
-        if (!text.isNullOrBlank()) {
-            Toast.makeText(map.context, text, Toast.LENGTH_SHORT).show()
-        }
+        if (!text.isNullOrBlank()) onClick(text)
         true
     }
     return marker
@@ -497,12 +574,14 @@ private fun AMapComposable(
     lines: List<TrackLine>,
     amapKey: String,
     replayPoint: TrackPoint?,
+    onMarkerClick: (String) -> Unit,
     modifier: Modifier
 ) {
     val context = LocalContext.current
     val dark = LocalMicarColors.current.isDark
     val density = context.resources.displayMetrics.density
     val holder = remember { AMapOverlayHolder() }
+    val markerClick = rememberUpdatedState(onMarkerClick)
     val lifecycleOwner = LocalLifecycleOwner.current
     val lifecycle = lifecycleOwner.lifecycle
 
@@ -568,11 +647,11 @@ private fun AMapComposable(
                 map.mapType = if (dark) AMap.MAP_TYPE_NIGHT else AMap.MAP_TYPE_NORMAL
                 map.setOnMarkerClickListener { marker ->
                     val text = marker.title
-                    if (!text.isNullOrBlank()) {
-                        Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
-                    }
+                    if (!text.isNullOrBlank()) markerClick.value(text)
                     true
                 }
+                // 点击轨迹线不做任何弹窗
+                map.setOnPolylineClickListener { }
 
                 val key = linesKey(lines)
                 if (key != holder.geometryKey) {
