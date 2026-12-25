@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.23",
-            commit = "待回填",
+            commit = "a74b3ba",
             date = "2026-12-26",
             changes = listOf(
                 "累计里程曲线重写手势：区分纵向滚动与横向操作，滑动图表时不再与页面滚动冲突",
