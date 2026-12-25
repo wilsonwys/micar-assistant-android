@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.22",
-            commit = "待回填",
+            commit = "122469c",
             date = "2026-12-26",
             changes = listOf(
                 "平均电耗一行显示；累计里程曲线加横竖网格与双指缩放，图表移至总览底部",
