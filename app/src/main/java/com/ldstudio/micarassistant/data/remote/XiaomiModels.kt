@@ -16,9 +16,9 @@ data class XiaomiAuth(
     val mobileId: String = "",
     /** 备用 cUserId 候选（lp 响应 / 最终回调 Cookie / 响应体），401 时逐个尝试 */
     val cUserIdAlt: List<String> = emptyList(),
-    /** 从设备列表取到的手机 App 设备号，续期时优先使用 */
+    /** 历史字段（早期版本保存的小米汽车 App 设备号），仅兼容旧凭据，当前不再使用 */
     val phoneDeviceId: String = "",
-    /** 是否已调用过 loginDevice 注册设备会话 */
+    /** 历史字段（是否调用过 loginDevice），仅兼容旧凭据，当前不再使用 */
     val deviceRegistered: Boolean = false
 )
 

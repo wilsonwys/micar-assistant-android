@@ -1,7 +1,6 @@
 package com.ldstudio.micarassistant.data.remote
 
 import com.ldstudio.micarassistant.core.Constants
-import com.ldstudio.micarassistant.core.DeviceProfile
 import com.ldstudio.micarassistant.core.Diag
 import com.ldstudio.micarassistant.core.arr
 import com.ldstudio.micarassistant.core.long
@@ -134,7 +133,7 @@ class XiaomiClient(
     }
 
     private fun passportHeaders(deviceId: String): Map<String, String> = mapOf(
-        "User-Agent" to DeviceProfile.passportUa,
+        "User-Agent" to Constants.UA_PASSPORT,
         "Content-Type" to "application/x-www-form-urlencoded",
         "Accept" to "*/*",
         "Cookie" to "deviceId=$deviceId"
@@ -159,8 +158,8 @@ class XiaomiClient(
             .toString()
 
     suspend fun qrInit(): QrInit {
-        // 使用本机固定设备号，并在设备列表中优先匹配本机，与真实手机登录一致
-        val deviceId = DeviceProfile.localDeviceId()
+        // 与网页版一致：每次扫码生成独立的随机设备号，不复用本机设备号，也不使用小米汽车 App 的设备号
+        val deviceId = "an_" + UUID.randomUUID().toString().replace("-", "")
         val url = buildQrInitUrl(System.currentTimeMillis())
         val req = Request.Builder().url(url).get().apply {
             passportHeaders(deviceId).forEach { (k, v) -> header(k, v) }
@@ -172,8 +171,7 @@ class XiaomiClient(
             val qr = d.str("qr") ?: ""
             val loginUrl = d.str("loginUrl") ?: ""
             val timeout = d.long("timeout")?.toInt() ?: 300
-            Diag.log("QR", "qrInit ok timeout=$timeout hasQr=${qr.isNotBlank()} hasLoginUrl=${loginUrl.isNotBlank()}")
-            Diag.log("DEVICE", DeviceProfile.summary())
+            Diag.log("QR", "qrInit ok timeout=$timeout hasQr=${qr.isNotBlank()} hasLoginUrl=${loginUrl.isNotBlank()} device=${Diag.brief(deviceId)}")
             return QrInit(qr = qr, loginUrl = loginUrl, lp = lp, timeout = timeout, deviceId = deviceId)
         }
     }
@@ -205,7 +203,7 @@ class XiaomiClient(
         val loc = getFollow(
             location,
             mapOf(
-                "User-Agent" to DeviceProfile.passportUa,
+                "User-Agent" to Constants.UA_PASSPORT,
                 "Content-Type" to "application/x-www-form-urlencoded",
                 "Accept" to "*/*"
             ),
@@ -279,11 +277,12 @@ class XiaomiClient(
             .addQueryParameter("_locale", "zh_CN")
             .build()
             .toString()
-        // 续期绑定设备：优先使用设备列表里的手机 App 设备号，没有则回退登录会话设备号
-        val refreshDeviceId = auth.phoneDeviceId.ifBlank { auth.deviceId }
+        // 与网页版一致：续期只使用本次扫码生成的独立设备号。
+        // 不能用账号设备列表里小米汽车 App 的设备号续期，否则同设备同账号会话会被替换，把小米汽车 App 顶下线。
+        val refreshDeviceId = auth.deviceId
         val cookie = "passToken=${auth.passToken}; userId=${auth.userId}; deviceId=$refreshDeviceId"
         val headers = mapOf(
-            "User-Agent" to DeviceProfile.passportUa,
+            "User-Agent" to Constants.UA_PASSPORT,
             "Content-Type" to "application/x-www-form-urlencoded",
             "Accept" to "*/*",
             "Cookie" to cookie
@@ -335,86 +334,11 @@ class XiaomiClient(
         )
     }
 
-    /** 查询小米账号设备列表，取手机 App 的设备号（续期 token 绑定该设备） */
-    suspend fun fetchPhoneDeviceId(auth: XiaomiAuth): String {
-        if (auth.passToken.isBlank() || auth.userId.isBlank()) return ""
-        return try {
-            val url = "https://account.xiaomi.com/v3/device/user/list".toHttpUrl().newBuilder()
-                .addQueryParameter("userId", auth.userId)
-                .addQueryParameter("page", "1")
-                .addQueryParameter("pageSize", "20")
-                .addQueryParameter("_locale", "zh_CN")
-                .build()
-                .toString()
-            val headers = mapOf(
-                "User-Agent" to DeviceProfile.passportUa,
-                "Accept" to "*/*",
-                "Cookie" to "passToken=${auth.passToken}; userId=${auth.userId}; deviceId=${auth.deviceId}"
-            )
-            val res = getFollow(url, headers)
-            val d = runCatching { parseJsonObject(res.body) }.getOrNull() ?: return ""
-            val records = d.obj("data")?.arr("records") ?: d.arr("records") ?: return ""
-            val entries = records.filterIsInstance<JsonObject>()
-            val ids = entries.mapNotNull { it.str("deviceId")?.takeIf { s -> s.isNotBlank() } }
-            // 优先选择设备列表中型号与本机匹配的设备（即本机已安装的小米汽车 App 设备号）
-            val selfMatch = entries.firstOrNull { rec ->
-                val id = rec.str("deviceId") ?: return@firstOrNull false
-                if (id == auth.deviceId || !id.startsWith("an_")) return@firstOrNull false
-                listOfNotNull(rec.str("modelName"), rec.str("model"), rec.str("deviceName"))
-                    .any { DeviceProfile.matchesDeviceName(it) }
-            }?.str("deviceId")
-            val pick = selfMatch
-                ?: ids.firstOrNull { it != auth.deviceId && it.startsWith("an_") }
-                ?: ids.firstOrNull { it != auth.deviceId }
-                ?: ""
-            Diag.log(
-                "AUTH",
-                "deviceList status=${res.status} count=${ids.size} selfMatch=${Diag.brief(selfMatch)} pick=${Diag.brief(pick)}"
-            )
-            pick
-        } catch (e: Exception) {
-            Diag.log("AUTH", "deviceList 失败 ${e.message}")
-            ""
-        }
-    }
-
-    /** 注册设备会话（部分 ICCC 接口要求先 loginDevice） */
-    suspend fun loginDevice(auth: XiaomiAuth): Boolean {
-        return try {
-            val resp = apiCall(
-                "/clientbusiness/IcccUserDeviceService/loginDevice",
-                buildJsonObject {
-                    put(
-                        "infoBoxGroups",
-                        buildJsonArray {
-                            listOf("interact", "notice", "car", "chosen").forEach { add(JsonPrimitive(it)) }
-                        }
-                    )
-                    put("pushType", "")
-                    put("regId", "")
-                    put("supportDuration", 1)
-                    put("deviceAppVersion", DeviceProfile.appVersion)
-                    put("deviceModel", DeviceProfile.model)
-                    put("deviceOsType", "android")
-                    put("deviceOsVersion", DeviceProfile.buildDisplay)
-                    put("deviceVendor", DeviceProfile.deviceVendor)
-                },
-                auth
-            )
-            val ok = (resp.long("code") ?: 0L) == 0L
-            Diag.log("AUTH", "loginDevice code=${resp.str("code")} ok=$ok")
-            ok
-        } catch (e: Exception) {
-            Diag.log("AUTH", "loginDevice 失败 ${e.message}")
-            false
-        }
-    }
-
     suspend fun apiCall(path: String, body: JsonObject, auth: XiaomiAuth): JsonObject {
         val cUserId = auth.xiaomiUserId.ifBlank { auth.cUserId }
         if (auth.serviceToken.isBlank()) throw NotBoundException()
         if (cUserId.isBlank()) throw XiaomiException("缺少 cUserId，请重新扫码绑定设备")
-        val mobileId = auth.mobileId.ifBlank { auth.phoneDeviceId.ifBlank { auth.deviceId } }
+        val mobileId = auth.mobileId.ifBlank { auth.deviceId }
         val cookie = buildList {
             add("serviceToken=${auth.serviceToken}")
             add("cUserId=$cUserId")
@@ -428,7 +352,7 @@ class XiaomiClient(
             .url(Constants.ICCC_BASE + path)
             .post(body.toString().toRequestBody(media))
             .header("Content-Type", "application/json; charset=UTF-8")
-            .header("User-Agent", DeviceProfile.HTTP_UA)
+            .header("User-Agent", Constants.UA_HTTP)
             .header("Accept", "application/json, text/plain, */*")
             .header("Accept-Language", "zh-CN")
             .header("Cookie", cookie)
@@ -436,13 +360,13 @@ class XiaomiClient(
             .header("request-source", "app")
             .header("mobileid", mobileId)
             .header("deviceostype", "android")
-            .header("devicevendor", DeviceProfile.deviceVendor)
-            .header("devicemodel", DeviceProfile.model)
-            .header("deviceosversion", DeviceProfile.buildDisplay)
-            .header("androidsdkversion", DeviceProfile.androidSdk)
-            .header("deviceappversion", DeviceProfile.appVersion)
-            .header("deviceappversionname", DeviceProfile.appVersion)
-            .header("deviceappversioncode", DeviceProfile.appVersionCode)
+            .header("devicevendor", "Xiaomi")
+            .header("devicemodel", Constants.DEVICE_MODEL)
+            .header("deviceosversion", Constants.DEVICE_OS_VERSION)
+            .header("androidsdkversion", Constants.ANDROID_SDK)
+            .header("deviceappversion", Constants.APP_VERSION)
+            .header("deviceappversionname", Constants.APP_VERSION)
+            .header("deviceappversioncode", Constants.APP_VERSION_CODE)
             .header("devicereleasechannel", "1")
             .header("devicepackagetype", "1")
             .build()

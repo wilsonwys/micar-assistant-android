@@ -8,7 +8,7 @@ object Constants {
     const val APP_PACKAGE = "com.mi.car.mobile"
 
     const val UA_HTTP = "Runner/25121723 CFNetwork/3860.300.31 Darwin/25.2.0"
-    // 业务接口设备信息（与登录 UA 中的设备保持一致，对齐公开实现 xiaomicartoken / micar_homeassistant）
+    // 固定模拟设备信息与 UA（与网页版一致，不读取本机设备信息，避免与同机小米汽车 App 登录冲突）
     const val DEVICE_MODEL = "25128PNA1C"
     const val DEVICE_OS_VERSION = "BP2A.250605.031.A3"
     const val ANDROID_SDK = "36"

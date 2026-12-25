@@ -498,7 +498,8 @@ class SyncEngine(
      * 由 WorkManager 继续排程。返回 completed=true 表示这一轮增量检查已跑完。
      *
      * 默认直接使用现有 serviceToken（扫码刚拿到的 token 优先）；遇到 401 时再走恢复阶梯：
-     * loginDevice → 设备列表补设备号 → 带 clientSign 静默续期 → 逐个尝试备用 cUserId。
+     * 用本次扫码的独立设备号带 clientSign 静默续期 → 逐个尝试备用 cUserId。
+     * 不查询/不使用账号设备列表里小米汽车 App 的设备号，避免与同机小米汽车 App 互相顶掉登录。
      */
     suspend fun runSync(
         maxSteps: Int = 1000,
@@ -580,32 +581,12 @@ class SyncEngine(
         }
 
         var cur = current
-        // 1) 调用 loginDevice 注册设备会话（公开参考实现称部分 ICCC 接口需要先注册）
-        if (!cur.deviceRegistered) {
-            val ok = client.loginDevice(cur)
-            cur = cur.copy(deviceRegistered = true)
-            credentials.save(cur)
-            if (ok) add(cur)
-        }
-        // 2) 设备列表取手机 App 设备号，供续期绑定
-        if (cur.phoneDeviceId.isBlank()) {
-            val pid = client.fetchPhoneDeviceId(cur)
-            if (pid.isNotBlank()) {
-                cur = cur.copy(phoneDeviceId = pid)
-                credentials.save(cur)
-                add(cur)
-            }
-        }
-        // 3) 带 clientSign 的静默续期
+        // 1) 带 clientSign 的静默续期（只使用本次扫码设备号，与网页版一致）
         val refreshed = try {
             val r = client.refreshAuth(cur)
             val mergedAlt = (cur.cUserIdAlt + r.cUserIdAlt + listOfNotNull(cur.cUserId, r.cUserId))
                 .filter { it.isNotBlank() }.distinct()
-            r.copy(
-                cUserIdAlt = mergedAlt,
-                phoneDeviceId = r.phoneDeviceId.ifBlank { cur.phoneDeviceId },
-                deviceRegistered = cur.deviceRegistered
-            )
+            r.copy(cUserIdAlt = mergedAlt)
         } catch (e: Exception) {
             Diag.log("AUTH", "refresh 失败 ${e.message}")
             null
@@ -618,7 +599,7 @@ class SyncEngine(
             add(refreshed)
             cur = refreshed
         }
-        // 4) 备用 cUserId 候选（lp 响应 / 回调 Cookie / 响应体）
+        // 2) 备用 cUserId 候选（lp 响应 / 回调 Cookie / 响应体）
         val alts = (cur.cUserIdAlt + original.cUserIdAlt +
             listOfNotNull(original.cUserId, original.xiaomiUserId, cur.cUserId, cur.xiaomiUserId))
             .filter { it.isNotBlank() }.distinct()
