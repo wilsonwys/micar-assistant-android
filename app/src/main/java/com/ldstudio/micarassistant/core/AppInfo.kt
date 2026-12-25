@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.20",
-            commit = "待回填",
+            commit = "7c2d48a",
             date = "2026-12-26",
             changes = listOf(
                 "设备号不再每次扫码随机：留空或点「沿用上次设备」复用上次设备号，仅首次无历史设备号时自动生成",
