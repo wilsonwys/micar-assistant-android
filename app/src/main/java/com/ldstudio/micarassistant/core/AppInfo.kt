@@ -25,6 +25,15 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.11",
+            commit = "PENDING",
+            date = "2026-12-25",
+            changes = listOf(
+                "充电记录列表限高并在卡片内独立滚动",
+                "统一列表、图表、地图与卡片的圆角、内边距、标题间距和配色样式"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.10",
             commit = "b361ec5",
             date = "2026-12-25",

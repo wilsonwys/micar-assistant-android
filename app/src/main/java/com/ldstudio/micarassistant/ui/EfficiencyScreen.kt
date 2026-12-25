@@ -92,7 +92,7 @@ private fun EfficiencyContent(state: AppUiState, data: EfficiencyData, onOpenTri
         item {
             MicarCard(modifier = Modifier.fillMaxWidth()) {
                 SectionTitle("月度里程趋势（km）")
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
                 BarChart(items = bars, unit = " km")
             }
         }

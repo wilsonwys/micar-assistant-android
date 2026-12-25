@@ -3,10 +3,12 @@ package com.ldstudio.micarassistant.ui
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
@@ -35,6 +37,8 @@ import com.ldstudio.micarassistant.ui.components.ErrorBanner
 import com.ldstudio.micarassistant.ui.components.FilterChipButton
 import com.ldstudio.micarassistant.ui.components.KpiGrid
 import com.ldstudio.micarassistant.ui.components.KpiItem
+import com.ldstudio.micarassistant.ui.components.ListCard
+import com.ldstudio.micarassistant.ui.components.ListMaxHeight
 import com.ldstudio.micarassistant.ui.components.LoadingBox
 import com.ldstudio.micarassistant.ui.components.MicarCard
 import com.ldstudio.micarassistant.ui.components.NoteText
@@ -91,7 +95,7 @@ private fun ChargingContent(state: AppUiState, data: ChargingData) {
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (!state.globalError.isNullOrBlank()) {
@@ -120,15 +124,30 @@ private fun ChargingContent(state: AppUiState, data: ChargingData) {
         item {
             MicarCard(modifier = Modifier.fillMaxWidth()) {
                 SectionTitle("月度充电电量（kWh）")
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
                 BarChart(items = byMonth, unit = " kWh")
             }
         }
-        if (shown.isEmpty()) {
-            item { EmptyBox("暂无充电记录，请先同步") }
-        } else {
-            items(shown, key = { it.chargeId.ifBlank { "${it.startTime}_${it.energy}" } }) { rec ->
-                ChargeCard(rec)
+        item {
+            ListCard(
+                title = "充电记录",
+                meta = if (shown.isEmpty()) null else "共 ${shown.size} 条" + if (shown.size > 4) "，上下滑动查看" else ""
+            ) {
+                if (shown.isEmpty()) {
+                    NoteText("暂无充电记录，请先同步")
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = ListMaxHeight),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(vertical = 2.dp)
+                    ) {
+                        items(shown, key = { it.chargeId.ifBlank { "${it.startTime}_${it.energy}" } }) { rec ->
+                            ChargeCard(rec)
+                        }
+                    }
+                }
             }
         }
         item {

@@ -41,10 +41,10 @@ object DeviceProfile {
         (get.invoke(null, name, "") as? String)?.trim()?.takeIf { it.isNotEmpty() }
     }.getOrNull()
 
-    /** 机型型号（如 Redmi K100 的 Build.MODEL） */
+    /** 机型型号（读取本机 Build.MODEL，不固定机型） */
     val model: String by lazy { clean(Build.MODEL, Constants.DEVICE_MODEL, 48) }
 
-    /** 厂商（小米/Redmi 设备按接口约定上报 Xiaomi） */
+    /** 厂商（小米/红米设备按接口约定上报 Xiaomi） */
     val deviceVendor: String by lazy {
         val manufacturer = clean(Build.MANUFACTURER, "Xiaomi", 32)
         if (manufacturer.contains("xiaomi", true) || manufacturer.contains("redmi", true) ||
@@ -69,7 +69,7 @@ object DeviceProfile {
             ?.trim()?.takeIf { it.isNotEmpty() }
     }.getOrNull()
 
-    /** 营销名（如 Redmi K100），用于护照 UA 与设备列表匹配；取不到时退回型号 */
+    /** 营销名（读取本机系统属性），用于护照 UA 与设备列表匹配；取不到时退回型号 */
     val marketName: String by lazy {
         listOf("ro.product.marketname", "ro.product.odm.marketname", "ro.product.vendor.marketname")
             .mapNotNull { systemProp(it) }

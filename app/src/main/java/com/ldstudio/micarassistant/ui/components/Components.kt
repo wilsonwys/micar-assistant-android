@@ -39,15 +39,24 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ldstudio.micarassistant.ui.theme.LocalMicarColors
 
+/** 统一卡片圆角（外层 MicarCard） */
+val CardShape = RoundedCornerShape(16.dp)
+
+/** 统一内嵌面板圆角（地图、图表、子卡片） */
+val PanelShape = RoundedCornerShape(12.dp)
+
+/** 列表卡片内部滚动区域统一最大高度 */
+val ListMaxHeight = 360.dp
+
 @Composable
 fun MicarCard(
     modifier: Modifier = Modifier,
-    padding: Dp = 14.dp,
+    padding: Dp = 12.dp,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val c = LocalMicarColors.current
-    val shape = RoundedCornerShape(16.dp)
+    val shape = CardShape
     if (onClick != null) {
         Surface(
             modifier = modifier.clip(shape).clickable(onClick = onClick),
@@ -66,6 +75,21 @@ fun MicarCard(
         ) {
             Column(modifier = Modifier.padding(padding), content = content)
         }
+    }
+}
+
+/** 列表类卡片：统一卡片内边距、标题行与标题下方 8dp 间距，列表内容超出一屏时在卡片内滚动 */
+@Composable
+fun ListCard(
+    title: String,
+    meta: String? = null,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    MicarCard(modifier = modifier.fillMaxWidth(), padding = 12.dp) {
+        SectionTitle(title, meta)
+        Spacer(Modifier.height(8.dp))
+        content()
     }
 }
 
@@ -211,7 +235,7 @@ fun InfoCard(
     }
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(PanelShape)
             .background(c.surface2)
             .heightIn(min = 58.dp)
             .padding(horizontal = 10.dp, vertical = 9.dp)

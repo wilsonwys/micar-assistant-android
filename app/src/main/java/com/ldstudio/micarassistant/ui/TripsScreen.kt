@@ -66,6 +66,8 @@ import com.ldstudio.micarassistant.ui.components.InfoGrid
 import com.ldstudio.micarassistant.ui.components.InfoItem
 import com.ldstudio.micarassistant.ui.components.KpiGrid
 import com.ldstudio.micarassistant.ui.components.KpiItem
+import com.ldstudio.micarassistant.ui.components.ListCard
+import com.ldstudio.micarassistant.ui.components.ListMaxHeight
 import com.ldstudio.micarassistant.ui.components.LoadingBox
 import com.ldstudio.micarassistant.ui.components.MicarCard
 import com.ldstudio.micarassistant.ui.components.NoteText
@@ -378,19 +380,17 @@ private fun TripsListTab(state: AppUiState, vm: MainViewModel, data: TripsData) 
             )
         }
         item {
-            MicarCard(modifier = Modifier.fillMaxWidth(), padding = 12.dp) {
-                SectionTitle(
-                    "行程列表",
-                    meta = "共 ${filtered.size} 条" + if (filtered.size > 4) "，上下滑动查看" else ""
-                )
-                Spacer(Modifier.height(6.dp))
+            ListCard(
+                title = "行程列表",
+                meta = "共 ${filtered.size} 条" + if (filtered.size > 4) "，上下滑动查看" else ""
+            ) {
                 if (filtered.isEmpty()) {
                     NoteText(if (details.isEmpty()) "暂无行程明细，请先同步" else "当前筛选范围内暂无行程")
                 } else {
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 380.dp),
+                            .heightIn(max = ListMaxHeight),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(vertical = 2.dp)
                     ) {
@@ -988,11 +988,11 @@ private fun FootprintTab(state: AppUiState, data: TripsData) {
                             )
                         }
                     }
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(8.dp))
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 340.dp)
+                            .heightIn(max = ListMaxHeight)
                             .verticalScroll(dayScroll)
                     ) {
                         filteredDays.forEachIndexed { idx, d ->
@@ -1013,19 +1013,17 @@ private fun FootprintTab(state: AppUiState, data: TripsData) {
             }
         }
         item {
-            MicarCard(modifier = Modifier.fillMaxWidth(), padding = 12.dp) {
-                SectionTitle(
-                    "常去地点",
-                    meta = if (places.isNotEmpty()) "共 ${places.size} 处" + if (places.size > 5) "，上下滑动查看" else "" else null
-                )
-                Spacer(Modifier.height(6.dp))
+            ListCard(
+                title = "常去地点",
+                meta = if (places.isNotEmpty()) "共 ${places.size} 处" + if (places.size > 5) "，上下滑动查看" else "" else null
+            ) {
                 if (places.isEmpty()) {
                     NoteText("暂无地点数据")
                 } else {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 220.dp)
+                            .heightIn(max = ListMaxHeight)
                             .verticalScroll(placesScroll)
                     ) {
                         places.forEachIndexed { idx, entry ->

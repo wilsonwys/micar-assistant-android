@@ -127,7 +127,7 @@ private fun DashboardContent(data: DashboardData, state: AppUiState) {
     // 月度里程趋势
     MicarCard(modifier = Modifier.fillMaxWidth()) {
         SectionTitle("月度里程趋势（km）")
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(8.dp))
         val bars = data.months.map { m ->
             val label = if (m.month.length >= 6) "${m.month.substring(2, 4)}/${m.month.substring(4, 6)}" else m.month
             label to (m.monthMileage ?: 0.0)

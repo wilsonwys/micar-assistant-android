@@ -3,6 +3,7 @@ package com.ldstudio.micarassistant.ui.components
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
@@ -22,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -71,10 +74,14 @@ fun MileageChart(data: MileageData, modifier: Modifier = Modifier) {
         return (ratio * (all.size - 1)).roundToInt().coerceIn(0, all.lastIndex)
     }
 
+    // 图表统一使用圆角 12dp 的浅色内嵌面板，总高 212dp（面板内绘图区 200dp）
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(200.dp)
+            .height(212.dp)
+            .clip(PanelShape)
+            .background(c.surface2)
+            .padding(6.dp)
             .pointerInput(all.size) {
                 detectTapGestures { off ->
                     selected = indexForX(off.x, size.width.toFloat())
@@ -222,7 +229,7 @@ fun MileageChart(data: MileageData, modifier: Modifier = Modifier) {
                 val tipSub = Paint().apply {
                     isAntiAlias = true
                     color = c.text2.toArgb()
-                    textSize = 9.sp.toPx()
+                    textSize = 10.sp.toPx()
                 }
                 val padX = 8.dp.toPx()
                 val padY = 6.dp.toPx()
@@ -278,7 +285,13 @@ fun BarChart(
     }
     val density = LocalDensity.current
     val scrollState = rememberScrollState()
-    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(PanelShape)
+            .background(c.surface2)
+            .padding(6.dp)
+    ) {
         val minSlot = 46.dp
         val contentWidth = maxOf(maxWidth, minSlot * list.size)
         // 月份较多时默认滚到最新（最右侧）
@@ -296,7 +309,7 @@ fun BarChart(
             Canvas(
                 modifier = Modifier
                     .width(contentWidth)
-                    .height(180.dp)
+                    .height(200.dp)
             ) {
                 val w = size.width
                 val h = size.height
@@ -312,12 +325,12 @@ fun BarChart(
                 val labelPaint = Paint().apply {
                     isAntiAlias = true
                     color = c.muted.toArgb()
-                    textSize = 9.sp.toPx()
+                    textSize = 10.sp.toPx()
                 }
                 val valuePaint = Paint().apply {
                     isAntiAlias = true
                     color = c.text2.toArgb()
-                    textSize = 9.sp.toPx()
+                    textSize = 10.sp.toPx()
                 }
                 for (i in 0..2) {
                     val gy = top + chartH * i / 2f

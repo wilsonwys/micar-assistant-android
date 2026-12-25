@@ -57,6 +57,7 @@ import com.amap.api.maps.model.MarkerOptions
 import com.amap.api.maps.model.PolylineOptions
 import com.ldstudio.micarassistant.domain.TrackLine
 import com.ldstudio.micarassistant.domain.TrackPoint
+import com.ldstudio.micarassistant.ui.components.PanelShape
 import com.ldstudio.micarassistant.ui.theme.LocalMicarColors
 import org.osmdroid.config.Configuration
 import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
@@ -187,7 +188,7 @@ fun MicarMap(
     onTouchActive: ((Boolean) -> Unit)? = null
 ) {
     val c = LocalMicarColors.current
-    val shape = RoundedCornerShape(12.dp)
+    val shape = PanelShape
     val boxModifier = modifier.fillMaxWidth().height(height.dp).clip(shape).background(c.surface2)
     if (!mapEnabled) {
         Box(boxModifier, contentAlignment = Alignment.Center) {
