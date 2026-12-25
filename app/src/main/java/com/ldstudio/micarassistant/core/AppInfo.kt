@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.19",
-            commit = "",
+            commit = "2bb539c",
             date = "2026-12-26",
             changes = listOf(
                 "扫码成功后优先列出账号常用设备供选择，可选当前登录小米汽车 App 的手机以同一设备身份绑定",
