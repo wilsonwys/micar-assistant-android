@@ -25,6 +25,7 @@ import com.ldstudio.micarassistant.data.remote.XiaomiAuth
 import com.ldstudio.micarassistant.data.settings.UserSettings
 import com.ldstudio.micarassistant.data.settings.pickLastUsedDeviceId
 import com.ldstudio.micarassistant.data.settings.pickPreferredDeviceId
+import com.ldstudio.micarassistant.data.sync.SyncScheduler
 import com.ldstudio.micarassistant.data.sync.SyncUiState
 import com.ldstudio.micarassistant.domain.ChargingData
 import com.ldstudio.micarassistant.domain.DashboardData
@@ -124,6 +125,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val bound = syncEngine.hasAuth()
             val hasLocal = runCatching { repo.countAll() > 0 }.getOrDefault(false)
             _state.update { it.copy(bound = bound, hasLocalData = hasLocal, bootLoading = false) }
+            // 上次手动同步被断网/杀进程打断，或从旧版升级遗留未修复游标：挂后台任务自动续跑补全
+            val pending = bound && runCatching { syncEngine.hasPendingWork() }.getOrDefault(false)
+            if (pending) {
+                runCatching { SyncScheduler.enqueueBackfill(getApplication<Application>()) }
+            }
             // 未登录但有本地历史数据时同样加载，登录态失效也能继续查看
             if (bound || hasLocal) {
                 loadDashboardInternal()

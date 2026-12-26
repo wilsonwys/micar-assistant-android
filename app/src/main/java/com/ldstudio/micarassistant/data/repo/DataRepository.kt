@@ -106,11 +106,11 @@ class DataRepository(
     }
 
     suspend fun loadDetails(limit: Int = 2000): List<TripDetail> {
-        return rawDao.bySource(Sources.TRIP_DETAIL, limit).mapNotNull { row ->
+        return sortTripDetails(rawDao.bySource(Sources.TRIP_DETAIL, limit).mapNotNull { row ->
             val obj = parseObj(row.rawJson) ?: return@mapNotNull null
             val parsed = DataParsers.parseTripDetail(obj)
             if (parsed.tripId.isBlank()) parsed.copy(tripId = row.bizKey) else parsed
-        }.sortedByDescending { it.startTime ?: 0L }.distinctBy { it.tripId }
+        })
     }
 
     private suspend fun loadSlimTracks(limit: Int = 2000): Map<String, List<TrackPoint>> {
@@ -310,3 +310,11 @@ class DataRepository(
         db.syncStateDao().clear()
     }
 }
+
+/** 行程详情按出发时间倒序（缺开始时间时回退结束时间，仍缺失排最后）；同刻按结束时间、tripId 稳定排序并去重 */
+internal fun sortTripDetails(list: List<TripDetail>): List<TripDetail> =
+    list.sortedWith(
+        compareByDescending<TripDetail> { it.startTime ?: it.endTime ?: Long.MIN_VALUE }
+            .thenByDescending { it.endTime ?: Long.MIN_VALUE }
+            .thenByDescending { it.tripId }
+    ).distinctBy { it.tripId }

@@ -61,8 +61,48 @@ data class SyncCursor(
     val lastRun: Long? = null,
     val lastOk: Long? = null,
     val lastError: String? = null,
-    val records: Int = 0
+    val records: Int = 0,
+    /** 游标修复版本：低于当前值的旧版游标会在下次同步前重置为完整巡检，修复历史缺失与陈旧缓存 */
+    val repairVersion: Int = 0
 )
+
+/** 当前游标修复版本，升级后自动清理旧版残留的 emptyDays/pending 状态并跑一轮完整巡检 */
+internal const val CURSOR_REPAIR_VERSION = 1
+
+/** 旧版游标没有 repairVersion，升级后重置为完整巡检并清空陈旧缓存；当前版本原样返回 */
+internal fun normalizeCursor(c: SyncCursor): SyncCursor {
+    if (c.repairVersion >= CURSOR_REPAIR_VERSION) return c
+    return c.copy(
+        phase = SyncPhases.CARS,
+        monthIdx = 0,
+        chargeIdx = 0,
+        doneChargeMonths = emptyList(),
+        activeDays = emptyList(),
+        dayIdx = 0,
+        pendingTrips = emptyList(),
+        emptyDays = emptyList(),
+        tripAttempts = emptyMap(),
+        skippedTrips = emptyMap(),
+        repairVersion = CURSOR_REPAIR_VERSION,
+        lastError = null
+    )
+}
+
+/** 月度统计已确认有里程的活跃日不应再被 emptyDays 跳过 */
+internal fun clearActiveFromEmptyDays(emptyDays: List<String>, activeDays: List<String>): List<String> {
+    if (emptyDays.isEmpty() || activeDays.isEmpty()) return emptyDays
+    val active = activeDays.toSet()
+    return emptyDays.filter { it !in active }
+}
+
+/** 是否存在未完成的同步进度或待修复的旧版游标（用于进程被杀后自动续跑） */
+internal fun cursorNeedsWork(c: SyncCursor): Boolean =
+    c.repairVersion < CURSOR_REPAIR_VERSION ||
+        c.phase != SyncPhases.CARS ||
+        c.pendingTrips.isNotEmpty() ||
+        c.monthIdx > 0 ||
+        c.chargeIdx > 0 ||
+        c.dayIdx > 0
 
 data class SyncUiState(
     val running: Boolean = false,
@@ -96,6 +136,8 @@ class SyncEngine(
     val state: StateFlow<SyncUiState> = _state.asStateFlow()
 
     fun hasAuth(): Boolean = credentials.load() != null
+
+    suspend fun hasPendingWork(): Boolean = cursorNeedsWork(loadCursor())
 
     fun currentAuth(): XiaomiAuth? = credentials.load()
 
@@ -417,7 +459,12 @@ class SyncEngine(
                     val active = activeDaysFromStats(rows)
                     val days = buildTripDays(active)
                     Diag.log("SYNC", "行程候选日：活跃日 ${active.size} 个，合并探测后 ${days.size} 个")
-                    next = next.copy(activeDays = days, dayIdx = 0, phase = SyncPhases.DATA_PAGE)
+                    next = next.copy(
+                        activeDays = days,
+                        emptyDays = clearActiveFromEmptyDays(next.emptyDays, active),
+                        dayIdx = 0,
+                        phase = SyncPhases.DATA_PAGE
+                    )
                 }
                 return commit(next, if (idx < months.size) "刷新月度统计 $idx/${months.size}" else "月度统计完成")
             }
@@ -454,10 +501,7 @@ class SyncEngine(
                 val months = cursor.chargeMonths
                 while (budget() && idx < months.size) {
                     val month = months[idx++]
-                    if (done.contains(month) || exists(Sources.CHARGE_MONTH, month)) {
-                        if (!done.contains(month)) done.add(month)
-                        continue
-                    }
+                    // 每次同步都刷新充电月份：同月新增充电记录会随月份列表更新，旧版只拉一次会漏掉后续记录
                     val resp = callWithRetry("充电记录 $month") { client.getChargeList(auth, vid, month) }
                     val list = resp.arr("data").filterIsInstance<JsonObject>()
                     for (m in list) {
@@ -708,7 +752,12 @@ class SyncEngine(
             val originalAuth = credentials.load() ?: throw NotBoundException()
             var auth = originalAuth
             _state.value = _state.value.copy(running = true, lastError = null, message = "准备同步…", completed = false)
-            var cursor = loadCursor()
+            val rawCursor = loadCursor()
+            var cursor = normalizeCursor(rawCursor)
+            if (cursor != rawCursor) {
+                saveCursor(cursor)
+                Diag.log("SYNC", "旧版同步游标已重置为完整巡检（repairVersion=$CURSOR_REPAIR_VERSION），将自动补全历史缺失")
+            }
             val start = SystemClock.elapsedRealtime()
             val hardDeadline = start + Constants.SYNC_HARD_TIMEOUT_MINUTES * 60 * 1000L
             var count = 0
@@ -824,6 +873,8 @@ class SyncEngine(
         val attempts = candidates.take(6)
         Diag.log("SYNC", "恢复候选 ${attempts.size}/${candidates.size} 个（当前配置=${curProfile.key}）")
         emit(cursor, "登录态校验中，正在恢复…")
+        var sawAuthExpired = false
+        var transientError: Exception? = null
         for ((idx, cand) in attempts.withIndex()) {
             val profile = ApiProfile.fromKey(cand.apiProfile) ?: ApiProfile.WEB
             emit(cursor, "恢复登录态 ${idx + 1}/${attempts.size}…")
@@ -839,15 +890,23 @@ class SyncEngine(
                         "cUserId=${Diag.brief(cand.xiaomiUserId)}"
                 )
                 return cand to outcome
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: AuthExpiredException) {
+                sawAuthExpired = true
                 Diag.log(
                     "SYNC",
                     "候选仍 401 profile=${profile.key} token=${Diag.brief(cand.serviceToken)} " +
                         "cUserId=${Diag.brief(cand.xiaomiUserId)}"
                 )
             } catch (e: Exception) {
+                transientError = e
                 Diag.log("SYNC", "候选异常 profile=${profile.key} ${e.message}")
             }
+        }
+        // 恢复期间全部候选都因断网/接口错误失败，不能据此判定登录态失效，改为可重试错误
+        if (!sawAuthExpired && transientError != null) {
+            throw SyncRetryableException("登录态恢复因网络或接口异常中断，进度已保存，稍后重试：${transientError.message}")
         }
         return null
     }

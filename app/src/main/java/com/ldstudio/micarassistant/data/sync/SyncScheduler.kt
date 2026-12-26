@@ -12,6 +12,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.ldstudio.micarassistant.MicarApp
+import com.ldstudio.micarassistant.core.Diag
 import com.ldstudio.micarassistant.data.remote.ApiBusinessException
 import com.ldstudio.micarassistant.data.remote.AuthExpiredException
 import com.ldstudio.micarassistant.data.remote.NotBoundException
@@ -33,7 +34,10 @@ class SyncWorker(
                 timeBudgetMs = 8 * 60 * 1000L
             )
             if (!res.completed && !res.busy) {
-                SyncScheduler.enqueueBackfill(applicationContext)
+                // 单次时间预算用完：由 WorkManager 退避后继续跑剩余阶段；
+                // 不能在当前 Worker 内用同名的 KEEP 策略入队（会被自身未完成状态忽略）
+                Diag.log("SYNC", "单批同步未完成，交由 WorkManager 退避续跑")
+                return Result.retry()
             }
             Result.success()
         } catch (e: NotBoundException) {
