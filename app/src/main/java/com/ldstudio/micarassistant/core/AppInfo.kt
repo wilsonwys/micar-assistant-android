@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.32",
-            commit = "待回填",
+            commit = "e31149f",
             date = "2026-12-27",
             changes = listOf(
                 "旧版游标自动修复：升级后自动重置旧版残留的未完成阶段，清空陈旧的空日期缓存与跳过列表并跑一轮完整巡检，自动补全历史缺失数据",
