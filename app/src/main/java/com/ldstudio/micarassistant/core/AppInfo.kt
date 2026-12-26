@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.30",
-            commit = "待回填",
+            commit = "a802499",
             date = "2026-12-26",
             changes = listOf(
                 "顶栏同步与设置按钮之间新增隐私按钮（闭眼=隐私模式、睁眼=公开），一键脱敏车牌与地址，状态持久化并在切换时提示",
