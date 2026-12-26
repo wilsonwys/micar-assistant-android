@@ -25,6 +25,16 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.29",
+            commit = "待回填",
+            date = "2026-12-26",
+            changes = listOf(
+                "修复扫码登录切到后台后二维码提前失效：保活服务改为点击生成二维码时（仍在前台）立即启动，不再等二维码请求返回后才启动；Android 13+ 按需申请通知权限",
+                "扫码会话与轮询迁至进程级控制器，界面重建或从后台返回仍保留二维码、倒计时与待选设备状态",
+                "二维码过期或失败后不再展示旧码，统一显示错误与「刷新二维码」入口；提示切到小米汽车 App 时不要从最近任务划掉本应用"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.28",
             commit = "27acfdc",
             date = "2026-12-26",

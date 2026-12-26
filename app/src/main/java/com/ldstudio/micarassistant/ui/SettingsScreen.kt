@@ -109,6 +109,7 @@ fun SettingsScreen(
     var pendingExportPassword by remember { mutableStateOf<String?>(null) }
     var importPassword by remember { mutableStateOf("") }
     val saveQr = rememberSaveQrAction { vm.saveQrToGallery() }
+    val startQr = rememberQrStartAction(vm)
     val maxDialogHeight = (LocalConfiguration.current.screenHeightDp * 0.86f).dp
 
     val exportLauncher = rememberLauncherForActivityResult(
@@ -175,7 +176,7 @@ fun SettingsScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PrimaryButton(
                     text = if (state.bound) "重新扫码绑定" else "扫码绑定",
-                    onClick = { vm.startQr() },
+                    onClick = startQr,
                     modifier = Modifier.weight(1f)
                 )
                 SecondaryButton(
@@ -255,7 +256,7 @@ fun SettingsScreen(
                     !state.bound -> "扫码绑定后同步"
                     else -> "立即同步"
                 },
-                onClick = { if (!state.bound) vm.startQr() else vm.syncNow() },
+                onClick = { if (!state.bound) startQr() else vm.syncNow() },
                 enabled = !state.syncState.running,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -647,7 +648,7 @@ fun SettingsScreen(
                     Spacer(Modifier.height(14.dp))
                     when {
                         state.qr.loading -> LoadingBox("正在获取二维码…")
-                        state.qr.qrUrl.isNotBlank() -> {
+                        state.qr.qrUrl.isNotBlank() && state.qr.error.isNullOrBlank() -> {
                             QrImageBox(qrUrl = state.qr.qrUrl)
                             Spacer(Modifier.height(12.dp))
                             Text(
@@ -698,7 +699,7 @@ fun SettingsScreen(
                         )
                         PrimaryButton(
                             text = "刷新二维码",
-                            onClick = { vm.startQr() },
+                            onClick = startQr,
                             modifier = Modifier.weight(1f)
                         )
                     }

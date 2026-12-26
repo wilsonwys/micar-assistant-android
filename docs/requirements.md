@@ -30,6 +30,7 @@
 - 生成小米 Passport 登录二维码（图片 URL），展示倒计时，轮询登录结果。
 - 扫码后提示用户在小米汽车 App 确认设备；成功后保存凭据并自动开始同步。
 - 支持 `passToken` 静默续期；续期失败保留现有 `serviceToken` 继续尝试；业务接口 401 时提示重新扫码。
+- 扫码后台保活：点击生成二维码时（应用仍处于前台）立即启动 `QrSessionService` 前台服务，再发起二维码请求；Android 13+ 先生效通知权限申请（拒绝也不阻断），保活失败写入诊断日志。扫码会话、轮询与待选设备状态由进程级 `QrSessionController` 持有，不随 Activity/ViewModel 销毁；二维码过期或失败后停止展示旧码，只显示错误与刷新入口。
 - 业务接口 Cookie 必须为 `serviceToken=<...>;cUserId=<小米长 ID>`，`cUserId` 取长 ID。
 - 支持退出登录（保留本地数据）与重新扫码绑定。
 - 扫码后设备身份选择（参考 xiaomiev-mate）：扫码拿到 passToken 后优先查询账号常用设备列表，弹窗列出设备供选择与当前登录小米汽车 App 一致的手机；选中后以该 deviceId 重新换取 serviceToken 并持久化到设置，后续扫码与续期统一复用，避免新增设备席位挤掉小米汽车 App。

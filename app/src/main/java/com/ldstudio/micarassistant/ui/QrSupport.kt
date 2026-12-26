@@ -118,6 +118,32 @@ fun QrLoginLinkActions(
     }
 }
 
+/**
+ * 统一扫码入口：Android 13+ 先按需申请通知权限（拒绝也不阻断），再启动扫码会话。
+ * 点击回调仍在前台执行，保证前台保活服务能从界面操作时启动。
+ */
+@Composable
+fun rememberQrStartAction(vm: MainViewModel): () -> Unit {
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        vm.startQr()
+    }
+    return {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            vm.startQr()
+        }
+    }
+}
+
 /** 保存二维码到相册：Android 10+ 直接写入 MediaStore；Android 8/9 先申请存储权限 */
 @Composable
 fun rememberSaveQrAction(onSave: () -> Unit): () -> Unit {

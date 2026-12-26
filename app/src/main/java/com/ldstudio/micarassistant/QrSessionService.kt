@@ -50,9 +50,15 @@ class QrSessionService : Service() {
         private const val CHANNEL_ID = "qr_login"
         private const val NOTIFICATION_ID = 7101
 
-        fun start(ctx: Context) {
-            runCatching { ContextCompat.startForegroundService(ctx, Intent(ctx, QrSessionService::class.java)) }
-        }
+        /** 返回是否成功发起前台服务；失败原因写入诊断日志，便于在调试信息中排查机型限制 */
+        fun start(ctx: Context): Boolean = runCatching {
+            ContextCompat.startForegroundService(ctx, Intent(ctx, QrSessionService::class.java))
+        }.onFailure {
+            com.ldstudio.micarassistant.core.Diag.log(
+                "QR",
+                "保活服务启动失败 ${it.javaClass.simpleName}: ${it.message}"
+            )
+        }.isSuccess
 
         fun stop(ctx: Context) {
             runCatching { ctx.stopService(Intent(ctx, QrSessionService::class.java)) }

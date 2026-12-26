@@ -52,6 +52,7 @@ fun LoginScreen(state: AppUiState, vm: MainViewModel) {
     val qr = state.qr
     var showDebug by remember { mutableStateOf(false) }
     val saveQr = rememberSaveQrAction { vm.saveQrToGallery() }
+    val startQr = rememberQrStartAction(vm)
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(qr.expiresAt) {
         while (true) {
@@ -105,7 +106,7 @@ fun LoginScreen(state: AppUiState, vm: MainViewModel) {
                 qr.loading -> {
                     LoadingBox("正在获取二维码…")
                 }
-                qr.qrUrl.isNotBlank() -> {
+                qr.qrUrl.isNotBlank() && qr.error.isNullOrBlank() -> {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally
@@ -119,7 +120,7 @@ fun LoginScreen(state: AppUiState, vm: MainViewModel) {
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "扫码后请在 App 内确认登录设备",
+                            text = "扫码后请在 App 内确认登录设备；切到小米汽车 App 时本应用会保持会话，请勿从最近任务划掉",
                             style = MaterialTheme.typography.bodySmall,
                             color = c.data,
                             textAlign = TextAlign.Center
@@ -140,7 +141,7 @@ fun LoginScreen(state: AppUiState, vm: MainViewModel) {
                             )
                             PrimaryButton(
                                 text = "刷新二维码",
-                                onClick = { vm.startQr() },
+                                onClick = startQr,
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -165,8 +166,8 @@ fun LoginScreen(state: AppUiState, vm: MainViewModel) {
                         Spacer(Modifier.height(10.dp))
                     }
                     PrimaryButton(
-                        text = "生成登录二维码",
-                        onClick = { vm.startQr() },
+                        text = if (!qr.error.isNullOrBlank()) "刷新二维码" else "生成登录二维码",
+                        onClick = startQr,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }

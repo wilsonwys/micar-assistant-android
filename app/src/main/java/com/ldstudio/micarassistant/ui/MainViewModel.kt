@@ -5,7 +5,6 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.ldstudio.micarassistant.MicarApp
-import com.ldstudio.micarassistant.QrSessionService
 import com.ldstudio.micarassistant.core.AppInfo
 import com.ldstudio.micarassistant.core.ApkShare
 import com.ldstudio.micarassistant.core.BackupArchive
@@ -18,12 +17,11 @@ import com.ldstudio.micarassistant.core.arr
 import com.ldstudio.micarassistant.core.obj
 import com.ldstudio.micarassistant.core.str
 import com.ldstudio.micarassistant.core.QrImageSaver
+import com.ldstudio.micarassistant.data.auth.QrState
 import com.ldstudio.micarassistant.data.local.RawRecordEntity
 import com.ldstudio.micarassistant.data.remote.AuthExpiredException
 import com.ldstudio.micarassistant.data.remote.NotBoundException
-import com.ldstudio.micarassistant.data.remote.QrInit
 import com.ldstudio.micarassistant.data.remote.XiaomiAuth
-import com.ldstudio.micarassistant.data.remote.XiaomiDeviceOption
 import com.ldstudio.micarassistant.data.settings.UserSettings
 import com.ldstudio.micarassistant.data.settings.pickLastUsedDeviceId
 import com.ldstudio.micarassistant.data.settings.pickPreferredDeviceId
@@ -43,6 +41,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -51,23 +50,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import java.io.IOException
-
-data class QrState(
-    val active: Boolean = false,
-    val loading: Boolean = false,
-    val qrUrl: String = "",
-    val loginUrl: String = "",
-    val timeoutSec: Int = 300,
-    val expiresAt: Long = 0L,
-    val error: String? = null,
-    val scanned: Boolean = false,
-    /** 扫码成功后等待选择设备身份（优先常用设备列表，否则手动填 deviceId） */
-    val awaitingDevice: Boolean = false,
-    val deviceListLoading: Boolean = false,
-    val deviceOptions: List<XiaomiDeviceOption> = emptyList(),
-    val pendingAuth: XiaomiAuth? = null,
-    val deviceSelectError: String? = null
-)
 
 data class AppUiState(
     val bound: Boolean = false,
@@ -108,6 +90,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val settingsRepo = container.settings
     private val credentials = container.credentials
     private val client = container.client
+    private val qrSession = container.qrSession
 
     private val _state = MutableStateFlow(AppUiState())
     val state: StateFlow<AppUiState> = _state.asStateFlow()
@@ -115,7 +98,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val events: SharedFlow<String> = _events.asSharedFlow()
 
-    private var qrJob: Job? = null
     private var syncJob: Job? = null
     private var detailJob: Job? = null
     /** 等待输入解压密码的备份文件 URI */
@@ -125,6 +107,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             settingsRepo.settings.collectLatest { s ->
                 _state.update { it.copy(settings = s) }
+            }
+        }
+        // 扫码会话在 Application 级控制器中运行，界面重建后也能恢复二维码/待选设备状态
+        viewModelScope.launch {
+            qrSession.state.collect { q ->
+                _state.update { it.copy(qr = q) }
             }
         }
         viewModelScope.launch {
@@ -291,99 +279,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startQr() {
-        qrJob?.cancel()
-        _state.update { it.copy(qr = QrState(active = true, loading = true)) }
-        qrJob = viewModelScope.launch(Dispatchers.IO) {
-            val cfg = runCatching { settingsRepo.current() }.getOrDefault(_state.value.settings)
-            val previousDeviceId = pickPreferredDeviceId(
-                cfg.loginDeviceId,
-                cfg.lastLoginDeviceId,
-                credentials.load()?.deviceId.orEmpty()
-            )
-            var init: QrInit? = null
-            try {
-                // 有上次设备号就复用；仅在没有历史设备号时由客户端生成一次并立即记录
-                init = client.qrInit(previousDeviceId.ifBlank { null }, cfg.loginEui)
-            } catch (e: Exception) {
-                _state.update { it.copy(qr = QrState(error = e.message ?: "获取二维码失败")) }
-                return@launch
-            }
-            val q = init
-            runCatching { settingsRepo.setLastLoginDeviceId(q.deviceId) }
-            Diag.log("AUTH", "qr device=${Diag.brief(q.deviceId)} reused=${previousDeviceId.isNotBlank()}")
-            // 前台服务保活：用户切到小米汽车 App 扫码时不被系统冻结，避免二维码被判过期
-            QrSessionService.start(getApplication())
-            val expiresAt = System.currentTimeMillis() + q.timeout * 1000L
-            _state.update {
-                it.copy(
-                    qr = QrState(
-                        active = true,
-                        loading = false,
-                        qrUrl = q.qr,
-                        loginUrl = q.loginUrl,
-                        timeoutSec = q.timeout,
-                        expiresAt = expiresAt
-                    )
-                )
-            }
-            try {
-                while (isActive && System.currentTimeMillis() < expiresAt) {
-                    val r = try {
-                        client.qrPoll(q.lp, q.deviceId, cfg.loginEui)
-                    } catch (e: IOException) {
-                        // 长轮询超时/网络抖动：继续等，二维码在有效期内仍可被扫描
-                        if (!isActive) return@launch
-                        delay(1200)
-                        continue
-                    } catch (e: com.ldstudio.micarassistant.data.remote.XiaomiException) {
-                        if (!isActive) return@launch
-                        _state.update {
-                            it.copy(qr = it.qr.copy(active = false, loading = false, error = e.message ?: "轮询失败"))
-                        }
-                        return@launch
-                    }
-                    if (r.scanned && r.auth != null) {
-                        QrSessionService.stop(getApplication())
-                        // 优先查询账号常用设备，让用户选择与小米汽车 App 一致的设备身份；
-                        // 列表为空或失败时由界面提供手动填写 deviceId，留空则沿用上次设备号
-                        val options = try {
-                            client.fetchDeviceList(r.auth)
-                        } catch (e: Exception) {
-                            Diag.log("AUTH", "fetchDeviceList 异常 ${e.message}")
-                            emptyList()
-                        }
-                        _state.update {
-                            it.copy(
-                                qr = QrState(
-                                    awaitingDevice = true,
-                                    deviceOptions = options,
-                                    pendingAuth = r.auth
-                                )
-                            )
-                        }
-                        return@launch
-                    }
-                    delay(1200)
-                }
-                QrSessionService.stop(getApplication())
-                _state.update {
-                    it.copy(qr = it.qr.copy(active = false, loading = false, error = "二维码已过期，请刷新"))
-                }
-            } catch (e: Exception) {
-                QrSessionService.stop(getApplication())
-                if (isActive) {
-                    _state.update {
-                        it.copy(qr = it.qr.copy(active = false, loading = false, error = e.message ?: "轮询失败"))
-                    }
-                }
-            }
-        }
+        // 保持同步调用：在界面点击仍处于前台时立即启动保活服务并创建扫码会话
+        qrSession.start()
     }
 
     fun cancelQr() {
-        qrJob?.cancel()
-        QrSessionService.stop(getApplication())
-        _state.update { it.copy(qr = QrState()) }
+        qrSession.clear()
     }
 
     /**
@@ -420,6 +321,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             settingsRepo.setLastLoginDeviceId(finalAuth.deviceId.ifBlank { targetId })
             credentials.save(finalAuth)
+            qrSession.clear()
             _state.update { it.copy(bound = true, qr = QrState(), globalError = null) }
             toast(if (explicitId.isNotBlank()) "已按所选设备绑定，开始同步" else "已沿用上次设备绑定，开始同步")
             loadDashboardInternal()
@@ -527,9 +429,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun logout() {
-        QrSessionService.stop(getApplication())
+        qrSession.clear()
         credentials.clear()
-        qrJob?.cancel()
         // 退出登录只清除凭据，本地历史数据仍可离线查看；无本地数据时回到登录页
         _state.update { it.copy(bound = false, qr = QrState(), globalError = null) }
     }
