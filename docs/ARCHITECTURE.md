@@ -1,0 +1,102 @@
+# 架构与技术说明
+
+## 总体架构
+
+米车助手采用 **原生 UI + 直连接口** 架构：App 内完成小米账号扫码登录、直接访问小米汽车业务接口、将原始 JSON 归档到本地 Room 数据库，并在本地完成统计与地图展示，不依赖自建后端或云端账号。
+
+- 语言与 UI：Kotlin、Jetpack Compose、Material 3
+- 本地存储：Room（SQLite）、DataStore、Android Keystore（AES-GCM）
+- 网络：OkHttp；业务接口串行请求并经过自适应节流与重试
+- 后台：WorkManager 周期同步与续跑
+- 地图：osmdroid（高德公开瓦片，免 Key）或高德官方 Android SDK
+- 最低系统：Android 8.0（API 26）
+
+## 模块划分
+
+| 目录 | 职责 |
+|---|---|
+| `core/` | 常量、时间工具、`AppInfo`、`AppContainer`、自适应节流 `RequestPacer`、诊断日志 `Diag` / `LogStore`、请求追踪 `ApiTrace`、调试/备份归档、崩溃记录 |
+| `data/remote/` | `XiaomiClient` 登录与业务接口请求、模型、异常与限流信号识别 |
+| `data/secure/` | `CredentialStore` 使用 Android Keystore AES-GCM 加密保存登录凭据 |
+| `data/local/` | Room 实体（`raw_records`、`vehicles`、`sync_state`）、DAO 与数据库 |
+| `data/settings/` | DataStore 设置：主题、隐私模式、地图、自动同步、设备配置等 |
+| `data/sync/` | `SyncEngine` 9 阶段游标同步、`SyncProgress` 进度模型、`SyncScheduler` Worker 调度 |
+| `data/repo/` | `DataRepository` 数据读取、统计聚合、备份导入导出 |
+| `domain/` | 车况解析、累计里程曲线、行程之最、轨迹抽稀/回放、隐私脱敏纯函数 |
+| `ui/` | 登录、总览、车况、行程/足迹、统计、充电、原始记录、设置、关于，以及图表、地图与进度组件 |
+
+## 登录与鉴权
+
+- 使用小米 Passport 二维码登录：生成二维码 → 长轮询登录结果 → 获取 `passToken` / `serviceToken` / `cUserId`。
+- 扫码等待期间由前台服务 `QrSessionService` 保活，扫码会话由进程级控制器持有，避免切到小米汽车 App 扫码时会话失效。
+- 支持选择账号常用设备（复用以同一 `deviceId` 绑定）或手动填写 `deviceId` / `EUI`；续期只使用本次登录设备号，避免与官方 App 互相挤登录。
+- 凭据使用 Android Keystore AES-GCM 加密存储，不写入日志、备份或仓库。
+- 业务请求默认使用与网页版一致的最小请求配置；遇到 401 时按阶梯恢复：切换另一套请求配置 → 静默续期 → 逐个尝试备用 `cUserId` 候选。全部候选因网络或接口异常失败时按可重试错误处理，不清除本地数据与登录态。
+- 登录态失效或退出登录后仍可离线查看本地历史数据，重新扫码后恢复同步。
+
+## 同步引擎
+
+9 阶段游标同步，顺序固定：
+
+`cars → months → month_stats → data_page → charge_months → charges → status → trip_days → details`
+
+- 游标以 JSON 保存在 Room `sync_state` 表，每个阶段完成后落盘；数据按 `(source, biz_key)` 幂等 UPSERT。
+- 中断恢复：断网或进程被杀后从最近检查点继续，最多回退一批重新拉取；Worker 未完成时返回 `Result.retry()` 由 WorkManager 退避续跑；App 启动检测到未完成游标会自动续跑。
+- 旧版游标：`repairVersion` 低于当前版本时自动重置为完整巡检，并清理陈旧的 `emptyDays`、待补队列与跳过记录，用于补全历史缺失数据。
+- 数据刷新：月度统计每次同步刷新并主动探测最近 45 天；充电月份每次全部刷新；行程详情/轨迹失败保留待补队列，连续失败 3 次后冷却 24 小时重试，每轮结束扫描行程列表补漏。
+- 超时与错误：单次同步上限 10 分钟；HTTP 200 但业务 `code` 非 0 识别为失败并记录诊断日志，不再当作空数据。
+
+### 自适应限流
+
+`AdaptiveRequestPacer` 对所有业务接口请求串行节流：
+
+- 最小请求间隔 80ms；初始每累计 60 次请求主动暂停约 2.5 秒。
+- 识别到限流/系统繁忙信号（HTTP 429/503、业务 code 429/503，或文案含限流、频繁、繁忙、稍后再试等）时，批量阈值逐次减半（60 → 30 → 15 → 7 → 4），冷却时间翻倍（约 5 → 10 → 20 → 30 秒，封顶 30 秒，并参考 `Retry-After`），下一次请求先等待再重试，单接口最多尝试 5 次。
+- 连续成功 120 次且距上次限流超过 5 分钟后，批量阈值恢复一档。
+- 最近 120 条接口调用的结果、耗时、节流等待与重试记录在 `ApiTrace` 中，供调试包使用。
+
+### 同步进度
+
+`SyncProgress` 根据游标计算当前阶段序号、阶段内完成数/总数与整体百分比（9 阶段等权）。顶栏副标题、主界面横幅与设置页同步卡片统一展示「第 N/9 阶段 · 阶段名 · 百分比」、进度条、阶段计数、已用时间与预计剩余；耗时超过 20 秒或进度超过 35% 时提示可切到后台等待。
+
+## 数据存储与备份
+
+- Room 三表：`raw_records`（原始 JSON，按 `(source, biz_key)` 唯一）、`vehicles`（车辆快照）、`sync_state`（同步游标等键值）。
+- 设置使用 DataStore 持久化；凭据单独由 Keystore AES-GCM 加密。
+- 备份导出：生成与网页版兼容的 JSON（`exportedAt`、`app`、`records[]`），压缩为 ZIP；可选输入密码使用 AES-256 加密，留空则普通压缩。导入支持加密/普通 ZIP 与旧版纯 JSON，按 `(source, biz_key)` 幂等合并，不包含登录凭据。
+- `allowBackup=false`，不使用云备份。
+
+## 隐私与脱敏
+
+- **隐私模式**：顶栏眼睛按钮切换，状态持久化。仅作用于界面显示层：车牌保留省份简称与字母 + 6 个星号（如 `皖A******`）；地址保留到省市区县 + 4 个星号；无法识别行政区划的地点与停车位显示 `****`；原始记录在隐私模式下隐藏。不改变本地数据、导出备份与地图轨迹形状。
+- **调试日志**：按天写入应用私有目录 `diag/logs/diag-yyyy-MM-dd.log`，仅保留最近 3 天；单日超过 512KB 轮转一份，目录总量上限 3MB，超限自动清理最旧文件；读写异常静默处理。
+- **调试 ZIP**：包含问题速览 `diagnosis.txt`、调试报告、运行环境、同步状态与进度、节流状态、请求追踪 `request-trace.txt`、设置摘要、字段快照、持久化日志、异常摘要与上次崩溃记录。导出前统一经 `DebugArchive.scrub` 二次脱敏：token/cookie 仅保留长度或前缀、长随机串折叠、车牌保留前两位、手机号/身份证号隐藏，地址、坐标、VIN、停车位、地图 Key 等替换为 `****`。ZIP 为普通 DEFLATE 压缩、未加密。
+
+## 地图
+
+- 统一入口 `ui/map/MicarMap.kt`：默认 osmdroid + 高德公开瓦片；当设置中选择高德官方 SDK、Key 非空且同意隐私合规声明时，使用高德 SDK。
+- 地图首次显示与全屏打开时自动适配轨迹范围；支持放大、缩小、重置视图与全屏；起终点用蓝/红圆点标记，点击显示地点气泡。
+- 轨迹回放：`ReplayPath` 将轨迹抽稀到最多 240 点并按累计里程插值，支持播放/暂停/重播与进度条。
+- 深浅色主题：osmdroid 对瓦片层应用颜色矩阵压暗，高德 SDK 切换夜间模式，轨迹与标记保持原色。
+
+## 测试
+
+单元测试位于 `app/src/test/java/com/ldstudio/micarassistant/`，覆盖时间解析、车况与胎压换算、里程曲线视口、行程之最、轨迹回放、请求配置与业务错误识别、备份 ZIP 加解密、隐私脱敏、调试包打包与脱敏、日志滚动与容量上限、自适应限流与恢复、同步进度与游标修复等。
+
+```bash
+./gradlew :app:testDebugUnitTest
+```
+
+## 发布流程
+
+1. 递增 `app/build.gradle.kts` 中的 `versionCode` 与 `versionName`。
+2. 在 `core/AppInfo.kt` 的 `changelog` 顶部新增对应版本记录，并同步更新 `README.md` 的当前版本与 `CHANGELOG.md`。
+3. 运行单元测试并构建签名 Release：`./gradlew :app:testDebugUnitTest :app:assembleRelease`。
+4. 使用 `apksigner verify` 与 `aapt2 dump badging` 校验签名与版本信息。
+
+## 已知限制
+
+- 小米汽车接口为非公开协议，存在变更、限流或失效风险。
+- 当前只读展示，不包含控车等写操作；默认只展示账号下第一辆车。
+- 同步依赖本机网络，登录态失效后需重新扫码。
+- 调试 ZIP 已脱敏但未加密，分享前建议自行检查。

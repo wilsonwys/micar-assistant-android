@@ -25,7 +25,10 @@ cf.env
 *.apk
 *.aab
 *.json.bak
+*.log
+*.hprof
 dist/*.apk
+Thumbs.db
 
 # Kotlin
 .kotlin/

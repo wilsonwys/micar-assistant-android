@@ -1,0 +1,48 @@
+# 贡献指南
+
+感谢你关注米车助手。提交 Issue 或 Pull Request 前，请先阅读以下约定。
+
+## 开发环境
+
+- JDK 17、Android SDK Platform 36、Build-Tools 36.0.0
+- 构建与测试命令见 [README](README.md#构建与测试)
+- 提交前请确保 `./gradlew :app:testDebugUnitTest` 全部通过
+
+## 代码约定
+
+- 遵循 Kotlin 官方代码风格（4 空格缩进），UI 使用 Jetpack Compose + Material 3。
+- 界面文案、注释与文档以简体中文为主。
+- 业务逻辑尽量放在 `domain/` 或 `data/` 的可测试纯函数中，并为新增逻辑补充单元测试。
+- 新增或调整网络请求时，保持现有串行节流、超时、重试与脱敏日志机制。
+- 不引入统计、广告或行为追踪 SDK；不新增不必要的系统权限。
+
+## 隐私与提交红线
+
+以下内容**禁止**提交到仓库：
+
+- `keystore/`、`keystore.properties`、任何 `.jks` / `.keystore` / 私钥或密码；
+- `local.properties`、`.env`、真实接口 token/cookie；
+- 真实车牌、VIN、手机号、地址、定位轨迹及包含这些信息的截图或日志；
+- 构建产物（APK/AAB）与本地日志。
+
+测试数据请使用明显虚构的样例值（如测试中的演示车牌与号码）。
+
+## 提交信息
+
+使用 [Conventional Commits](https://www.conventionalcommits.org/) 格式：
+
+```text
+<type>(<scope>): <简短说明>
+```
+
+常用 type：`feat`、`fix`、`docs`、`refactor`、`test`、`chore`。示例：
+
+- `feat(sync): 增加同步阶段进度与预计剩余时间`
+- `fix(auth): 修复续期后 401 未回退旧凭据`
+- `docs: 更新构建说明`
+
+一个 PR 尽量只做一件事；涉及界面调整时请附上脱敏后的截图或文字说明。
+
+## 许可证
+
+提交贡献即表示你同意将代码以本项目 [MIT License](LICENSE) 授权。
