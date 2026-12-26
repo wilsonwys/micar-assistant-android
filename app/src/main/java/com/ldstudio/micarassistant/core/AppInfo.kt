@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.27",
-            commit = "待回填",
+            commit = "de2c257",
             date = "2026-12-26",
             changes = listOf(
                 "车况状态文案对齐官方 val_map：车锁 1 已解锁 / 2 已锁车；档位 0 P档 / 1 R档 / 2 N档 / 3 D档",
