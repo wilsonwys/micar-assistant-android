@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.34",
-            commit = "待回填",
+            commit = "d749c65",
             date = "2026-12-27",
             changes = listOf(
                 "调试信息增强：诊断日志按天滚动落盘，仅保留最近 3 天（单日 512KB、总量 3MB 上限）；调试包新增问题速览、接口请求/限流追踪、自适应节流状态与持久化日志，导出前再次脱敏",
