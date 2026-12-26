@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.31",
-            commit = "待回填",
+            commit = "f6e2cf6",
             date = "2026-12-27",
             changes = listOf(
                 "修复接口业务错误被当成空数据：HTTP 200 但 code 非 0（限流/繁忙等）现在识别为错误并写入诊断日志，不再静默造成缺失行程",
