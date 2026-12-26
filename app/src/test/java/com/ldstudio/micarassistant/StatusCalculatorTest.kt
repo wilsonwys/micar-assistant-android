@@ -49,8 +49,8 @@ class StatusCalculatorTest {
         assertEquals(80.0, s.batteryLevel!!, 0.01)
         assertEquals("D档", s.gearText)
         assertEquals("已锁车", StatusCalculator.lockText(s.lock))
-        assertEquals("关闭", StatusCalculator.windowText(s.windowFl))
-        assertEquals("开启 20%", StatusCalculator.windowText(s.windowFr))
+        assertEquals("已关闭", StatusCalculator.windowText(s.windowFl))
+        assertEquals("已打开 20%", StatusCalculator.windowText(s.windowFr))
         assertEquals(240, s.tireFl)
         assertEquals(230, s.tireFr)
         assertEquals(241, s.tireRl)
@@ -95,16 +95,16 @@ class StatusCalculatorTest {
         assertEquals("已关闭", StatusCalculator.openCloseText(s.frunk))
         assertEquals("已关闭", StatusCalculator.trunkText(s.trunk))
         assertEquals("已关闭", StatusCalculator.openCloseText(s.chargePort))
-        assertEquals("关闭", StatusCalculator.onOff(s.acOn))
+        assertEquals("已关闭", StatusCalculator.onOff(s.acOn))
         assertEquals(24.0, s.targetTemp!!, 0.01)
         assertEquals(32.0, s.inTemp!!, 0.01)
-        assertEquals("关闭", StatusCalculator.onOff(s.defrost))
-        assertEquals("关闭", StatusCalculator.onOff(s.rearDefrost))
+        assertEquals("已关闭", StatusCalculator.onOff(s.defrost))
+        assertEquals("已关闭", StatusCalculator.onOff(s.rearDefrost))
         assertEquals("行车记录", StatusCalculator.sentryText(s.sentry))
-        assertEquals("开启", StatusCalculator.onOff(s.scheduledCharge))
+        assertEquals("已开启", StatusCalculator.onOff(s.scheduledCharge))
         assertEquals("22:00", s.scheduledStart)
         assertEquals("08:00", s.scheduledEnd)
-        assertEquals("关闭", StatusCalculator.onOff(s.remoteStart))
+        assertEquals("已关闭", StatusCalculator.onOff(s.remoteStart))
         // 10 位秒级时间戳统一转毫秒
         assertEquals(1_780_521_078_000L, s.lastRemoteStart)
     }
@@ -135,13 +135,24 @@ class StatusCalculatorTest {
         assertEquals("已关闭", StatusCalculator.openCloseText(2))
         assertEquals("已打开", StatusCalculator.trunkText(1))
         assertEquals("已关闭", StatusCalculator.trunkText(2))
-        // 哨兵模式：0=关闭，1=开启，2=行车记录
-        assertEquals("关闭", StatusCalculator.sentryText(0))
-        assertEquals("开启", StatusCalculator.sentryText(1))
+        // 哨兵模式：0=已关闭，1=已开启，2=行车记录
+        assertEquals("已关闭", StatusCalculator.sentryText(0))
+        assertEquals("已开启", StatusCalculator.sentryText(1))
         assertEquals("行车记录", StatusCalculator.sentryText(2))
-        // 空调：0=关闭，1=开启
-        assertEquals("关闭", StatusCalculator.onOff(0))
-        assertEquals("开启", StatusCalculator.onOff(1))
+        // 空调：0=已关闭，1=已开启
+        assertEquals("已关闭", StatusCalculator.onOff(0))
+        assertEquals("已开启", StatusCalculator.onOff(1))
+    }
+
+    @Test
+    fun windowTextUsesOpenPercentageAndUnifiedClosed() {
+        assertEquals("已关闭", StatusCalculator.windowText(0.0))
+        assertEquals("已关闭", StatusCalculator.windowText(-1.0))
+        assertEquals("已打开 30%", StatusCalculator.windowText(30.0))
+        assertEquals("已打开 25%", StatusCalculator.windowText(25.0))
+        assertEquals("已打开 33.5%", StatusCalculator.windowText(33.5))
+        assertEquals("已打开 100%", StatusCalculator.windowText(120.0))
+        assertEquals("—", StatusCalculator.windowText(null))
     }
 
     @Test

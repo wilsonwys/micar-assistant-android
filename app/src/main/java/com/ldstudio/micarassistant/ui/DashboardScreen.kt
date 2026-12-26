@@ -109,22 +109,6 @@ private fun DashboardContent(data: DashboardData, state: AppUiState) {
     )
     KpiGrid(items = kpis)
 
-    // 行车速览：优先展示今日/近 30 天与最近行程、充电
-    MicarCard(modifier = Modifier.fillMaxWidth()) {
-        SectionTitle("行车速览")
-        Spacer(Modifier.height(8.dp))
-        InfoGrid(
-            listOf(
-                InfoItem("今日行程", "$todayTrips 次", tone = InfoTone.Data),
-                InfoItem("近 30 天行程", "${trips30.size} 次", tone = InfoTone.Data),
-                InfoItem("近 30 天里程", fmtNum(km30, 1), unit = "km", tone = InfoTone.Data),
-                InfoItem("最近行程", latestTrip?.let { fmtShortDateTime(it.tripStartTime) } ?: "—"),
-                InfoItem("最近充电", latestCharge?.let { fmtShortDateTime(it.startTime) } ?: "—"),
-                InfoItem("最近充电电量", latestCharge?.let { fmtNum(it.energy, 1) } ?: "—", unit = "kWh", tone = InfoTone.Data)
-            )
-        )
-    }
-
     // 驾驶方式：辅助驾驶 vs 人驾里程与占比（来自 data_page.noaStat）
     val adKm = sum.adMileage?.takeIf { it > 0 }
     val adPct = sum.adMileagePercent.trim().trimEnd('%').toDoubleOrNull()
@@ -182,6 +166,22 @@ private fun DashboardContent(data: DashboardData, state: AppUiState) {
                 }
             }
         }
+    }
+
+    // 行车速览：优先展示今日/近 30 天与最近行程、充电
+    MicarCard(modifier = Modifier.fillMaxWidth()) {
+        SectionTitle("行车速览")
+        Spacer(Modifier.height(8.dp))
+        InfoGrid(
+            listOf(
+                InfoItem("今日行程", "$todayTrips 次", tone = InfoTone.Data),
+                InfoItem("近 30 天行程", "${trips30.size} 次", tone = InfoTone.Data),
+                InfoItem("近 30 天里程", fmtNum(km30, 1), unit = "km", tone = InfoTone.Data),
+                InfoItem("最近行程", latestTrip?.let { fmtShortDateTime(it.tripStartTime) } ?: "—"),
+                InfoItem("最近充电", latestCharge?.let { fmtShortDateTime(it.startTime) } ?: "—"),
+                InfoItem("最近充电电量", latestCharge?.let { fmtNum(it.energy, 1) } ?: "—", unit = "kWh", tone = InfoTone.Data)
+            )
+        )
     }
 
     // 车辆信息：只保留车辆档案与日均里程，同步状态/原始记录归入顶栏与设置页

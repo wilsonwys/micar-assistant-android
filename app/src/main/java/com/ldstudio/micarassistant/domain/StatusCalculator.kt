@@ -130,28 +130,39 @@ object StatusCalculator {
     fun trunkText(trunk: Int?): String = openCloseText(trunk)
 
     /**
-     * 哨兵模式：0=关闭，1=开启，2=行车记录。
-     * 与通用开关不同，2 不是简单的「开启」，需单独展示。
+     * 哨兵模式：0=已关闭，1=已开启，2=行车记录。
+     * 与通用开关不同，2 不是简单的「已开启」，需单独展示。
      */
     fun sentryText(v: Int?): String = when (v) {
         null -> "—"
-        0 -> "关闭"
-        1 -> "开启"
+        0 -> "已关闭"
+        1 -> "已开启"
         2 -> "行车记录"
         else -> "状态 $v"
     }
 
+    /** 通用开关状态：关闭统一显示「已关闭」，开启统一显示「已开启」 */
     fun onOff(v: Int?): String = when (v) {
         null -> "—"
-        0 -> "关闭"
-        1 -> "开启"
+        0 -> "已关闭"
+        1 -> "已开启"
         else -> "状态 $v"
     }
 
-    fun windowText(v: Double?): String = when {
-        v == null -> "—"
-        v.toInt() == 0 -> "关闭"
-        else -> "开启 ${Math.round(v)}%"
+    /**
+     * 车窗状态来自打开百分比（0~100）：
+     * 0 显示「已关闭」，其余显示「已打开 N%」。
+     */
+    fun windowText(v: Double?): String {
+        if (v == null) return "—"
+        val pct = v.coerceIn(0.0, 100.0)
+        if (pct <= 0.0) return "已关闭"
+        val text = if (pct == Math.floor(pct)) {
+            pct.toInt().toString()
+        } else {
+            String.format(java.util.Locale.CHINA, "%.1f", pct).trimEnd('0').trimEnd('.')
+        }
+        return "已打开 $text%"
     }
 
     fun tireWarn(v: Int?): Boolean = v != null && v < Constants.TIRE_WARN_KPA

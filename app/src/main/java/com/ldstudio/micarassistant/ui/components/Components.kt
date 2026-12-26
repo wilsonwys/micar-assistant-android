@@ -287,10 +287,9 @@ fun InfoGrid(items: List<InfoItem>, modifier: Modifier = Modifier) {
                         unit = item.unit,
                         tone = item.tone,
                         maxLines = item.maxLines,
-                        modifier = Modifier.weight(1f).fillMaxHeight()
+                        modifier = (if (row.size == 1) Modifier.fillMaxWidth() else Modifier.weight(1f)).fillMaxHeight()
                     )
                 }
-                if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }

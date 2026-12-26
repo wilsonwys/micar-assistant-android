@@ -25,6 +25,17 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.28",
+            commit = "待回填",
+            date = "2026-12-26",
+            changes = listOf(
+                "车况状态文案与配色统一：关闭统一显示「已关闭」，开启统一为「已开启」，绿色=正常/锁车/关闭、橙色=解锁/打开/开启",
+                "车窗按打开百分比显示：0 为「已关闭」，其余为「已打开 N%」",
+                "车况卡片重排为「电量续航与充电 → 门舱与锁闭 → 空调与座舱 → 胎压 → 远程与定时」；总览将驾驶方式移至行车速览之前",
+                "信息网格奇数尾卡改为占满整行，避免右侧留空"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.27",
             commit = "de2c257",
             date = "2026-12-26",
