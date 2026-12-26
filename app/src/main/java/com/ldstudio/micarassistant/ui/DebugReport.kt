@@ -3,6 +3,8 @@ package com.ldstudio.micarassistant.ui
 import android.content.Intent
 import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -38,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.ldstudio.micarassistant.core.AppInfo
+import com.ldstudio.micarassistant.core.DebugArchive
 import com.ldstudio.micarassistant.core.Diag
 import com.ldstudio.micarassistant.data.remote.XiaomiAuth
 import com.ldstudio.micarassistant.ui.components.PrimaryButton
@@ -89,10 +92,12 @@ fun formatDebugReport(state: AppUiState, auth: XiaomiAuth?): String {
     }
     sb.appendLine("--- 诊断日志（最近 200 条）---")
     sb.appendLine(Diag.text().ifBlank { "暂无日志" })
+    sb.appendLine("--- 最近异常（${Diag.errors.value.size} 条，脱敏堆栈）---")
+    sb.appendLine(Diag.errorsText())
     return sb.toString().trimEnd()
 }
 
-/** 登录/同步调试信息弹窗：可复制或分享脱敏后的完整诊断信息 */
+/** 登录/同步调试信息弹窗：可复制/分享脱敏文本，或将调试信息、快照、日志、异常栈压缩为脱敏 ZIP 导出/分享 */
 @Composable
 fun DebugInfoDialog(
     state: AppUiState,
@@ -103,8 +108,14 @@ fun DebugInfoDialog(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val diagLines by Diag.lines.collectAsState()
+    val diagErrors by Diag.errors.collectAsState()
     var report by remember { mutableStateOf("正在收集调试信息…") }
     var showSnapshot by remember { mutableStateOf(false) }
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        if (uri != null) vm.exportDebugBundle(uri)
+    }
     LaunchedEffect(state, diagLines.size, showSnapshot) {
         report = withContext(Dispatchers.IO) {
             if (showSnapshot) vm.buildDataSnapshot() else vm.buildDebugReport()
@@ -129,14 +140,14 @@ fun DebugInfoDialog(
                     .padding(16.dp)
             ) {
                 Text(
-                    if (showSnapshot) "本地字段快照" else "登录调试信息",
+                    if (showSnapshot) "本地字段快照" else "调试信息",
                     style = MaterialTheme.typography.titleMedium,
                     color = c.text
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    if (showSnapshot) "包含车辆状态 iid、统计字段与行程详情字段，用于核对指标口径；不含 token、车牌或坐标。"
-                    else "token 等敏感字段已脱敏，可直接复制或分享给开发者排查登录/同步问题。",
+                    if (showSnapshot) "包含车辆状态 iid、统计字段与行程详情字段，用于核对指标口径；导出 ZIP 时会再次脱敏车牌、地址、坐标、手机号等敏感信息。"
+                    else "token 等敏感字段已脱敏（最近异常 ${diagErrors.size} 条）。可复制/分享文本，或导出 ZIP：包含调试报告、字段快照、环境与设置摘要、同步游标、诊断日志、异常堆栈与上次崩溃记录。",
                     style = MaterialTheme.typography.bodySmall,
                     color = c.muted
                 )
@@ -144,7 +155,7 @@ fun DebugInfoDialog(
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 340.dp)
+                        .heightIn(max = 280.dp)
                         .clip(RoundedCornerShape(10.dp)),
                     color = c.surface2
                 ) {
@@ -176,7 +187,7 @@ fun DebugInfoDialog(
                     )
                     SecondaryButton(
                         text = "清空日志",
-                        onClick = { Diag.clear() },
+                        onClick = { vm.clearDebugData() },
                         modifier = Modifier.weight(1f)
                     )
                     SecondaryButton(
@@ -198,8 +209,8 @@ fun DebugInfoDialog(
                         },
                         modifier = Modifier.weight(1f)
                     )
-                    PrimaryButton(
-                        text = "分享",
+                    SecondaryButton(
+                        text = "分享文本",
                         onClick = {
                             val intent = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
@@ -212,6 +223,24 @@ fun DebugInfoDialog(
                                 Toast.makeText(context, "无法打开分享面板", Toast.LENGTH_SHORT).show()
                             }
                         },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    PrimaryButton(
+                        text = "导出 ZIP",
+                        onClick = { exportLauncher.launch(DebugArchive.fileName()) },
+                        enabled = state.busyMessage == null,
+                        modifier = Modifier.weight(1f)
+                    )
+                    SecondaryButton(
+                        text = "分享 ZIP",
+                        onClick = { vm.shareDebugBundle() },
+                        enabled = state.busyMessage == null,
                         modifier = Modifier.weight(1f)
                     )
                 }

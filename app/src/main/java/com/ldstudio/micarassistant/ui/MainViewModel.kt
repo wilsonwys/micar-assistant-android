@@ -11,6 +11,9 @@ import com.ldstudio.micarassistant.core.BackupArchive
 import com.ldstudio.micarassistant.core.BackupFormatException
 import com.ldstudio.micarassistant.core.BackupPasswordRequiredException
 import com.ldstudio.micarassistant.core.BackupWrongPasswordException
+import com.ldstudio.micarassistant.core.CrashStore
+import com.ldstudio.micarassistant.core.DebugArchive
+import com.ldstudio.micarassistant.core.DebugShare
 import com.ldstudio.micarassistant.core.Diag
 import com.ldstudio.micarassistant.core.Sources
 import com.ldstudio.micarassistant.core.arr
@@ -129,6 +132,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val pending = bound && runCatching { syncEngine.hasPendingWork() }.getOrDefault(false)
             if (pending) {
                 runCatching { SyncScheduler.enqueueBackfill(getApplication<Application>()) }
+                    .onFailure { Diag.error("SYNC", "自动续跑入队失败", it) }
             }
             // 未登录但有本地历史数据时同样加载，登录态失效也能继续查看
             if (bound || hasLocal) {
@@ -155,14 +159,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             }
-            .onFailure { e -> _state.update { it.copy(dashboardLoading = false, globalError = e.message) } }
+            .onFailure { e ->
+                Diag.error("LOAD", "加载总览失败", e)
+                _state.update { it.copy(dashboardLoading = false, globalError = e.message) }
+            }
     }
 
     private suspend fun loadStatusInternal() {
         _state.update { it.copy(statusLoading = true) }
         runCatching { repo.loadStatus() }
             .onSuccess { s -> _state.update { it.copy(status = s, statusLoading = false) } }
-            .onFailure { e -> _state.update { it.copy(statusLoading = false, globalError = e.message) } }
+            .onFailure { e ->
+                Diag.error("LOAD", "加载车况失败", e)
+                _state.update { it.copy(statusLoading = false, globalError = e.message) }
+            }
     }
 
     fun ensureDashboard() {
@@ -183,7 +193,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _state.update { it.copy(tripsLoading = true) }
                 runCatching { repo.loadTripsData() }
                     .onSuccess { t -> _state.update { it.copy(trips = t, tripsLoading = false) } }
-                    .onFailure { e -> _state.update { it.copy(tripsLoading = false, globalError = e.message) } }
+                    .onFailure { e ->
+                        Diag.error("LOAD", "加载行程失败", e)
+                        _state.update { it.copy(tripsLoading = false, globalError = e.message) }
+                    }
             }
         }
     }
@@ -194,7 +207,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _state.update { it.copy(chargingLoading = true) }
                 runCatching { repo.loadCharging() }
                     .onSuccess { c -> _state.update { it.copy(charging = c, chargingLoading = false) } }
-                    .onFailure { e -> _state.update { it.copy(chargingLoading = false, globalError = e.message) } }
+                    .onFailure { e ->
+                        Diag.error("LOAD", "加载充电记录失败", e)
+                        _state.update { it.copy(chargingLoading = false, globalError = e.message) }
+                    }
             }
         }
     }
@@ -205,7 +221,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _state.update { it.copy(efficiencyLoading = true) }
                 runCatching { repo.loadEfficiency() }
                     .onSuccess { e -> _state.update { it.copy(efficiency = e, efficiencyLoading = false) } }
-                    .onFailure { err -> _state.update { it.copy(efficiencyLoading = false, globalError = err.message) } }
+                    .onFailure { err ->
+                        Diag.error("LOAD", "加载能效统计失败", err)
+                        _state.update { it.copy(efficiencyLoading = false, globalError = err.message) }
+                    }
             }
         }
     }
@@ -214,7 +233,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         detailJob?.cancel()
         _state.update { it.copy(selectedTripId = tripId, selectedTripData = null, selectedTripLoading = true) }
         detailJob = viewModelScope.launch(Dispatchers.IO) {
-            val data = runCatching { repo.loadTripDetail(tripId) }.getOrNull()
+            val result = runCatching { repo.loadTripDetail(tripId) }
+            result.onFailure { Diag.error("TRIP", "加载行程详情失败", it) }
+            val data = result.getOrNull()
             if (_state.value.selectedTripId == tripId) {
                 _state.update { it.copy(selectedTripData = data, selectedTripLoading = false) }
             }
@@ -251,6 +272,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 reloadAllLoaded()
             } catch (e: AuthExpiredException) {
                 // 仅清除登录态，保留本地已归档数据，允许继续离线查看历史
+                Diag.error("AUTH", "登录态失效，需重新扫码", e)
                 credentials.clear()
                 _state.update { it.copy(bound = false, globalError = null) }
                 toast("登录态已失效，可继续查看本地历史数据；重新扫码后可恢复同步")
@@ -258,6 +280,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _state.update { it.copy(bound = false) }
                 toast("当前未登录，请先在设置中扫码绑定后同步")
             } catch (e: Exception) {
+                Diag.error("SYNC", "手动同步失败", e)
                 _state.update { it.copy(globalError = e.message) }
                 toast("同步失败：${e.message}")
                 // 保留已拉取的部分进度，便于先看到已补齐的数据
@@ -270,19 +293,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         loadDashboardInternal()
         loadStatusInternal()
         if (_state.value.trips != null) {
-            runCatching { repo.loadTripsData() }.onSuccess { t -> _state.update { it.copy(trips = t) } }
+            runCatching { repo.loadTripsData() }
+                .onSuccess { t -> _state.update { it.copy(trips = t) } }
+                .onFailure { Diag.error("LOAD", "刷新行程失败", it) }
         }
         if (_state.value.charging != null) {
-            runCatching { repo.loadCharging() }.onSuccess { c -> _state.update { it.copy(charging = c) } }
+            runCatching { repo.loadCharging() }
+                .onSuccess { c -> _state.update { it.copy(charging = c) } }
+                .onFailure { Diag.error("LOAD", "刷新充电记录失败", it) }
         }
         if (_state.value.efficiency != null) {
-            runCatching { repo.loadEfficiency() }.onSuccess { e -> _state.update { it.copy(efficiency = e) } }
+            runCatching { repo.loadEfficiency() }
+                .onSuccess { e -> _state.update { it.copy(efficiency = e) } }
+                .onFailure { Diag.error("LOAD", "刷新能效统计失败", it) }
         }
         val sel = _state.value.selectedTripId
         if (sel.isNotBlank()) {
-            runCatching { repo.loadTripDetail(sel) }.onSuccess { d ->
-                _state.update { it.copy(selectedTripData = d) }
-            }
+            runCatching { repo.loadTripDetail(sel) }
+                .onSuccess { d -> _state.update { it.copy(selectedTripData = d) } }
+                .onFailure { Diag.error("TRIP", "刷新行程详情失败", it) }
         }
     }
 
@@ -317,7 +346,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val finalAuth = try {
                 client.bindDeviceIdentity(pending.copy(eui = targetEui), targetId)
             } catch (e: Exception) {
-                Diag.log("AUTH", "切换设备身份失败 ${e.message}")
+                Diag.error("AUTH", "切换设备身份失败", e)
                 _state.update {
                     it.copy(qr = it.qr.copy(deviceListLoading = false, deviceSelectError = e.message))
                 }
@@ -367,7 +396,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     toast("已切换到手动配置设备身份，开始同步")
                     syncNow()
                 } catch (ex: Exception) {
-                    Diag.log("AUTH", "手动配置切换失败 ${ex.message}")
+                    Diag.error("AUTH", "手动配置切换失败", ex)
                     toast("配置已保存，但续期失败：${ex.message}；可重新扫码绑定")
                 }
             } else {
@@ -390,7 +419,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     toast("二维码已保存到相册")
                 }
                 .onFailure { e ->
-                    Diag.log("QR", "保存二维码失败 ${e.message}")
+                    Diag.error("QR", "保存二维码失败", e)
                     toast("保存失败：${e.message ?: "未知错误"}")
                 }
         }
@@ -436,6 +465,96 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         sb.toString().trimEnd()
     }
 
+    /**
+     * 汇总调试 ZIP 所需的全部文本：调试报告、字段快照、环境、设置、同步游标、
+     * 诊断日志、最近异常堆栈与上次崩溃记录。写入压缩包前会再次脱敏。
+     */
+    private suspend fun collectDebugFiles(): Triple<String, String, Map<String, String>> =
+        withContext(Dispatchers.IO) {
+            val app = getApplication<Application>()
+            val now = System.currentTimeMillis()
+            val stamp = DebugArchive.stamp(now)
+            val time = DebugArchive.readableTime(now)
+            val s = _state.value
+            val auth = runCatching { credentials.load() }.getOrNull()
+            val settings = runCatching { settingsRepo.current() }.getOrNull() ?: s.settings
+            val cursor = runCatching { syncEngine.loadCursor() }.getOrNull()
+            val files = linkedMapOf<String, String>()
+            files["debug-report.txt"] = formatDebugReport(s, auth)
+            files["environment.txt"] = DebugArchive.environmentText(now)
+            files["sync-status.txt"] = cursor?.let { DebugArchive.cursorText(it) } ?: "暂无同步游标"
+            files["settings.txt"] = DebugArchive.settingsText(settings)
+            files["data-snapshot.txt"] = buildDataSnapshot()
+            files["diag-log.txt"] = Diag.text().ifBlank { "暂无日志" }
+            files["errors.txt"] = Diag.errorsText()
+            CrashStore.read(app)?.takeIf { it.isNotBlank() }?.let { files["last-crash.txt"] = it }
+            files["README.txt"] = DebugArchive.readme(time, files.keys.toList())
+            Triple(stamp, time, files)
+        }
+
+    /** 生成脱敏后的调试 ZIP（返回文件名与字节） */
+    suspend fun buildDebugZip(): Pair<String, ByteArray> = withContext(Dispatchers.IO) {
+        val (stamp, _, files) = collectDebugFiles()
+        DebugArchive.fileName(stamp) to DebugArchive.pack(files)
+    }
+
+    /** 导出调试 ZIP 到用户通过系统文件选择器指定的位置 */
+    fun exportDebugBundle(uri: Uri) {
+        _state.update { it.copy(busyMessage = "正在生成调试压缩包…") }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val app = getApplication<Application>()
+                val (name, bytes) = buildDebugZip()
+                app.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(bytes)
+                    out.flush()
+                } ?: throw IllegalStateException("无法写入目标文件")
+                Diag.log("DEBUG", "导出调试包 $name bytes=${bytes.size}")
+                bytes.size
+            }.onSuccess {
+                _state.update { it.copy(busyMessage = null) }
+                toast("调试压缩包已导出（敏感信息已脱敏）")
+            }.onFailure { e ->
+                _state.update { it.copy(busyMessage = null) }
+                Diag.error("DEBUG", "导出调试包失败", e)
+                toast("导出失败：${e.message ?: "未知错误"}")
+            }
+        }
+    }
+
+    /** 生成调试 ZIP 并通过系统分享面板发送（缓存目录 + FileProvider） */
+    fun shareDebugBundle() {
+        _state.update { it.copy(busyMessage = "正在生成调试压缩包…") }
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = runCatching {
+                val app = getApplication<Application>()
+                val (name, bytes) = buildDebugZip()
+                name to DebugShare.prepareUri(app, name, bytes)
+            }
+            withContext(Dispatchers.Main) {
+                _state.update { it.copy(busyMessage = null) }
+                result.onSuccess { (name, uri) ->
+                    val app = getApplication<Application>()
+                    runCatching { app.startActivity(DebugShare.buildShareIntent(uri, name)) }
+                        .onSuccess { Diag.log("DEBUG", "分享调试包 $name uri=$uri") }
+                        .onFailure { e ->
+                            Diag.error("DEBUG", "打开调试包分享面板失败", e)
+                            toast("无法打开分享面板：${e.message}")
+                        }
+                }.onFailure { e ->
+                    Diag.error("DEBUG", "生成调试包失败", e)
+                    toast("生成调试包失败：${e.message ?: "未知错误"}")
+                }
+            }
+        }
+    }
+
+    /** 清空调试日志、异常记录与上次崩溃记录 */
+    fun clearDebugData() {
+        Diag.clear()
+        runCatching { CrashStore.clear(getApplication()) }
+    }
+
     fun logout() {
         qrSession.clear()
         credentials.clear()
@@ -471,6 +590,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 .onFailure { e ->
+                    Diag.error("SETTINGS", "切换隐私模式失败", e)
                     _state.update { it.copy(settings = it.settings.copy(privacyMode = !target)) }
                     toast("切换隐私模式失败：${e.message ?: "未知错误"}")
                 }
@@ -479,7 +599,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun launchIo(block: suspend () -> Unit) {
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { block() }.onFailure { toast(it.message ?: "保存失败") }
+            runCatching { block() }.onFailure {
+                Diag.error("SETTINGS", "保存设置失败", it)
+                toast(it.message ?: "保存失败")
+            }
         }
     }
 
@@ -531,7 +654,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 toast(if (encrypt) "加密备份已导出（请妥善保存解压密码）" else "备份已导出")
             }.onFailure { e ->
                 _state.update { it.copy(busyMessage = null) }
-                Diag.log("BACKUP", "export failed ${e.message}")
+                Diag.error("BACKUP", "导出备份失败", e)
                 toast("导出失败：${e.message}")
             }
         }
@@ -605,7 +728,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             )
                         }
                         val msg = if (e is BackupFormatException) e.message else e.message
-                        Diag.log("BACKUP", "import failed ${e.message}")
+                        Diag.error("BACKUP", "导入备份失败", e)
                         toast("导入失败：${msg ?: "未知错误"}")
                     }
                 }
@@ -645,11 +768,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     runCatching { app.startActivity(ApkShare.buildShareIntent(app, uri)) }
                         .onSuccess { Diag.log("SHARE", "apk=${ApkShare.shareFileName()} uri=$uri") }
                         .onFailure { e ->
-                            Diag.log("SHARE", "start chooser failed ${e.message}")
+                            Diag.error("SHARE", "打开安装包分享面板失败", e)
                             toast("无法打开分享面板：${e.message}")
                         }
                 }.onFailure { e ->
-                    Diag.log("SHARE", "prepare failed ${e.message}")
+                    Diag.error("SHARE", "准备分享安装包失败", e)
                     toast("准备安装包失败：${e.message}")
                 }
             }
@@ -683,6 +806,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 .onFailure { e ->
+                    Diag.error("DATA", "清空本地数据失败", e)
                     _state.update { it.copy(busyMessage = null) }
                     toast("清空失败：${e.message}")
                 }

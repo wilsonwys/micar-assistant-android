@@ -91,6 +91,7 @@ class QrSessionController(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                Diag.error("QR", "获取二维码失败", e)
                 fail(e.message ?: "获取二维码失败")
                 return@launch
             }
@@ -120,6 +121,7 @@ class QrSessionController(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: XiaomiException) {
+                        Diag.error("QR", "扫码轮询失败", e)
                         fail(e.message ?: "轮询失败")
                         return@launch
                     }
@@ -134,7 +136,7 @@ class QrSessionController(
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
-                            Diag.log("AUTH", "fetchDeviceList 异常 ${e.message}")
+                            Diag.error("AUTH", "获取常用设备列表失败", e)
                             emptyList()
                         }
                         if (!current()) return@launch
@@ -157,6 +159,7 @@ class QrSessionController(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                Diag.error("QR", "扫码轮询异常", e)
                 fail(e.message ?: "轮询失败")
             }
         }

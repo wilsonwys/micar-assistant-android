@@ -43,15 +43,20 @@ class SyncWorker(
         } catch (e: NotBoundException) {
             Result.success()
         } catch (e: AuthExpiredException) {
+            Diag.error("SYNC", "后台同步登录态失效", e)
             Result.failure(workDataOf("error" to (e.message ?: "小米登录态失效，请重新扫码")))
         } catch (e: SyncRetryableException) {
             // 接口限流/网络抖动：游标与待补队列已落盘，交给 WorkManager 退避重试
+            Diag.error("SYNC", "后台同步暂时失败，稍后重试", e)
             Result.retry()
         } catch (e: ApiBusinessException) {
+            Diag.error("SYNC", "后台同步接口业务错误，稍后重试", e)
             Result.retry()
         } catch (e: XiaomiException) {
+            Diag.error("SYNC", "后台同步接口异常", e)
             Result.failure(workDataOf("error" to (e.message ?: "小米接口异常")))
         } catch (e: Exception) {
+            Diag.error("SYNC", "后台同步未知异常，稍后重试", e)
             Result.retry()
         }
     }

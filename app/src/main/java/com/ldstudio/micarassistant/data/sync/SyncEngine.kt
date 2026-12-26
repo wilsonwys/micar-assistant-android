@@ -791,8 +791,11 @@ class SyncEngine(
             }
             emit(cursor, "已推进一批同步", running = false, completed = false)
             return SyncRunResult(false, cursor = cursor)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             val cur = loadCursor()
+            Diag.error("SYNC", "同步失败 phase=${cur.phase}", e)
             val failed = cur.copy(lastError = e.message ?: "同步失败", lastRun = System.currentTimeMillis())
             saveCursor(failed)
             _state.value = SyncUiState(
