@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.29",
-            commit = "待回填",
+            commit = "689b106",
             date = "2026-12-26",
             changes = listOf(
                 "修复扫码登录切到后台后二维码提前失效：保活服务改为点击生成二维码时（仍在前台）立即启动，不再等二维码请求返回后才启动；Android 13+ 按需申请通知权限",
