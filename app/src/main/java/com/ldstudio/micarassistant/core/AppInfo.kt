@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.33",
-            commit = "待回填",
+            commit = "be8dd9d",
             date = "2026-12-27",
             changes = listOf(
                 "调试信息增强：同步、页面加载、扫码、备份、分享、设置等失败路径统一记录异常摘要与脱敏堆栈（保留最近 30 条）；未捕获异常落盘，下次启动后可随调试包带出",
