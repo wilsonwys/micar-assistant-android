@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.28",
-            commit = "待回填",
+            commit = "27acfdc",
             date = "2026-12-26",
             changes = listOf(
                 "车况状态文案与配色统一：关闭统一显示「已关闭」，开启统一为「已开启」，绿色=正常/锁车/关闭、橙色=解锁/打开/开启",
