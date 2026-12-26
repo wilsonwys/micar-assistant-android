@@ -59,6 +59,19 @@ data class QrPollResult(
     val auth: XiaomiAuth? = null
 )
 
-class XiaomiException(message: String) : Exception(message)
+open class XiaomiException(message: String) : Exception(message)
+
+/** 业务响应 code 非 0（HTTP 仍为 200）。常见于限流、系统繁忙或参数/权限错误 */
+class ApiBusinessException(
+    val path: String,
+    val code: Long,
+    val detail: String = ""
+) : XiaomiException(
+    "接口返回错误 code=$code" + if (detail.isNotBlank()) "：$detail" else ""
+)
+
+/** 可安全重试的同步异常（已保留游标与待补队列，稍后继续） */
+class SyncRetryableException(message: String) : Exception(message)
+
 class AuthExpiredException(message: String = "小米登录态失效，请重新扫码") : Exception(message)
 class NotBoundException : Exception("未绑定小米账号，请先扫码登录")

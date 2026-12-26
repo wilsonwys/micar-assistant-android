@@ -83,6 +83,16 @@ object TimeUtil {
 
     fun dayKey(value: Long?): String = if (value == null) "" else formatDate(value)
 
+    /** 统一日期键为紧凑 8 位（yyyyMMdd），兼容 yyyy-MM-dd、yyyyMMdd 与时间戳 */
+    fun compactKey(value: String?): String {
+        val s = value?.trim().orEmpty()
+        if (s.isEmpty()) return ""
+        if (Regex("^\\d{8}$").matches(s)) return s
+        val day = dayKey(s)
+        if (Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(day)) return day.replace("-", "")
+        return ""
+    }
+
     fun hourMinute(value: String?): String {
         if (value.isNullOrBlank()) return "—"
         val s = value.trim()
@@ -101,6 +111,13 @@ object TimeUtil {
     fun compactDay(offsetDays: Int): String = cstDay(offsetDays).replace("-", "")
 
     fun recentCompactDays(count: Int): List<String> = (0 until count).map { compactDay(-it) }
+
+    fun recentMonthKeys(count: Int): Set<String> {
+        val ym = java.time.YearMonth.now(zone)
+        return (0 until count).map {
+            ym.minusMonths(it.toLong()).format(DateTimeFormatter.ofPattern("yyyyMM", Locale.CHINA))
+        }.toSet()
+    }
 
     fun formatDay(day: String?): String {
         if (day.isNullOrBlank()) return "—"

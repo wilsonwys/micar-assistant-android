@@ -47,6 +47,19 @@ object Constants {
     const val TIMEZONE = "Asia/Shanghai"
     const val SYNC_BATCH = 6
     const val TRIP_RETENTION_DAYS = 365
+    /** 每次请求之间的最小间隔，避免短时间内大量拉取触发接口限流 */
+    const val API_REQUEST_GAP_MS = 80L
+    /** 单个请求遇到可重试错误时的总尝试次数（含首次） */
+    const val API_RETRY_TIMES = 3
+    const val API_RETRY_BASE_MS = 700L
+    /** 每次同步主动探测最近 N 天的行程列表，修复活跃日缺失造成的空档 */
+    const val TRIP_PROBE_DAYS = 45
+    /** 行程详情/轨迹连续失败上限，超过后跳过并记录，避免阻塞整个同步 */
+    const val TRIP_MAX_ATTEMPTS = 3
+    /** 最近 N 天即使曾确认无行程也会重新检查（可能行程延后入库） */
+    const val TRIP_RECENT_RECHECK_DAYS = 2
+    /** 手动同步硬超时（分钟） */
+    const val SYNC_HARD_TIMEOUT_MINUTES = 10
     const val FOOTPRINT_TRACK_STEP = 4
 
     const val TIRE_WARN_KPA = 230

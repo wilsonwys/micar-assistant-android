@@ -6,6 +6,9 @@ import com.ldstudio.micarassistant.core.arr
 import com.ldstudio.micarassistant.core.long
 import com.ldstudio.micarassistant.core.obj
 import com.ldstudio.micarassistant.core.str
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -34,6 +37,22 @@ class XiaomiClient(
         .build()
 ) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    /** 串行化请求节奏，避免一次性大量请求触发接口限流（业务错误 code 非 0） */
+    private val paceMutex = Mutex()
+    private var lastApiCallNanos = 0L
+
+    private suspend fun paceApiCall() {
+        paceMutex.withLock {
+            val gapNanos = Constants.API_REQUEST_GAP_MS * 1_000_000L
+            val now = System.nanoTime()
+            if (lastApiCallNanos != 0L) {
+                val waitNanos = gapNanos - (now - lastApiCallNanos)
+                if (waitNanos > 0) delay(waitNanos / 1_000_000L + 1)
+            }
+            lastApiCallNanos = System.nanoTime()
+        }
+    }
 
     private data class HttpResult(
         val status: Int,
@@ -460,6 +479,7 @@ class XiaomiClient(
     }
 
     suspend fun apiCall(path: String, body: JsonObject, auth: XiaomiAuth): JsonObject {
+        paceApiCall()
         val cUserId = auth.xiaomiUserId.ifBlank { auth.cUserId }
         if (auth.serviceToken.isBlank()) throw NotBoundException()
         if (cUserId.isBlank()) throw XiaomiException("缺少 cUserId，请重新扫码绑定设备")
@@ -494,6 +514,15 @@ class XiaomiClient(
             if (d.long("code") == 401L) {
                 Diag.log("ICCC", "code=401 $path profile=${profile.key} body=${Diag.sanitize(text.take(240))}")
                 throw AuthExpiredException()
+            }
+            val bizError = apiBusinessError(path, d)
+            if (bizError != null) {
+                Diag.log(
+                    "ICCC",
+                    "业务错误 $path profile=${profile.key} code=${bizError.code} " +
+                        "msg=${Diag.sanitize(bizError.detail)} body=${Diag.sanitize(text.take(200))}"
+                )
+                throw bizError
             }
             if (path.endsWith("getUserCarListV3")) {
                 Diag.log("ICCC", "getUserCarListV3 OK profile=${profile.key} code=${d.str("code")}")
@@ -617,4 +646,18 @@ class XiaomiClient(
     }
 
     fun parseElement(text: String): JsonElement = json.parseToJsonElement(text)
+}
+
+/**
+ * 识别 HTTP 200 但业务失败（code 非 0）的响应，避免被上层当成“空数据”静默吞掉。
+ * 兼容少数接口以 code=200 且携带 data 表示成功；401 单独由调用方转登录态失效。
+ */
+internal fun apiBusinessError(path: String, body: JsonObject): ApiBusinessException? {
+    val code = body.long("code") ?: return null
+    if (code == 0L || code == 401L) return null
+    val dataEl = body["data"]
+    val hasData = dataEl != null && dataEl !is kotlinx.serialization.json.JsonNull
+    if (code == 200L && hasData) return null
+    val msg = body.str("message") ?: body.str("msg") ?: body.str("errMsg") ?: ""
+    return ApiBusinessException(path, code, msg)
 }

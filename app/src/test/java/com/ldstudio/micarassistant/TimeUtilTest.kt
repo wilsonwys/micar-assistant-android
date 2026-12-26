@@ -29,4 +29,14 @@ class TimeUtilTest {
         assertEquals("2026-12-24", TimeUtil.dayKey("2026-12-24 23:59:59"))
         assertNull(TimeUtil.parseTime(""))
     }
+
+    @Test
+    fun compactKeyNormalizesDayFormats() {
+        assertEquals("20261218", TimeUtil.compactKey("20261218"))
+        assertEquals("20261218", TimeUtil.compactKey("2026-12-18"))
+        assertEquals("20261218", TimeUtil.compactKey("2026-12-18 07:18:00"))
+        assertEquals("20261225", TimeUtil.compactKey(Instant.parse("2026-12-24T17:00:00Z").toEpochMilli().toString()))
+        assertEquals("", TimeUtil.compactKey(""))
+        assertEquals("", TimeUtil.compactKey("not-a-date"))
+    }
 }

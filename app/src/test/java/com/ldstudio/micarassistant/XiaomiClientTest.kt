@@ -1,15 +1,21 @@
 package com.ldstudio.micarassistant
 
 import com.ldstudio.micarassistant.core.Constants
+import com.ldstudio.micarassistant.data.remote.ApiBusinessException
 import com.ldstudio.micarassistant.data.remote.ApiProfile
 import com.ldstudio.micarassistant.data.remote.XiaomiAuth
 import com.ldstudio.micarassistant.data.remote.XiaomiClient
+import com.ldstudio.micarassistant.data.remote.apiBusinessError
 import com.ldstudio.micarassistant.data.settings.pickLastUsedDeviceId
 import com.ldstudio.micarassistant.data.settings.pickPreferredDeviceId
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Base64
@@ -158,6 +164,34 @@ class XiaomiClientTest {
         val manual = client.passportHeaders("an_real", "signed-eui")
         assertEquals("signed-eui", manual["EUI"])
         assertEquals(Constants.UA_PASSPORT, manual["User-Agent"])
+    }
+
+    @Test
+    fun businessErrorIsDetectedInsteadOfTreatedAsEmptyData() {
+        fun obj(text: String): JsonObject = Json.parseToJsonElement(text) as JsonObject
+
+        assertNull(apiBusinessError("/trip/list", obj("""{"code":0,"data":[]}""")))
+        assertNull(apiBusinessError("/trip/list", obj("""{"data":{}}""")))
+        assertNull(apiBusinessError("/trip/list", obj("""{"code":200,"data":{"ok":1}}""")))
+        assertNull(apiBusinessError("/trip/list", obj("""{"code":401,"message":"expired"}""")))
+
+        val limited = apiBusinessError("/trip/list", obj("""{"code":429,"message":"请求过于频繁"}"""))
+        assertNotNull(limited)
+        assertEquals(429L, limited!!.code)
+        assertEquals("/trip/list", limited.path)
+        assertEquals("请求过于频繁", limited.detail)
+        assertTrue(limited.message!!.contains("429"))
+
+        val busy = apiBusinessError("/trip/detail", obj("""{"code":500,"msg":"系统繁忙"}"""))
+        assertNotNull(busy)
+        assertEquals(500L, busy!!.code)
+        assertEquals("系统繁忙", busy.detail)
+
+        // code=200 但无 data 仍是失败，避免空响应被吞
+        val emptySuccess = apiBusinessError("/trip/detail", obj("""{"code":200,"data":null}"""))
+        assertNotNull(emptySuccess)
+        assertEquals(200L, emptySuccess!!.code)
+        assertTrue(emptySuccess is ApiBusinessException)
     }
 
     @Test

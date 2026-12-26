@@ -15,13 +15,17 @@ import com.ldstudio.micarassistant.data.local.MicarDatabase
 import com.ldstudio.micarassistant.data.local.RawRecordEntity
 import com.ldstudio.micarassistant.data.local.SyncStateEntity
 import com.ldstudio.micarassistant.data.local.VehicleEntity
+import com.ldstudio.micarassistant.data.remote.ApiBusinessException
 import com.ldstudio.micarassistant.data.remote.ApiProfile
 import com.ldstudio.micarassistant.data.remote.AuthExpiredException
 import com.ldstudio.micarassistant.data.remote.NotBoundException
+import com.ldstudio.micarassistant.data.remote.SyncRetryableException
 import com.ldstudio.micarassistant.data.remote.XiaomiAuth
 import com.ldstudio.micarassistant.data.remote.XiaomiClient
 import com.ldstudio.micarassistant.data.remote.XiaomiException
 import com.ldstudio.micarassistant.data.secure.CredentialStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -30,6 +34,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -49,6 +54,10 @@ data class SyncCursor(
     val dayIdx: Int = 0,
     val pendingTrips: List<String> = emptyList(),
     val emptyDays: List<String> = emptyList(),
+    /** 行程详情/轨迹拉取失败次数（跨同步累计，达到上限后跳过） */
+    val tripAttempts: Map<String, Int> = emptyMap(),
+    /** 连续失败超过上限而暂时跳过的行程 id -> 跳过时间（24 小时后自动重试） */
+    val skippedTrips: Map<String, Long> = emptyMap(),
     val lastRun: Long? = null,
     val lastOk: Long? = null,
     val lastError: String? = null,
@@ -129,7 +138,8 @@ class SyncEngine(
             }
             Sources.DATA_PAGE -> bizKey = "summary"
             Sources.TRIP_LIST -> {
-                bizKey = obj.str("dayStr") ?: obj.str("tripId") ?: ""
+                val rawDay = obj.str("dayStr") ?: obj.str("tripId") ?: ""
+                bizKey = TimeUtil.compactKey(rawDay).ifBlank { rawDay }
                 occurredOn = formatDate(obj.str("dayStr") ?: obj.str("tripStartTime") ?: obj.str("startTime"))
             }
             Sources.TRIP_DETAIL, Sources.TRIP_TRACK -> {
@@ -241,11 +251,86 @@ class SyncEngine(
             val list = row.obj("dayStats")?.arr("dayMileages") ?: continue
             for (e in list) {
                 val d = e as? JsonObject ?: continue
-                val date = d.str("date") ?: continue
-                if ((d.num("mileage") ?: 0.0) > 0.0 && Regex("^\\d{8}$").matches(date)) out.add(date)
+                val date = TimeUtil.compactKey(d.str("date"))
+                if (date.isNotBlank() && (d.num("mileage") ?: 0.0) > 0.0) out.add(date)
             }
         }
         return out
+    }
+
+    /**
+     * 行程候选日 = 月度统计活跃日 + 最近 7 天 + 最近 TRIP_PROBE_DAYS 天。
+     * 月度统计只覆盖已驱动的日期，若某天当时没同步过就会漏掉；主动探测最近若干天可把空档补回来。
+     * 按日期倒序，优先修复最近的数据。
+     */
+    internal fun buildTripDays(active: List<String>): List<String> {
+        val recent = TimeUtil.recentCompactDays(7)
+        val probe = (1..Constants.TRIP_PROBE_DAYS).map { TimeUtil.compactDay(-it) }
+        val cutoff = TimeUtil.compactDay(-Constants.TRIP_RETENTION_DAYS)
+        return mergeTripDays(active, recent, probe, cutoff)
+    }
+
+    private fun pruneSkipped(map: Map<String, Long>): Map<String, Long> {
+        val nowMs = System.currentTimeMillis()
+        val fresh = map.filterValues { nowMs - it < SKIPPED_TRIP_COOLDOWN_MS }.toMutableMap()
+        while (fresh.size > 200) {
+            val oldest = fresh.entries.minByOrNull { it.value }?.key ?: break
+            fresh.remove(oldest)
+        }
+        return fresh
+    }
+
+    private suspend fun tripListExists(day: String): Boolean {
+        if (exists(Sources.TRIP_LIST, day)) return true
+        if (day.length == 8) {
+            val dashed = "${day.take(4)}-${day.substring(4, 6)}-${day.substring(6, 8)}"
+            return exists(Sources.TRIP_LIST, dashed)
+        }
+        return false
+    }
+
+    /** 扫描本地全部行程列表，找出缺少详情或轨迹的行程 id（用于补漏） */
+    private suspend fun missingTripIds(): List<String> {
+        val ids = LinkedHashSet<String>()
+        for (row in rawDao.bySource(Sources.TRIP_LIST, 1000)) {
+            val obj = runCatching { client.parseElement(row.rawJson) as? JsonObject }.getOrNull() ?: continue
+            for (t in obj.arr("carTripList")) {
+                val trip = t as? JsonObject ?: continue
+                val id = trip.str("tripId") ?: continue
+                if (id.isNotBlank()) ids.add(id)
+            }
+        }
+        val out = mutableListOf<String>()
+        for (id in ids) {
+            if (!exists(Sources.TRIP_DETAIL, id) || !exists(Sources.TRIP_TRACK, id)) out.add(id)
+        }
+        return out
+    }
+
+    /**
+     * 统一的可重试调用：网络异常、HTTP 5xx/429、业务 code 非 0 时按指数退避重试；
+     * 登录态失效与未绑定立即上抛，不在这里重试。
+     */
+    private suspend fun <T> callWithRetry(label: String, block: suspend () -> T): T {
+        var last: Exception? = null
+        for (attempt in 1..Constants.API_RETRY_TIMES) {
+            try {
+                return block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: AuthExpiredException) {
+                throw e
+            } catch (e: NotBoundException) {
+                throw e
+            } catch (e: Exception) {
+                last = e
+                if (attempt >= Constants.API_RETRY_TIMES) break
+                val waitMs = Constants.API_RETRY_BASE_MS * (1L shl (attempt - 1))
+                Diag.log("SYNC", "$label 失败 第$attempt/${Constants.API_RETRY_TIMES}次：${e.message}，${waitMs}ms 后重试")
+                delay(waitMs)
+            }
+        }
+        throw last ?: XiaomiException("$label 失败")
     }
 
     private fun emit(cursor: SyncCursor, message: String, running: Boolean = true, completed: Boolean = false) {
@@ -278,7 +363,7 @@ class SyncEngine(
         when (cursor.phase) {
             SyncPhases.CARS -> {
                 emit(cursor, "检查车辆…")
-                val resp = client.getCarList(auth)
+                val resp = callWithRetry("车辆列表") { client.getCarList(auth) }
                 val data = resp.obj("data")
                 val cars = mutableListOf<JsonObject>()
                 data?.arr("ownCarList")?.filterIsInstance<JsonObject>()?.let { cars.addAll(it) }
@@ -296,7 +381,7 @@ class SyncEngine(
 
             SyncPhases.MONTHS -> {
                 val vid = cursor.vid
-                val resp = client.getTripMonths(auth, vid)
+                val resp = callWithRetry("行程月份") { client.getTripMonths(auth, vid) }
                 val data = resp.obj("data")
                 saveRaw(Sources.TRIP_MONTHS, data ?: resp, vid)
                 val months = expandTripMonths(data?.arr("list") ?: emptyList())
@@ -308,20 +393,21 @@ class SyncEngine(
                 var idx = cursor.monthIdx
                 var records = cursor.records
                 val months = cursor.months
+                // 每次同步都刷新月度统计：只存一次会导致当月新增行程日永远进不了候选日
                 while (budget() && idx < months.size) {
                     val month = months[idx++]
-                    if (!exists(Sources.MONTH_STATS, month)) {
-                        val resp = client.getMonthStats(auth, vid, month)
-                        val data = resp.obj("data")
-                        if (data != null) {
-                            val merged = LinkedHashMap<String, JsonElement>()
-                            merged["month"] = JsonPrimitive(month)
-                            data.forEach { (k, v) -> merged[k] = v }
-                            saveRaw(Sources.MONTH_STATS, JsonObject(merged), vid)
-                            records++
-                        }
-                        steps++
+                    val resp = callWithRetry("月度统计 $month") { client.getMonthStats(auth, vid, month) }
+                    val data = resp.obj("data")
+                    if (data != null) {
+                        val merged = LinkedHashMap<String, JsonElement>()
+                        merged["month"] = JsonPrimitive(month)
+                        data.forEach { (k, v) -> merged[k] = v }
+                        saveRaw(Sources.MONTH_STATS, JsonObject(merged), vid)
+                        records++
+                    } else {
+                        Diag.log("SYNC", "月度统计 $month 响应缺少 data，保留旧数据")
                     }
+                    steps++
                 }
                 var next = cursor.copy(monthIdx = idx, records = records)
                 if (idx >= months.size) {
@@ -329,15 +415,16 @@ class SyncEngine(
                         runCatching { client.parseElement(it.rawJson) as? JsonObject }.getOrNull()
                     }
                     val active = activeDaysFromStats(rows)
-                    val days = (active + TimeUtil.recentCompactDays(7)).distinct().sorted()
+                    val days = buildTripDays(active)
+                    Diag.log("SYNC", "行程候选日：活跃日 ${active.size} 个，合并探测后 ${days.size} 个")
                     next = next.copy(activeDays = days, dayIdx = 0, phase = SyncPhases.DATA_PAGE)
                 }
-                return commit(next, if (idx < months.size) "补拉月度统计 $idx/${months.size}" else "月度统计完成")
+                return commit(next, if (idx < months.size) "刷新月度统计 $idx/${months.size}" else "月度统计完成")
             }
 
             SyncPhases.DATA_PAGE -> {
                 val vid = cursor.vid
-                val resp = client.getDataPage(auth, vid)
+                val resp = callWithRetry("总览统计") { client.getDataPage(auth, vid) }
                 val data = resp.obj("data")
                 if (data != null) saveRaw(Sources.DATA_PAGE, data, vid)
                 runCatching {
@@ -349,7 +436,7 @@ class SyncEngine(
 
             SyncPhases.CHARGE_MONTHS -> {
                 val vid = cursor.vid
-                val resp = client.getChargeMonths(auth, vid)
+                val resp = callWithRetry("充电月份") { client.getChargeMonths(auth, vid) }
                 val data = resp.obj("data")
                 if (data != null) saveRaw(Sources.CHARGE_MONTHS, data, vid)
                 val months = expandChargeMonths(data)
@@ -371,7 +458,7 @@ class SyncEngine(
                         if (!done.contains(month)) done.add(month)
                         continue
                     }
-                    val resp = client.getChargeList(auth, vid, month)
+                    val resp = callWithRetry("充电记录 $month") { client.getChargeList(auth, vid, month) }
                     val list = resp.arr("data").filterIsInstance<JsonObject>()
                     for (m in list) {
                         val mm = m.str("month") ?: continue
@@ -395,7 +482,7 @@ class SyncEngine(
 
             SyncPhases.STATUS -> {
                 val vid = cursor.vid
-                val resp = client.getRefreshResults(auth, vid)
+                val resp = callWithRetry("实时车况") { client.getRefreshResults(auth, vid) }
                 val data = resp.obj("data")
                 if (data != null) saveRaw(Sources.STATUS, data, vid)
                 return commit(cursor.copy(phase = SyncPhases.TRIP_DAYS), "实时车况已刷新")
@@ -404,78 +491,183 @@ class SyncEngine(
             SyncPhases.TRIP_DAYS -> {
                 val vid = cursor.vid
                 var idx = cursor.dayIdx
-                val activeDays = cursor.activeDays.ifEmpty { TimeUtil.recentCompactDays(7) }
+                val activeDays = cursor.activeDays.ifEmpty { buildTripDays(emptyList()) }
                 val emptyDays = cursor.emptyDays.toMutableList()
                 val pending = cursor.pendingTrips.toMutableList()
                 val cutoff = TimeUtil.compactDay(-Constants.TRIP_RETENTION_DAYS)
+                val recheckFrom = TimeUtil.compactDay(-Constants.TRIP_RECENT_RECHECK_DAYS)
                 while (budget() && idx < activeDays.size) {
                     val day = activeDays[idx++]
                     val expired = day < cutoff
+                    if (emptyDays.contains(day) && day < recheckFrom) continue
                     if (expired && emptyDays.contains(day)) continue
-                    if (!exists(Sources.TRIP_LIST, day)) {
-                        val resp = client.getTripList(auth, vid, day)
+                    if (!tripListExists(day)) {
+                        val resp = callWithRetry("行程列表 $day") { client.getTripList(auth, vid, day) }
+                        val dataEl = resp["data"]
+                        if (dataEl == null || dataEl is JsonNull) {
+                            throw ApiBusinessException("/trip/list", resp.long("code") ?: -1L, "响应缺少 data")
+                        }
                         val list = resp.arr("data").filterIsInstance<JsonObject>()
                         for (d in list) {
-                            saveRaw(Sources.TRIP_LIST, d, vid)
+                            val rawDay = d.str("dayStr") ?: ""
+                            val dayStr = TimeUtil.compactKey(rawDay)
+                            val legacyKey = if (dayStr.length == 8) {
+                                "${dayStr.take(4)}-${dayStr.substring(4, 6)}-${dayStr.substring(6, 8)}"
+                            } else ""
+                            // 兼容旧版本以 yyyy-MM-dd 为 bizKey 保存的记录，避免同一天重复入库
+                            val savedKey = if (legacyKey.isNotEmpty() && legacyKey != dayStr &&
+                                exists(Sources.TRIP_LIST, legacyKey)
+                            ) {
+                                legacyKey
+                            } else {
+                                saveRaw(Sources.TRIP_LIST, d, vid)
+                            }
+                            val keyDay = dayStr.ifBlank { TimeUtil.compactKey(savedKey) }
+                            if (keyDay.isNotBlank()) emptyDays.remove(keyDay)
                             for (t in d.arr("carTripList").filterIsInstance<JsonObject>()) {
                                 val id = t.str("tripId")
                                 if (!id.isNullOrBlank()) pending.add(id)
                             }
                         }
-                        if (expired && list.isEmpty()) emptyDays.add(day)
+                        if (list.isEmpty() && day < recheckFrom) emptyDays.add(day)
+                        if (list.isNotEmpty()) emptyDays.remove(day)
                         steps++
                     }
                 }
+                val trimmedEmpty = emptyDays.filter { it >= cutoff }.distinct()
+                val nowMs = System.currentTimeMillis()
+                val freshSkipped = cursor.skippedTrips.filterValues { nowMs - it < SKIPPED_TRIP_COOLDOWN_MS }
+                val nextPending = if (idx >= activeDays.size) {
+                    // 修复：扫描已保存的全部行程列表，把历史上漏掉详情/轨迹的行程重新入队
+                    val known = pending.toMutableList()
+                    val missing = missingTripIds().filter { it !in freshSkipped && it !in known }
+                    if (missing.isNotEmpty()) {
+                        Diag.log("SYNC", "行程校验：补回缺失详情/轨迹 ${missing.size} 条（跳过冷却期内 ${freshSkipped.size} 条）")
+                    }
+                    known.addAll(missing)
+                    known
+                } else pending
                 val next = cursor.copy(
                     activeDays = activeDays,
                     dayIdx = idx,
-                    emptyDays = emptyDays.distinct(),
-                    pendingTrips = pending.distinct(),
+                    emptyDays = trimmedEmpty,
+                    pendingTrips = nextPending.distinct(),
+                    skippedTrips = freshSkipped,
                     phase = if (idx < activeDays.size) SyncPhases.TRIP_DAYS else SyncPhases.DETAILS
                 )
-                return commit(next, if (idx < activeDays.size) "补拉行程列表 $idx/${activeDays.size}" else "行程列表完成")
+                return commit(
+                    next,
+                    if (idx < activeDays.size) "补拉行程列表 $idx/${activeDays.size}"
+                    else "行程列表完成，待补详情与轨迹 ${nextPending.distinct().size} 条"
+                )
             }
 
             SyncPhases.DETAILS -> {
                 val vid = cursor.vid
                 val pending = cursor.pendingTrips.toMutableList()
+                val attempts = cursor.tripAttempts.toMutableMap()
+                val skipped = cursor.skippedTrips.toMutableMap()
                 var records = cursor.records
+                var failure: Exception? = null
                 while (budget() && pending.isNotEmpty()) {
-                    val tripId = pending.removeAt(0)
-                    if (!exists(Sources.TRIP_DETAIL, tripId)) {
-                        val d = client.getTripDetail(auth, vid, tripId)
-                        val data = d.obj("data")
-                        if (data != null) {
+                    val tripId = pending.first()
+                    val needDetail = !exists(Sources.TRIP_DETAIL, tripId)
+                    val needTrack = !exists(Sources.TRIP_TRACK, tripId)
+                    if (!needDetail && !needTrack) {
+                        pending.removeAt(0)
+                        attempts.remove(tripId)
+                        continue
+                    }
+                    try {
+                        if (needDetail) {
+                            val d = callWithRetry("行程详情 ${Diag.brief(tripId)}") {
+                                client.getTripDetail(auth, vid, tripId)
+                            }
+                            val data = d.obj("data")
+                                ?: throw ApiBusinessException("/trip/detail", d.long("code") ?: -1L, "响应缺少 data")
                             val merged = LinkedHashMap<String, JsonElement>()
                             merged["tripId"] = JsonPrimitive(tripId)
                             data.forEach { (k, v) -> merged[k] = v }
                             saveRaw(Sources.TRIP_DETAIL, JsonObject(merged), vid)
                             records++
                         }
-                        steps++
-                    }
-                    if (!exists(Sources.TRIP_TRACK, tripId)) {
-                        val t = client.getTripTrack(auth, vid, tripId)
-                        val data = t.obj("data")
-                        if (data != null) {
+                        if (needTrack) {
+                            val t = callWithRetry("行程轨迹 ${Diag.brief(tripId)}") {
+                                client.getTripTrack(auth, vid, tripId)
+                            }
+                            val data = t.obj("data")
+                                ?: throw ApiBusinessException("/trip/track", t.long("code") ?: -1L, "响应缺少 data")
                             val merged = LinkedHashMap<String, JsonElement>()
                             merged["tripId"] = JsonPrimitive(tripId)
                             data.forEach { (k, v) -> merged[k] = v }
                             saveRaw(Sources.TRIP_TRACK, JsonObject(merged), vid)
                             records++
                         }
+                        pending.removeAt(0)
+                        attempts.remove(tripId)
                         steps++
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: AuthExpiredException) {
+                        // 先落盘当前进度与未完成队列，再交给 401 恢复流程
+                        saveCursor(
+                            cursor.copy(
+                                pendingTrips = pending.distinct(),
+                                tripAttempts = attempts,
+                                skippedTrips = pruneSkipped(skipped),
+                                records = records,
+                                phase = SyncPhases.DETAILS
+                            )
+                        )
+                        throw e
+                    } catch (e: Exception) {
+                        val n = (attempts[tripId] ?: 0) + 1
+                        attempts[tripId] = n
+                        Diag.log("SYNC", "行程 ${Diag.brief(tripId)} 拉取失败 第$n/${Constants.TRIP_MAX_ATTEMPTS} 次：${e.message}")
+                        if (n >= Constants.TRIP_MAX_ATTEMPTS) {
+                            pending.removeAt(0)
+                            attempts.remove(tripId)
+                            skipped[tripId] = System.currentTimeMillis()
+                            Diag.log("SYNC", "行程 ${Diag.brief(tripId)} 连续 $n 次失败，已跳过（24 小时后可再次校验）")
+                            continue
+                        }
+                        failure = e
+                        break
                     }
                 }
+                if (failure != null) {
+                    val next = cursor.copy(
+                        pendingTrips = pending.distinct(),
+                        tripAttempts = attempts,
+                        skippedTrips = pruneSkipped(skipped),
+                        records = records,
+                        phase = SyncPhases.DETAILS,
+                        lastError = failure.message
+                    )
+                    saveCursor(next)
+                    emit(next, "补拉行程失败，保留 ${pending.size} 条待重试", running = false)
+                    throw SyncRetryableException(
+                        "部分行程详情/轨迹拉取失败，已保留 ${pending.size} 条待下次同步重试：${failure.message}"
+                    )
+                }
                 if (pending.isNotEmpty()) {
-                    val next = cursor.copy(pendingTrips = pending, records = records, phase = SyncPhases.DETAILS)
+                    val next = cursor.copy(
+                        pendingTrips = pending.distinct(),
+                        tripAttempts = attempts,
+                        skippedTrips = pruneSkipped(skipped),
+                        records = records,
+                        phase = SyncPhases.DETAILS
+                    )
                     return commit(next, "补拉行程详情与轨迹（剩余 ${pending.size} 条）")
                 }
                 val done = cursor.copy(
                     pendingTrips = emptyList(),
+                    tripAttempts = emptyMap(),
+                    skippedTrips = pruneSkipped(skipped),
                     records = records,
                     phase = SyncPhases.CARS
                 ).copy(lastError = null, lastOk = now, lastRun = now)
+                Diag.log("SYNC", "同步完成：记录 $records 条，跳过行程 ${skipped.size} 条")
                 saveCursor(done)
                 emit(done, "同步完成", running = false, completed = true)
                 return StepOutcome(done, true)
@@ -518,12 +710,12 @@ class SyncEngine(
             _state.value = _state.value.copy(running = true, lastError = null, message = "准备同步…", completed = false)
             var cursor = loadCursor()
             val start = SystemClock.elapsedRealtime()
-            val hardDeadline = start + 4 * 60 * 1000L
+            val hardDeadline = start + Constants.SYNC_HARD_TIMEOUT_MINUTES * 60 * 1000L
             var count = 0
             while (count < maxSteps) {
                 if (SystemClock.elapsedRealtime() >= hardDeadline) {
-                    Diag.log("SYNC", "同步超过 4 分钟上限，强制结束")
-                    throw XiaomiException("同步超时（4 分钟），请查看调试信息或重新扫码")
+                    Diag.log("SYNC", "同步超过 ${Constants.SYNC_HARD_TIMEOUT_MINUTES} 分钟上限，强制结束")
+                    throw SyncRetryableException("同步超过 ${Constants.SYNC_HARD_TIMEOUT_MINUTES} 分钟上限，进度已保存，稍后继续")
                 }
                 if (timeBudgetMs > 0 && SystemClock.elapsedRealtime() - start >= timeBudgetMs) {
                     emit(cursor, "已暂停，稍后继续", running = false, completed = false)
@@ -667,5 +859,17 @@ class SyncEngine(
 
     companion object {
         const val CURSOR_KEY = "sync_cursor"
+        private const val SKIPPED_TRIP_COOLDOWN_MS = 24 * 60 * 60 * 1000L
     }
 }
+
+/** 合并活跃日、最近 7 天与主动探测日，去重并按日期倒序，过滤超期与非法格式 */
+internal fun mergeTripDays(
+    active: List<String>,
+    recent: List<String>,
+    probe: List<String>,
+    cutoff: String
+): List<String> = (active + recent + probe)
+    .filter { Regex("^\\d{8}$").matches(it) && it >= cutoff }
+    .distinct()
+    .sortedDescending()

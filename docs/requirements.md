@@ -1,6 +1,6 @@
 # 米车助手 Android · 需求文档
 
-> 最后更新：2026-12-26（v1.0.30）
+> 最后更新：2026-12-27（v1.0.31）
 
 ## 1. 背景与目标
 
@@ -42,15 +42,16 @@
 - 登录设备身份对齐网页版：优先复用上次实际使用的设备号（显式配置 > 上次设备号 > 旧凭据兼容），仅首次无历史设备号时生成一次 `an_` 设备号并保存；续期只使用本次登录设备号，不查询、不使用账号设备列表里小米汽车 App 的设备号；避免同机小米汽车 App 被顶下线。
 - 不读取本机设备信息：登录/续期 UA 使用固定 Android 设备标识；业务请求提供两套各自一致的配置，默认使用与网页版一致的最小请求（`Runner/...` UA，Cookie 仅 `serviceToken` 与 `cUserId`，不带设备头），遇到 401 自动切换为 Android App 配置（`okhttp/3.14.9` UA + 固定模拟机型 Xiaomi 15 Ultra / Android 15 / 小米汽车 2.3.25 的完整设备头与 Cookie），并在 Android 配置下调用 `loginDevice` 注册本次扫码的独立设备。不得混用 iOS UA 与 Android 设备头。
 - 401 恢复阶梯：切换另一套一致的请求配置 → 静默续期（网页配置不带 `clientSign`，Android 配置带 `clientSign`）→ 逐个尝试备用 `cUserId` 候选（最多 6 个，逐个刷新恢复进度）；恢复成功后记录所用配置，后续同步沿用。`cUserId` 必须取账号绑定的长 ID，不能用短数字 uid。
-- 单次同步设置 4 分钟硬超时，超时明确报错并释放锁；`deviceId` 与 `mobileId` 始终保持一致，避免 Android 配置下设备身份分裂。
+- 单次同步设置 10 分钟硬超时，超时明确报错并保留游标；`deviceId` 与 `mobileId` 始终保持一致，避免 Android 配置下设备身份分裂。
 - 凭据使用 Android Keystore AES-GCM 加密存储，不写入备份/日志/git。
 
 ### 3.2 同步
 - 9 阶段游标同步：`cars → months → month_stats → data_page → charge_months → charges → status → trip_days → details`，完成后回到 `cars` 做增量检查。
 - 原始对象按 `(source, biz_key)` 幂等 UPSERT，`raw_json` 不裁剪字段。
 - `trip/list` 的 `direction` 固定为 1，`beginDate=YYYYMMDD`。
-- 行程明细（list/detail/track）仅保留最近 365 天；`queryTripMonths/queryMonthStats` 约 14 个月；充电记录实测约 5 个月。超窗日期空响应记入 `emptyDays`，避免重复请求。
-- 月度统计的 `dayMileages` 提取活跃日，并合并最近 7 天用于行程列表补拉。
+- 行程明细（list/detail/track）仅保留最近 365 天；`queryTripMonths/queryMonthStats` 约 14 个月；充电记录实测约 5 个月。确认无行程的日期记入 `emptyDays`（紧凑 yyyyMMdd），仅跳过 2 天前的历史空日，最近 2 天每次重新检查，避免行程延后入库被漏掉。
+- 月度统计的 `dayMileages` 提取活跃日（日期兼容 `yyyyMMdd` 与 `yyyy-MM-dd`）；每次同步刷新月度统计（不只首次拉取），候选日 = 活跃日 + 最近 7 天 + 主动探测最近 45 天，去重后按日期倒序拉取，修复历史空档（如某段时间未同步导致整天缺失）。
+- **同步健壮性（v1.0.31）**：接口响应 HTTP 200 但业务 `code` 非 0（限流、系统繁忙等，401 走登录态恢复）统一识别为错误并写诊断日志，不再被 `data` 为空静默吞掉；每个请求间隔约 80ms 节流，遇网络异常/HTTP 5xx/429/业务错误按 700ms、1400ms 退避重试共 3 次；登录态失效与未绑定不重试。行程详情/轨迹响应缺少 `data` 视为失败而非跳过；失败行程保留在 `pendingTrips` 并记录 `tripAttempts`，当前同步以可重试错误暂停并保留队列，连续失败 3 次后写入 `skippedTrips`（24 小时冷却后自动重新校验）；每轮行程列表阶段结束会扫描本地全部 `trip/list` 记录，将缺少详情或轨迹的行程重新入队（补漏历史缺失）。`trip/list` 的 `dayStr` 兼容紧凑与带横线日期，写入 `biz_key` 统一为 8 位并兼容旧记录避免重复。
 - 默认每 1 小时自动同步（WorkManager，最小 15 分钟，可配置）；支持手动同步；长任务按游标中断续跑。
 - 控制请求频率：串行请求、批次推进、失败保留游标与错误信息。
 

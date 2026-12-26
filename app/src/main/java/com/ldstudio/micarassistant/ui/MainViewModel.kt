@@ -254,6 +254,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: Exception) {
                 _state.update { it.copy(globalError = e.message) }
                 toast("同步失败：${e.message}")
+                // 保留已拉取的部分进度，便于先看到已补齐的数据
+                runCatching { reloadAllLoaded() }
             }
         }
     }

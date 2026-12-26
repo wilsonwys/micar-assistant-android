@@ -12,8 +12,10 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.ldstudio.micarassistant.MicarApp
+import com.ldstudio.micarassistant.data.remote.ApiBusinessException
 import com.ldstudio.micarassistant.data.remote.AuthExpiredException
 import com.ldstudio.micarassistant.data.remote.NotBoundException
+import com.ldstudio.micarassistant.data.remote.SyncRetryableException
 import com.ldstudio.micarassistant.data.remote.XiaomiException
 import java.util.concurrent.TimeUnit
 
@@ -38,6 +40,11 @@ class SyncWorker(
             Result.success()
         } catch (e: AuthExpiredException) {
             Result.failure(workDataOf("error" to (e.message ?: "小米登录态失效，请重新扫码")))
+        } catch (e: SyncRetryableException) {
+            // 接口限流/网络抖动：游标与待补队列已落盘，交给 WorkManager 退避重试
+            Result.retry()
+        } catch (e: ApiBusinessException) {
+            Result.retry()
         } catch (e: XiaomiException) {
             Result.failure(workDataOf("error" to (e.message ?: "小米接口异常")))
         } catch (e: Exception) {

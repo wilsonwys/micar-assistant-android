@@ -25,6 +25,16 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.31",
+            commit = "待回填",
+            date = "2026-12-27",
+            changes = listOf(
+                "修复接口业务错误被当成空数据：HTTP 200 但 code 非 0（限流/繁忙等）现在识别为错误并写入诊断日志，不再静默造成缺失行程",
+                "请求增加指数退避重试（最多 3 次）与请求节流；每次同步刷新月度统计并主动探测近 45 天，补齐漏拉的行程日期",
+                "行程详情/轨迹失败保留待补队列，连续失败 3 次后冷却 24 小时重试；同步结束前自动扫描行程列表补回缺失详情；同步超时上限调整为 10 分钟"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.30",
             commit = "a802499",
             date = "2026-12-26",
