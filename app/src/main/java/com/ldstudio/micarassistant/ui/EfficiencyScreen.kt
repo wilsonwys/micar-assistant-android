@@ -35,6 +35,7 @@ import com.ldstudio.micarassistant.domain.EfficiencyData
 import com.ldstudio.micarassistant.domain.ExtremeItem
 import com.ldstudio.micarassistant.domain.ExtremeResult
 import com.ldstudio.micarassistant.domain.MonthStats
+import com.ldstudio.micarassistant.domain.PrivacyMask
 import com.ldstudio.micarassistant.ui.components.BarChart
 import com.ldstudio.micarassistant.ui.components.EmptyBox
 import com.ldstudio.micarassistant.ui.components.ErrorBanner
@@ -83,7 +84,7 @@ fun EfficiencyScreen(state: AppUiState, vm: MainViewModel, onOpenTrip: (String, 
         if (subTab == 0) {
             MonthlyStatsTab(data)
         } else {
-            ExtremesTab(data, onOpenTrip)
+            ExtremesTab(data, privacyMode = state.settings.privacyMode, onOpenTrip = onOpenTrip)
         }
     }
 }
@@ -123,7 +124,7 @@ private fun MonthlyStatsTab(data: EfficiencyData) {
 }
 
 @Composable
-private fun ExtremesTab(data: EfficiencyData, onOpenTrip: (String, String) -> Unit) {
+private fun ExtremesTab(data: EfficiencyData, privacyMode: Boolean, onOpenTrip: (String, String) -> Unit) {
     val ex = data.extremes
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -139,13 +140,13 @@ private fun ExtremesTab(data: EfficiencyData, onOpenTrip: (String, String) -> Un
                     Spacer(Modifier.height(4.dp))
                     NoteText("最高速度仅统计 ${fmtNum(ex.speedMinKm, 0)} km 以上行程，避免短途 GPS 跳变。")
                     Spacer(Modifier.height(10.dp))
-                    ExtremeGroup("里程与时长", listOf("longest", "shortest", "longestTime", "shortestTime"), ex, onOpenTrip)
+                    ExtremeGroup("里程与时长", listOf("longest", "shortest", "longestTime", "shortestTime"), ex, privacyMode, onOpenTrip)
                     Spacer(Modifier.height(10.dp))
-                    ExtremeGroup("出发与抵达", listOf("earliestStart", "latestStart", "earliestEnd", "latestEnd"), ex, onOpenTrip)
+                    ExtremeGroup("出发与抵达", listOf("earliestStart", "latestStart", "earliestEnd", "latestEnd"), ex, privacyMode, onOpenTrip)
                     Spacer(Modifier.height(10.dp))
-                    ExtremeGroup("速度与能耗", listOf("topSpeed", "fastestAvg", "maxEnergy", "minEnergy", "bestEfficiency", "worstEfficiency"), ex, onOpenTrip)
+                    ExtremeGroup("速度与能耗", listOf("topSpeed", "fastestAvg", "maxEnergy", "minEnergy", "bestEfficiency", "worstEfficiency"), ex, privacyMode, onOpenTrip)
                     Spacer(Modifier.height(10.dp))
-                    ExtremeGroup("驾驶评分", listOf("bestSafety", "bestEcoScore", "bestSmart"), ex, onOpenTrip)
+                    ExtremeGroup("驾驶评分", listOf("bestSafety", "bestEcoScore", "bestSmart"), ex, privacyMode, onOpenTrip)
                 }
             }
             item {
@@ -157,7 +158,13 @@ private fun ExtremesTab(data: EfficiencyData, onOpenTrip: (String, String) -> Un
 }
 
 @Composable
-private fun ExtremeGroup(title: String, keys: List<String>, ex: ExtremeResult, onOpenTrip: (String, String) -> Unit) {
+private fun ExtremeGroup(
+    title: String,
+    keys: List<String>,
+    ex: ExtremeResult,
+    privacyMode: Boolean,
+    onOpenTrip: (String, String) -> Unit
+) {
     val list = keys.mapNotNull { k -> ex.items.find { it.key == k } }
     if (list.isEmpty()) return
     val c = LocalMicarColors.current
@@ -171,6 +178,7 @@ private fun ExtremeGroup(title: String, keys: List<String>, ex: ExtremeResult, o
                 row.forEach { item ->
                     ExtremeCard(
                         item = item,
+                        privacyMode = privacyMode,
                         onClick = { onOpenTrip(item.tripId, item.date) },
                         modifier = Modifier.weight(1f).fillMaxHeight()
                     )
@@ -182,8 +190,10 @@ private fun ExtremeGroup(title: String, keys: List<String>, ex: ExtremeResult, o
 }
 
 @Composable
-private fun ExtremeCard(item: ExtremeItem, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun ExtremeCard(item: ExtremeItem, privacyMode: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = LocalMicarColors.current
+    val from = if (privacyMode) PrivacyMask.address(item.from) else item.from
+    val to = if (privacyMode) PrivacyMask.address(item.to) else item.to
     val valueText = if (item.textValue != null) {
         item.textValue
     } else {
@@ -221,7 +231,7 @@ private fun ExtremeCard(item: ExtremeItem, onClick: () -> Unit, modifier: Modifi
         )
         Spacer(Modifier.height(2.dp))
         Text(
-            "${item.from.ifBlank { "—" }} → ${item.to.ifBlank { "—" }}",
+            "${from.ifBlank { "—" }} → ${to.ifBlank { "—" }}",
             style = MaterialTheme.typography.labelSmall,
             color = c.muted,
             maxLines = 2,

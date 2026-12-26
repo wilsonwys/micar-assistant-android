@@ -94,6 +94,7 @@ fun RecordsScreen(state: AppUiState, vm: MainViewModel) {
                     RawRecordCard(
                         rec = rec,
                         expanded = expandedId == rec.id,
+                        privacyMode = state.settings.privacyMode,
                         onToggle = { expandedId = if (expandedId == rec.id) null else rec.id }
                     )
                 }
@@ -117,7 +118,7 @@ fun RecordsScreen(state: AppUiState, vm: MainViewModel) {
 }
 
 @Composable
-private fun RawRecordCard(rec: RawRecordEntity, expanded: Boolean, onToggle: () -> Unit) {
+private fun RawRecordCard(rec: RawRecordEntity, expanded: Boolean, privacyMode: Boolean, onToggle: () -> Unit) {
     val c = LocalMicarColors.current
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -128,7 +129,11 @@ private fun RawRecordCard(rec: RawRecordEntity, expanded: Boolean, onToggle: () 
         expanded -> raw
         else -> raw.take(240) + if (raw.length > 240) "…" else ""
     }
-    MicarCard(modifier = Modifier.fillMaxWidth(), padding = 12.dp, onClick = onToggle) {
+    MicarCard(
+        modifier = Modifier.fillMaxWidth(),
+        padding = 12.dp,
+        onClick = if (privacyMode) null else onToggle
+    ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(
                 text = rec.source,
@@ -145,6 +150,16 @@ private fun RawRecordCard(rec: RawRecordEntity, expanded: Boolean, onToggle: () 
                 color = c.muted,
                 maxLines = 1
             )
+        }
+        if (privacyMode) {
+            // 原始 JSON 含车牌、地址、坐标等未脱敏字段，隐私模式下整体隐藏，避免展开或复制泄露
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "隐私模式已开启：原始记录可能包含车牌、地址、坐标等敏感信息，已隐藏。关闭顶栏眼睛按钮后可查看与复制。",
+                style = MaterialTheme.typography.bodySmall,
+                color = c.muted
+            )
+            return@MicarCard
         }
         Spacer(Modifier.height(3.dp))
         Text(

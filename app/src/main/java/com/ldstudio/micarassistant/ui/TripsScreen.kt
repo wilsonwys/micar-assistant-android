@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ldstudio.micarassistant.core.TimeUtil
 import com.ldstudio.micarassistant.domain.GeoUtils
+import com.ldstudio.micarassistant.domain.PrivacyMask
 import com.ldstudio.micarassistant.domain.ReplayPath
 import com.ldstudio.micarassistant.domain.TrackLine
 import com.ldstudio.micarassistant.domain.TrackPoint
@@ -360,6 +361,7 @@ private fun TripsListTab(state: AppUiState, vm: MainViewModel, data: TripsData) 
                             TripCard(
                                 trip = trip,
                                 selected = trip.tripId == selectedId,
+                                privacyMode = state.settings.privacyMode,
                                 onClick = { vm.selectTrip(trip.tripId) }
                             )
                         }
@@ -375,8 +377,10 @@ private fun TripsListTab(state: AppUiState, vm: MainViewModel, data: TripsData) 
 }
 
 @Composable
-private fun TripCard(trip: TripDetail, selected: Boolean, onClick: () -> Unit) {
+private fun TripCard(trip: TripDetail, selected: Boolean, privacyMode: Boolean, onClick: () -> Unit) {
     val c = LocalMicarColors.current
+    val startText = if (privacyMode) PrivacyMask.address(trip.startLocation) else trip.startLocation
+    val endText = if (privacyMode) PrivacyMask.address(trip.endLocation) else trip.endLocation
     val shape = RoundedCornerShape(16.dp)
     var expanded by rememberSaveable(trip.tripId) { mutableStateOf(false) }
     val avgSpeed = trip.avgSpeed ?: if (trip.minutes > 0) trip.km / (trip.minutes / 60.0) else null
@@ -424,7 +428,7 @@ private fun TripCard(trip: TripDetail, selected: Boolean, onClick: () -> Unit) {
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                text = trip.startLocation.ifBlank { "—" },
+                text = startText.ifBlank { "—" },
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.text2,
                 maxLines = 1,
@@ -442,7 +446,7 @@ private fun TripCard(trip: TripDetail, selected: Boolean, onClick: () -> Unit) {
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                text = trip.endLocation.ifBlank { "—" },
+                text = endText.ifBlank { "—" },
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.text2,
                 maxLines = 1,
@@ -638,6 +642,7 @@ private fun TripMapCard(
             mapProvider = state.settings.mapProvider,
             amapKey = state.settings.amapKey,
             amapPrivacyAgreed = state.settings.amapPrivacyAgreed,
+            privacyMode = state.settings.privacyMode,
             replayPoint = replayPoint,
             height = 240,
             onTouchActive = onTouchActive
@@ -972,6 +977,7 @@ private fun FootprintTab(state: AppUiState, data: TripsData) {
                     mapProvider = state.settings.mapProvider,
                     amapKey = state.settings.amapKey,
                     amapPrivacyAgreed = state.settings.amapPrivacyAgreed,
+                    privacyMode = state.settings.privacyMode,
                     height = 240,
                     onTouchActive = { mapTouching = it }
                 )
@@ -1076,7 +1082,7 @@ private fun FootprintTab(state: AppUiState, data: TripsData) {
                                     maxLines = 1
                                 )
                                 Text(
-                                    text = entry.key,
+                                    text = if (state.settings.privacyMode) PrivacyMask.address(entry.key) else entry.key,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = c.text2,
                                     modifier = Modifier.weight(1f),

@@ -29,7 +29,9 @@ data class UserSettings(
     /** 非扫码手动配置的 EUI：空 = 不发送 EUI */
     val loginEui: String = "",
     /** 最近一次实际使用的设备号：即使清除手动配置也保留，保证扫码不再随机换号 */
-    val lastLoginDeviceId: String = ""
+    val lastLoginDeviceId: String = "",
+    /** 隐私模式：仅在界面显示层脱敏车牌、地址等信息，不改变本地数据与导出备份 */
+    val privacyMode: Boolean = false
 )
 
 /** 开始扫码时优先用显式配置，其次上次实际设备号，最后旧凭据（升级兼容）；全空才由客户端随机生成 */
@@ -66,6 +68,7 @@ class SettingsRepository(private val context: Context) {
         val loginDeviceId = stringPreferencesKey("login_device_id")
         val loginEui = stringPreferencesKey("login_eui")
         val lastLoginDeviceId = stringPreferencesKey("last_login_device_id")
+        val privacyMode = booleanPreferencesKey("privacy_mode")
     }
 
     val settings: Flow<UserSettings> = context.micarDataStore.data.map { p ->
@@ -81,7 +84,8 @@ class SettingsRepository(private val context: Context) {
             selectedVid = p[Keys.selectedVid] ?: "",
             loginDeviceId = p[Keys.loginDeviceId] ?: "",
             loginEui = p[Keys.loginEui] ?: "",
-            lastLoginDeviceId = p[Keys.lastLoginDeviceId] ?: ""
+            lastLoginDeviceId = p[Keys.lastLoginDeviceId] ?: "",
+            privacyMode = p[Keys.privacyMode] ?: false
         )
     }
 
@@ -104,5 +108,8 @@ class SettingsRepository(private val context: Context) {
     }
     suspend fun setLastLoginDeviceId(value: String) = context.micarDataStore.edit {
         it[Keys.lastLoginDeviceId] = value
+    }
+    suspend fun setPrivacyMode(value: Boolean) = context.micarDataStore.edit {
+        it[Keys.privacyMode] = value
     }
 }

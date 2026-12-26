@@ -15,6 +15,8 @@ import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -134,6 +136,8 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
                 showBack = !isTop,
                 onBack = { navController.popBackStack() },
                 onSync = { vm.syncNow() },
+                onTogglePrivacy = { vm.togglePrivacyMode() },
+                privacyMode = state.settings.privacyMode,
                 onSettings = { navController.navigate("settings") },
                 syncRunning = state.syncState.running
             )
@@ -232,6 +236,8 @@ private fun MicarTopBar(
     showBack: Boolean,
     onBack: () -> Unit,
     onSync: () -> Unit,
+    onTogglePrivacy: () -> Unit,
+    privacyMode: Boolean,
     onSettings: () -> Unit,
     syncRunning: Boolean
 ) {
@@ -279,6 +285,18 @@ private fun MicarTopBar(
                 } else {
                     Icon(Icons.Outlined.Sync, contentDescription = "同步")
                 }
+            }
+            // 同步与设置之间：隐私按钮，闭眼=隐私模式（脱敏车牌/地址），睁眼=公开（显示完整信息）
+            IconButton(onClick = onTogglePrivacy) {
+                Icon(
+                    imageVector = if (privacyMode) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                    contentDescription = if (privacyMode) {
+                        "隐私模式已开启，点击显示完整车牌与地址"
+                    } else {
+                        "隐私模式已关闭，点击脱敏车牌与地址"
+                    },
+                    tint = if (privacyMode) c.accent else c.text2
+                )
             }
             IconButton(onClick = onSettings) {
                 Icon(Icons.Outlined.Settings, contentDescription = "设置")

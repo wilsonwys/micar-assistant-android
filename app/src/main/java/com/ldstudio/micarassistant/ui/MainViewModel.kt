@@ -449,6 +449,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setAutoSyncEnabled(v: Boolean) = launchIo { settingsRepo.setAutoSyncEnabled(v) }
     fun setSyncIntervalMinutes(v: Long) = launchIo { settingsRepo.setSyncIntervalMinutes(v) }
 
+    /** 顶栏眼睛按钮：一键切换隐私模式（闭眼脱敏车牌/地址，睁眼显示完整信息） */
+    fun togglePrivacyMode() {
+        val target = !_state.value.settings.privacyMode
+        // 先乐观更新图标状态，保证点击反馈即时；写入失败再回滚
+        _state.update { it.copy(settings = it.settings.copy(privacyMode = target)) }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { settingsRepo.setPrivacyMode(target) }
+                .onSuccess {
+                    toast(
+                        if (target) "隐私模式已开启：车牌与地址已脱敏"
+                        else "隐私模式已关闭：显示完整车牌与地址"
+                    )
+                }
+                .onFailure { e ->
+                    _state.update { it.copy(settings = it.settings.copy(privacyMode = !target)) }
+                    toast("切换隐私模式失败：${e.message ?: "未知错误"}")
+                }
+        }
+    }
+
     private fun launchIo(block: suspend () -> Unit) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { block() }.onFailure { toast(it.message ?: "保存失败") }

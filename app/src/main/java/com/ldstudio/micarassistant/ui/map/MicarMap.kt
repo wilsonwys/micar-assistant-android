@@ -74,6 +74,7 @@ import com.amap.api.maps.model.LatLngBounds
 import com.amap.api.maps.model.Marker as AMapMarker
 import com.amap.api.maps.model.MarkerOptions
 import com.amap.api.maps.model.PolylineOptions
+import com.ldstudio.micarassistant.domain.PrivacyMask
 import com.ldstudio.micarassistant.domain.TrackLine
 import com.ldstudio.micarassistant.domain.TrackPoint
 import com.ldstudio.micarassistant.ui.components.PanelShape
@@ -262,6 +263,8 @@ fun MicarMap(
     mapProvider: String,
     amapKey: String,
     amapPrivacyAgreed: Boolean,
+    /** 隐私模式：起终点标记气泡中的地点名脱敏为省市区加四个星号；地图底图与轨迹形状不受影响 */
+    privacyMode: Boolean = false,
     modifier: Modifier = Modifier,
     replayPoint: TrackPoint? = null,
     height: Int = 260,
@@ -288,6 +291,11 @@ fun MicarMap(
             delay(5000)
             markerInfo = null
         }
+    }
+    // 切换隐私模式后收起已弹出的地点气泡，避免残留明文
+    LaunchedEffect(privacyMode) { markerInfo = null }
+    val handleMarkerClick: (String) -> Unit = { raw ->
+        markerInfo = if (privacyMode) PrivacyMask.markerLabel(raw) else raw
     }
     val touchCallback = rememberUpdatedState(onTouchActive)
     // 地图嵌入可滚动页面时，监听地图区域内的按压状态：不消费事件、不干扰地图自身手势，
@@ -322,7 +330,7 @@ fun MicarMap(
             amapKey = amapKey,
             amapPrivacyAgreed = amapPrivacyAgreed,
             replayPoint = replayPoint,
-            onMarkerClick = { markerInfo = it },
+            onMarkerClick = handleMarkerClick,
             controls = embeddedControls,
             modifier = interactiveModifier
         )
@@ -361,7 +369,7 @@ fun MicarMap(
                     amapKey = amapKey,
                     amapPrivacyAgreed = amapPrivacyAgreed,
                     replayPoint = replayPoint,
-                    onMarkerClick = { markerInfo = it },
+                    onMarkerClick = handleMarkerClick,
                     controls = fullscreenControls,
                     modifier = Modifier.fillMaxSize()
                 )

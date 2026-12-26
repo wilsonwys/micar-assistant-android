@@ -22,6 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.ldstudio.micarassistant.core.TimeUtil
 import com.ldstudio.micarassistant.domain.DashboardData
+import com.ldstudio.micarassistant.domain.PrivacyMask
 import com.ldstudio.micarassistant.ui.components.BarChart
 import com.ldstudio.micarassistant.ui.components.EmptyBox
 import com.ldstudio.micarassistant.ui.components.ErrorBanner
@@ -63,12 +64,12 @@ fun DashboardScreen(state: AppUiState, vm: MainViewModel, onOpenSettings: () -> 
             if (state.dashboardLoading) LoadingBox("正在读取本地数据…") else EmptyBox("暂无数据，点击右上角刷新按钮开始同步")
             return@Column
         }
-        DashboardContent(data = data, state = state)
+        DashboardContent(data = data, state = state, privacyMode = state.settings.privacyMode)
     }
 }
 
 @Composable
-private fun DashboardContent(data: DashboardData, state: AppUiState) {
+private fun DashboardContent(data: DashboardData, state: AppUiState, privacyMode: Boolean) {
     val c = LocalMicarColors.current
     val st = data.status
     val sum = data.summary
@@ -189,13 +190,23 @@ private fun DashboardContent(data: DashboardData, state: AppUiState) {
         SectionTitle("车辆信息")
         Spacer(Modifier.height(8.dp))
         val carModel = data.vehicle?.carModel?.ifBlank { "—" } ?: "—"
-        val carPlate = data.vehicle?.carPlate?.ifBlank { "—" } ?: "—"
+        val rawPlate = data.vehicle?.carPlate.orEmpty()
+        val carPlate = when {
+            rawPlate.isBlank() -> "—"
+            privacyMode -> PrivacyMask.plate(rawPlate)
+            else -> rawPlate
+        }
+        val parkingText = when {
+            data.parking.isBlank() -> "—"
+            privacyMode -> PrivacyMask.spot(data.parking)
+            else -> data.parking
+        }
         InfoGrid(
             listOf(
                 InfoItem("车辆", data.vehicle?.let { v -> v.carName.ifBlank { v.carModel } }?.ifBlank { "未绑定" } ?: "未绑定"),
                 InfoItem("车型与车牌", "$carModel\n$carPlate", maxLines = 2),
                 InfoItem("日均里程", dailyKm?.let { fmtNum(it, 1) } ?: "—", unit = "km", tone = InfoTone.Data),
-                InfoItem("停车位", data.parking.ifBlank { "—" })
+                InfoItem("停车位", parkingText)
             )
         )
         if (!data.cursor.lastError.isNullOrBlank()) {
