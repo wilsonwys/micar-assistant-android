@@ -48,12 +48,12 @@ data class StatusInfo(
 ) {
     val gearText: String
         get() = when (gear) {
-            0 -> "P"
-            1 -> "R"
-            2 -> "N"
-            3 -> "D"
+            0 -> "P档"
+            1 -> "R档"
+            2 -> "N档"
+            3 -> "D档"
             null -> "—"
-            else -> gear.toString()
+            else -> "状态 $gear"
         }
 }
 

@@ -63,10 +63,11 @@ fun StatusScreen(state: AppUiState, vm: MainViewModel) {
             1 -> InfoTone.Warn
             else -> InfoTone.Normal
         }
+        // 门舱/充电口：1=已打开（告警），0/2=已关闭（正常）
         fun closedTone(v: Int?): InfoTone = when (v) {
-            null -> InfoTone.Normal
-            0 -> InfoTone.Ok
-            else -> InfoTone.Warn
+            1 -> InfoTone.Warn
+            0, 2 -> InfoTone.Ok
+            else -> InfoTone.Normal
         }
         fun winTone(v: Double?): InfoTone = if (v != null && v.toInt() != 0) InfoTone.Warn else InfoTone.Normal
         fun onTone(v: Int?): InfoTone = if (v == 1) InfoTone.Warn else InfoTone.Normal
@@ -113,7 +114,14 @@ fun StatusScreen(state: AppUiState, vm: MainViewModel) {
                     tone = onTone(st.remoteStart)
                 ),
                 StatusCell("远程启动时间", st.lastRemoteStart?.let { TimeUtil.formatSync(it) } ?: "—"),
-                StatusCell("哨兵模式", StatusCalculator.onOff(st.sentry), tone = onTone(st.sentry)),
+                StatusCell(
+                    "哨兵模式",
+                    StatusCalculator.sentryText(st.sentry),
+                    tone = when (st.sentry) {
+                        null, 0 -> InfoTone.Normal
+                        else -> InfoTone.Warn
+                    }
+                ),
                 StatusCell("定时充电", StatusCalculator.onOff(st.scheduledCharge), tone = if (st.scheduledCharge == 1) InfoTone.Ok else InfoTone.Normal),
                 StatusCell("定时充电开始", st.scheduledStart ?: "—"),
                 StatusCell("定时充电结束", st.scheduledEnd ?: "—")

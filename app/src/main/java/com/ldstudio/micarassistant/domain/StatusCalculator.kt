@@ -115,30 +115,37 @@ object StatusCalculator {
     fun lockText(lock: Int?): String = when (lock) {
         null -> "—"
         1 -> "已解锁"
-        2 -> "已锁定"
+        2 -> "已锁车"
         else -> "状态 $lock"
     }
 
-    fun trunkText(trunk: Int?): String = when (trunk) {
-        null -> "—"
-        0 -> "已关闭"
-        1, 6 -> "已开启"
-        2 -> "正在关闭"
-        3 -> "已停止"
-        5 -> "正在开启"
-        else -> "状态 $trunk"
-    }
-
+    /** 前备箱 / 后备箱 / 充电口：val_map 1=已打开，2=已关闭（0 兼容旧数据） */
     fun openCloseText(v: Int?): String = when (v) {
         null -> "—"
-        0 -> "已关闭"
-        else -> "已开启"
+        1 -> "已打开"
+        0, 2 -> "已关闭"
+        else -> "状态 $v"
+    }
+
+    fun trunkText(trunk: Int?): String = openCloseText(trunk)
+
+    /**
+     * 哨兵模式：0=关闭，1=开启，2=行车记录。
+     * 与通用开关不同，2 不是简单的「开启」，需单独展示。
+     */
+    fun sentryText(v: Int?): String = when (v) {
+        null -> "—"
+        0 -> "关闭"
+        1 -> "开启"
+        2 -> "行车记录"
+        else -> "状态 $v"
     }
 
     fun onOff(v: Int?): String = when (v) {
         null -> "—"
         0 -> "关闭"
-        else -> "开启"
+        1 -> "开启"
+        else -> "状态 $v"
     }
 
     fun windowText(v: Double?): String = when {

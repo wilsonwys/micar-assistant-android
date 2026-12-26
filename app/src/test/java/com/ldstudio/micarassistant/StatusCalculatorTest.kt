@@ -2,6 +2,7 @@ package com.ldstudio.micarassistant
 
 import com.ldstudio.micarassistant.core.Constants
 import com.ldstudio.micarassistant.domain.StatusCalculator
+import com.ldstudio.micarassistant.domain.StatusInfo
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
@@ -46,8 +47,8 @@ class StatusCalculatorTest {
         val s = StatusCalculator.parse(raw)
         assertTrue(s.hasData)
         assertEquals(80.0, s.batteryLevel!!, 0.01)
-        assertEquals("D", s.gearText)
-        assertEquals("已锁定", StatusCalculator.lockText(s.lock))
+        assertEquals("D档", s.gearText)
+        assertEquals("已锁车", StatusCalculator.lockText(s.lock))
         assertEquals("关闭", StatusCalculator.windowText(s.windowFl))
         assertEquals("开启 20%", StatusCalculator.windowText(s.windowFr))
         assertEquals(240, s.tireFl)
@@ -64,10 +65,10 @@ class StatusCalculatorTest {
             put("iids", buildJsonArray {
                 add(iid("2.1.3", 2))
                 add(iid("13.6.1", 0))
-                add(iid("2.7.1", 0))
-                add(iid("2.8.1", 0))
-                add(iid("8.1.1", 0))
-                add(iid("10.1.1", 1))
+                add(iid("2.7.1", 2))
+                add(iid("2.8.1", 2))
+                add(iid("8.1.1", 2))
+                add(iid("10.1.1", 2))
                 add(iid("4.4.18", 498))
                 add(iid("4.4.3", 365))
                 add(iid("7.1.1", 0))
@@ -89,8 +90,8 @@ class StatusCalculatorTest {
         assertEquals(498.0, s.cltcRange!!, 0.01)
         assertEquals(365.0, s.wltcRange!!, 0.01)
         assertEquals(498.0, s.remainingRange!!, 0.01)
-        assertEquals("已锁定", StatusCalculator.lockText(s.lock))
-        assertEquals("P", s.gearText)
+        assertEquals("已锁车", StatusCalculator.lockText(s.lock))
+        assertEquals("P档", s.gearText)
         assertEquals("已关闭", StatusCalculator.openCloseText(s.frunk))
         assertEquals("已关闭", StatusCalculator.trunkText(s.trunk))
         assertEquals("已关闭", StatusCalculator.openCloseText(s.chargePort))
@@ -99,7 +100,7 @@ class StatusCalculatorTest {
         assertEquals(32.0, s.inTemp!!, 0.01)
         assertEquals("关闭", StatusCalculator.onOff(s.defrost))
         assertEquals("关闭", StatusCalculator.onOff(s.rearDefrost))
-        assertEquals("开启", StatusCalculator.onOff(s.sentry))
+        assertEquals("行车记录", StatusCalculator.sentryText(s.sentry))
         assertEquals("开启", StatusCalculator.onOff(s.scheduledCharge))
         assertEquals("22:00", s.scheduledStart)
         assertEquals("08:00", s.scheduledEnd)
@@ -117,6 +118,30 @@ class StatusCalculatorTest {
         )
         assertTrue(Constants.REFRESH_IIDS.containsAll(required))
         assertEquals(Constants.REFRESH_IIDS.size, Constants.REFRESH_IIDS.toSet().size)
+    }
+
+    @Test
+    fun statusTextsMatchSchemaValMaps() {
+        // 车锁：1=已解锁，2=已锁车
+        assertEquals("已解锁", StatusCalculator.lockText(1))
+        assertEquals("已锁车", StatusCalculator.lockText(2))
+        // 档位：0=P档，1=R档，2=N档，3=D档
+        assertEquals("P档", StatusInfo(gear = 0).gearText)
+        assertEquals("R档", StatusInfo(gear = 1).gearText)
+        assertEquals("N档", StatusInfo(gear = 2).gearText)
+        assertEquals("D档", StatusInfo(gear = 3).gearText)
+        // 前备箱 / 后备箱 / 充电口：1=已打开，2=已关闭
+        assertEquals("已打开", StatusCalculator.openCloseText(1))
+        assertEquals("已关闭", StatusCalculator.openCloseText(2))
+        assertEquals("已打开", StatusCalculator.trunkText(1))
+        assertEquals("已关闭", StatusCalculator.trunkText(2))
+        // 哨兵模式：0=关闭，1=开启，2=行车记录
+        assertEquals("关闭", StatusCalculator.sentryText(0))
+        assertEquals("开启", StatusCalculator.sentryText(1))
+        assertEquals("行车记录", StatusCalculator.sentryText(2))
+        // 空调：0=关闭，1=开启
+        assertEquals("关闭", StatusCalculator.onOff(0))
+        assertEquals("开启", StatusCalculator.onOff(1))
     }
 
     @Test
