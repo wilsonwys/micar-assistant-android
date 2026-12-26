@@ -195,6 +195,19 @@ class XiaomiClientTest {
     }
 
     @Test
+    fun parsesRetryAfterHeaderAndFlagsRateLimitedBusinessError() {
+        assertEquals(3000L, client.parseRetryAfterMs("3"))
+        assertEquals(60_000L, client.parseRetryAfterMs("600"))
+        assertEquals(null, client.parseRetryAfterMs(null))
+        assertEquals(null, client.parseRetryAfterMs("abc"))
+        assertEquals(null, client.parseRetryAfterMs("0"))
+        val limited = ApiBusinessException("/trip/list", 429L, "请求过于频繁")
+        assertTrue(limited.rateLimited)
+        val plain = ApiBusinessException("/trip/list", 400L, "参数错误")
+        assertFalse(plain.rateLimited)
+    }
+
+    @Test
     fun parsesDeviceListRecords() {
         val body = """{"code":0,"data":{"records":[
             {"deviceId":"an_phone_a","deviceName":"小米手机","modelName":"25128PNA1C","isOnline":"1"},

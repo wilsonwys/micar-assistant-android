@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.ldstudio.micarassistant.MicarApp
+import com.ldstudio.micarassistant.core.ApiTrace
 import com.ldstudio.micarassistant.core.AppInfo
 import com.ldstudio.micarassistant.core.ApkShare
 import com.ldstudio.micarassistant.core.BackupArchive
@@ -15,6 +16,7 @@ import com.ldstudio.micarassistant.core.CrashStore
 import com.ldstudio.micarassistant.core.DebugArchive
 import com.ldstudio.micarassistant.core.DebugShare
 import com.ldstudio.micarassistant.core.Diag
+import com.ldstudio.micarassistant.core.DiagLogFiles
 import com.ldstudio.micarassistant.core.Sources
 import com.ldstudio.micarassistant.core.arr
 import com.ldstudio.micarassistant.core.obj
@@ -480,14 +482,42 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val settings = runCatching { settingsRepo.current() }.getOrNull() ?: s.settings
             val cursor = runCatching { syncEngine.loadCursor() }.getOrNull()
             val files = linkedMapOf<String, String>()
+            val pacer = client.pacer.snapshot()
+            val crash = CrashStore.read(app)?.takeIf { it.isNotBlank() }
+            val errors = Diag.errors.value
+            val logStats = DiagLogFiles.statsText(now)
+            val requestSummary = ApiTrace.summaryText()
+            val cursorOrNull = cursor
+            files["diagnosis.txt"] = DebugArchive.diagnosisText(
+                DebugArchive.DiagnosisInput(
+                    now = now,
+                    bound = s.bound,
+                    hasLocalData = s.hasLocalData,
+                    sync = s.syncState,
+                    cursor = cursorOrNull,
+                    errorCount = errors.size,
+                    lastErrorSummary = errors.lastOrNull()?.let { "${it.tag}: ${it.message}" }.orEmpty(),
+                    hasCrash = crash != null,
+                    requestSummary = requestSummary,
+                    pacer = pacer,
+                    logStats = logStats
+                )
+            )
             files["debug-report.txt"] = formatDebugReport(s, auth)
             files["environment.txt"] = DebugArchive.environmentText(now)
             files["sync-status.txt"] = cursor?.let { DebugArchive.cursorText(it) } ?: "暂无同步游标"
+            files["pacer-status.txt"] = DebugArchive.pacerText(pacer, now)
+            files["request-trace.txt"] = ApiTrace.text()
             files["settings.txt"] = DebugArchive.settingsText(settings)
             files["data-snapshot.txt"] = buildDataSnapshot()
             files["diag-log.txt"] = Diag.text().ifBlank { "暂无日志" }
+            // 持久化日志按天落盘且限制保留天数，这里只带最近若干文件（尾部截取），ZIP 会再次脱敏
+            DiagLogFiles.exportResults().forEach { log ->
+                val banner = if (log.truncated) "（仅保留最近 ${log.content.length} 字符）\n" else ""
+                files["logs/${log.name}"] = banner + log.content
+            }
             files["errors.txt"] = Diag.errorsText()
-            CrashStore.read(app)?.takeIf { it.isNotBlank() }?.let { files["last-crash.txt"] = it }
+            crash?.let { files["last-crash.txt"] = it }
             files["README.txt"] = DebugArchive.readme(time, files.keys.toList())
             Triple(stamp, time, files)
         }
@@ -513,7 +543,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 bytes.size
             }.onSuccess {
                 _state.update { it.copy(busyMessage = null) }
-                toast("调试压缩包已导出（敏感信息已脱敏）")
+                toast("调试压缩包已导出（已脱敏），可直接发给开发者排查")
             }.onFailure { e ->
                 _state.update { it.copy(busyMessage = null) }
                 Diag.error("DEBUG", "导出调试包失败", e)
@@ -549,9 +579,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** 清空调试日志、异常记录与上次崩溃记录 */
+    /** 清空调试日志（内存与本地持久化文件）、异常记录、请求追踪与上次崩溃记录 */
     fun clearDebugData() {
         Diag.clear()
+        ApiTrace.clear()
         runCatching { CrashStore.clear(getApplication()) }
     }
 

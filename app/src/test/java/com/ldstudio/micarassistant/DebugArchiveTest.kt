@@ -55,6 +55,7 @@ class DebugArchiveTest {
         val files = linkedMapOf(
             "README.txt" to "debug bundle",
             "debug-report.txt" to "版本 v1.0.33\nserviceToken=abcdef123456\n车牌 皖A12345",
+            "logs/diag-2026-12-27.log" to "12:00:00 [ICCC] 业务错误 token=abcdef123456\n",
             "errors.txt" to "异常: boom\nphone=13812345678"
         )
         val packed = DebugArchive.pack(files)
@@ -68,6 +69,8 @@ class DebugArchiveTest {
             }
         }
         assertEquals(files.keys.toList(), entries.keys.toList())
+        assertTrue(entries.getValue("logs/diag-2026-12-27.log").contains("业务错误"))
+        assertFalse(entries.getValue("logs/diag-2026-12-27.log").contains("abcdef123456"))
         val report = entries.getValue("debug-report.txt")
         assertTrue(report.contains("serviceToken=<12>"))
         assertTrue(report.contains("皖A******"))

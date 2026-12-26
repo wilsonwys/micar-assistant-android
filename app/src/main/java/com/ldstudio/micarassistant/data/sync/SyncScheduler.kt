@@ -16,6 +16,7 @@ import com.ldstudio.micarassistant.core.Diag
 import com.ldstudio.micarassistant.data.remote.ApiBusinessException
 import com.ldstudio.micarassistant.data.remote.AuthExpiredException
 import com.ldstudio.micarassistant.data.remote.NotBoundException
+import com.ldstudio.micarassistant.data.remote.RateLimitException
 import com.ldstudio.micarassistant.data.remote.SyncRetryableException
 import com.ldstudio.micarassistant.data.remote.XiaomiException
 import java.util.concurrent.TimeUnit
@@ -51,6 +52,9 @@ class SyncWorker(
             Result.retry()
         } catch (e: ApiBusinessException) {
             Diag.error("SYNC", "后台同步接口业务错误，稍后重试", e)
+            Result.retry()
+        } catch (e: RateLimitException) {
+            Diag.error("SYNC", "后台同步接口限流，稍后重试", e)
             Result.retry()
         } catch (e: XiaomiException) {
             Diag.error("SYNC", "后台同步接口异常", e)

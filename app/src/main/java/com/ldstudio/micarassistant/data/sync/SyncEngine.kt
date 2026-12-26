@@ -1,6 +1,7 @@
 package com.ldstudio.micarassistant.data.sync
 
 import android.os.SystemClock
+import com.ldstudio.micarassistant.core.ApiTrace
 import com.ldstudio.micarassistant.core.Constants
 import com.ldstudio.micarassistant.core.Diag
 import com.ldstudio.micarassistant.core.Sources
@@ -19,6 +20,7 @@ import com.ldstudio.micarassistant.data.remote.ApiBusinessException
 import com.ldstudio.micarassistant.data.remote.ApiProfile
 import com.ldstudio.micarassistant.data.remote.AuthExpiredException
 import com.ldstudio.micarassistant.data.remote.NotBoundException
+import com.ldstudio.micarassistant.data.remote.RateLimitException
 import com.ldstudio.micarassistant.data.remote.SyncRetryableException
 import com.ldstudio.micarassistant.data.remote.XiaomiAuth
 import com.ldstudio.micarassistant.data.remote.XiaomiClient
@@ -53,6 +55,8 @@ data class SyncCursor(
     val activeDays: List<String> = emptyList(),
     val dayIdx: Int = 0,
     val pendingTrips: List<String> = emptyList(),
+    /** 进入详情阶段时的待补总数（用于进度条，完成后清零） */
+    val detailTotal: Int = 0,
     val emptyDays: List<String> = emptyList(),
     /** 行程详情/轨迹拉取失败次数（跨同步累计，达到上限后跳过） */
     val tripAttempts: Map<String, Int> = emptyMap(),
@@ -80,6 +84,7 @@ internal fun normalizeCursor(c: SyncCursor): SyncCursor {
         activeDays = emptyList(),
         dayIdx = 0,
         pendingTrips = emptyList(),
+        detailTotal = 0,
         emptyDays = emptyList(),
         tripAttempts = emptyMap(),
         skippedTrips = emptyMap(),
@@ -112,7 +117,11 @@ data class SyncUiState(
     val lastOk: Long? = null,
     val lastRun: Long? = null,
     val lastError: String? = null,
-    val completed: Boolean = false
+    val completed: Boolean = false,
+    /** 阶段序号、当前阶段内进度与整体进度 */
+    val progress: SyncProgress = SyncProgress(),
+    /** 本次同步开始时间（毫秒时间戳，0 表示未在同步） */
+    val startedAt: Long = 0L
 )
 
 data class SyncRunResult(
@@ -350,12 +359,18 @@ class SyncEngine(
     }
 
     /**
-     * 统一的可重试调用：网络异常、HTTP 5xx/429、业务 code 非 0 时按指数退避重试；
-     * 登录态失效与未绑定立即上抛，不在这里重试。
+     * 统一的可重试调用：
+     * - 网络异常、HTTP 5xx/业务错误按指数退避重试（最多 API_RETRY_TIMES 次）；
+     * - 限流/系统繁忙类错误允许更多次尝试（API_RATE_LIMIT_RETRY_TIMES 次），
+     *   实际等待由 XiaomiClient 的自适应节流器按冷却时间执行，并在界面提示等待重试；
+     * - 登录态失效与未绑定立即上抛，不在这里重试。
      */
     private suspend fun <T> callWithRetry(label: String, block: suspend () -> T): T {
         var last: Exception? = null
-        for (attempt in 1..Constants.API_RETRY_TIMES) {
+        var genericFailures = 0
+        var rateLimitFailures = 0
+        val maxAttempts = maxOf(Constants.API_RETRY_TIMES, Constants.API_RATE_LIMIT_RETRY_TIMES)
+        for (attempt in 1..maxAttempts) {
             try {
                 return block()
             } catch (e: CancellationException) {
@@ -364,11 +379,49 @@ class SyncEngine(
                 throw e
             } catch (e: NotBoundException) {
                 throw e
+            } catch (e: RateLimitException) {
+                last = e
+                rateLimitFailures++
+                if (rateLimitFailures >= Constants.API_RATE_LIMIT_RETRY_TIMES) break
+                val retryNo = rateLimitFailures
+                Diag.log(
+                    "SYNC",
+                    "$label 接口限流，自适应等待后重试 第$retryNo/${Constants.API_RATE_LIMIT_RETRY_TIMES - 1}次：${e.message}"
+                )
+                ApiTrace.retry(label, retryNo, e.message ?: "接口限流")
+                _state.value = _state.value.copy(message = "$label 接口限流，等待后重试（$retryNo/${Constants.API_RATE_LIMIT_RETRY_TIMES - 1}）")
+                delay(120L)
+            } catch (e: ApiBusinessException) {
+                if (e.rateLimited) {
+                    last = e
+                    rateLimitFailures++
+                    if (rateLimitFailures >= Constants.API_RATE_LIMIT_RETRY_TIMES) break
+                    val retryNo = rateLimitFailures
+                    Diag.log(
+                        "SYNC",
+                        "$label 接口限流/繁忙，自适应等待后重试 第$retryNo/${Constants.API_RATE_LIMIT_RETRY_TIMES - 1}次：${e.message}"
+                    )
+                    ApiTrace.retry(label, retryNo, e.message ?: "接口限流/繁忙")
+                    _state.value = _state.value.copy(message = "$label 接口限流/繁忙，等待后重试（$retryNo/${Constants.API_RATE_LIMIT_RETRY_TIMES - 1}）")
+                    delay(120L)
+                } else {
+                    last = e
+                    genericFailures++
+                    if (genericFailures >= Constants.API_RETRY_TIMES) break
+                    val waitMs = Constants.API_RETRY_BASE_MS * (1L shl (genericFailures - 1))
+                    Diag.log("SYNC", "$label 失败 第$genericFailures/${Constants.API_RETRY_TIMES}次：${e.message}，${waitMs}ms 后重试")
+                    ApiTrace.retry(label, genericFailures, e.message ?: "业务错误")
+                    _state.value = _state.value.copy(message = "$label 接口异常，${waitMs}ms 后重试（第 $genericFailures 次）")
+                    delay(waitMs)
+                }
             } catch (e: Exception) {
                 last = e
-                if (attempt >= Constants.API_RETRY_TIMES) break
-                val waitMs = Constants.API_RETRY_BASE_MS * (1L shl (attempt - 1))
-                Diag.log("SYNC", "$label 失败 第$attempt/${Constants.API_RETRY_TIMES}次：${e.message}，${waitMs}ms 后重试")
+                genericFailures++
+                if (genericFailures >= Constants.API_RETRY_TIMES) break
+                val waitMs = Constants.API_RETRY_BASE_MS * (1L shl (genericFailures - 1))
+                Diag.log("SYNC", "$label 失败 第$genericFailures/${Constants.API_RETRY_TIMES}次：${e.message}，${waitMs}ms 后重试")
+                ApiTrace.retry(label, genericFailures, e.message ?: e.javaClass.simpleName)
+                _state.value = _state.value.copy(message = "$label 网络/接口异常，${waitMs}ms 后重试（第 $genericFailures 次）")
                 delay(waitMs)
             }
         }
@@ -376,6 +429,18 @@ class SyncEngine(
     }
 
     private fun emit(cursor: SyncCursor, message: String, running: Boolean = true, completed: Boolean = false) {
+        val existing = _state.value
+        val now = System.currentTimeMillis()
+        val startedAt = if (running) {
+            existing.startedAt.takeIf { existing.running && it > 0L } ?: now
+        } else {
+            existing.startedAt
+        }
+        val progress = if (completed) {
+            SyncProgress(SYNC_PHASE_COUNT, SYNC_PHASE_COUNT, 1, 1, 1f)
+        } else {
+            syncProgressOf(cursor)
+        }
         _state.value = SyncUiState(
             running = running,
             phase = cursor.phase,
@@ -384,7 +449,9 @@ class SyncEngine(
             lastOk = cursor.lastOk,
             lastRun = cursor.lastRun,
             lastError = cursor.lastError,
-            completed = completed
+            completed = completed,
+            progress = progress,
+            startedAt = startedAt
         )
     }
 
@@ -591,18 +658,21 @@ class SyncEngine(
                     known.addAll(missing)
                     known
                 } else pending
+                val distinctPending = nextPending.distinct()
+                val enteringDetails = idx >= activeDays.size
                 val next = cursor.copy(
                     activeDays = activeDays,
                     dayIdx = idx,
                     emptyDays = trimmedEmpty,
-                    pendingTrips = nextPending.distinct(),
+                    pendingTrips = distinctPending,
+                    detailTotal = if (enteringDetails) distinctPending.size else cursor.detailTotal,
                     skippedTrips = freshSkipped,
-                    phase = if (idx < activeDays.size) SyncPhases.TRIP_DAYS else SyncPhases.DETAILS
+                    phase = if (!enteringDetails) SyncPhases.TRIP_DAYS else SyncPhases.DETAILS
                 )
                 return commit(
                     next,
-                    if (idx < activeDays.size) "补拉行程列表 $idx/${activeDays.size}"
-                    else "行程列表完成，待补详情与轨迹 ${nextPending.distinct().size} 条"
+                    if (!enteringDetails) "补拉行程列表 $idx/${activeDays.size}"
+                    else "行程列表完成，待补详情与轨迹 ${distinctPending.size} 条"
                 )
             }
 
@@ -657,6 +727,7 @@ class SyncEngine(
                         saveCursor(
                             cursor.copy(
                                 pendingTrips = pending.distinct(),
+                                detailTotal = maxOf(cursor.detailTotal, pending.size),
                                 tripAttempts = attempts,
                                 skippedTrips = pruneSkipped(skipped),
                                 records = records,
@@ -682,6 +753,7 @@ class SyncEngine(
                 if (failure != null) {
                     val next = cursor.copy(
                         pendingTrips = pending.distinct(),
+                        detailTotal = maxOf(cursor.detailTotal, pending.size),
                         tripAttempts = attempts,
                         skippedTrips = pruneSkipped(skipped),
                         records = records,
@@ -697,6 +769,7 @@ class SyncEngine(
                 if (pending.isNotEmpty()) {
                     val next = cursor.copy(
                         pendingTrips = pending.distinct(),
+                        detailTotal = maxOf(cursor.detailTotal, pending.size),
                         tripAttempts = attempts,
                         skippedTrips = pruneSkipped(skipped),
                         records = records,
@@ -706,6 +779,7 @@ class SyncEngine(
                 }
                 val done = cursor.copy(
                     pendingTrips = emptyList(),
+                    detailTotal = 0,
                     tripAttempts = emptyMap(),
                     skippedTrips = pruneSkipped(skipped),
                     records = records,
@@ -751,13 +825,21 @@ class SyncEngine(
         try {
             val originalAuth = credentials.load() ?: throw NotBoundException()
             var auth = originalAuth
-            _state.value = _state.value.copy(running = true, lastError = null, message = "准备同步…", completed = false)
             val rawCursor = loadCursor()
             var cursor = normalizeCursor(rawCursor)
             if (cursor != rawCursor) {
                 saveCursor(cursor)
                 Diag.log("SYNC", "旧版同步游标已重置为完整巡检（repairVersion=$CURSOR_REPAIR_VERSION），将自动补全历史缺失")
             }
+            _state.value = _state.value.copy(
+                running = true,
+                phase = cursor.phase,
+                lastError = null,
+                message = "准备同步…",
+                completed = false,
+                progress = syncProgressOf(cursor),
+                startedAt = System.currentTimeMillis()
+            )
             val start = SystemClock.elapsedRealtime()
             val hardDeadline = start + Constants.SYNC_HARD_TIMEOUT_MINUTES * 60 * 1000L
             var count = 0
@@ -806,7 +888,9 @@ class SyncEngine(
                 lastOk = failed.lastOk,
                 lastRun = failed.lastRun,
                 lastError = failed.lastError,
-                completed = false
+                completed = false,
+                progress = syncProgressOf(failed),
+                startedAt = _state.value.startedAt
             )
             throw e
         } finally {

@@ -2,7 +2,10 @@ package com.ldstudio.micarassistant.core
 
 import android.os.Build
 import com.ldstudio.micarassistant.data.settings.UserSettings
+import com.ldstudio.micarassistant.data.sync.SYNC_PHASE_COUNT
 import com.ldstudio.micarassistant.data.sync.SyncCursor
+import com.ldstudio.micarassistant.data.sync.SyncUiState
+import com.ldstudio.micarassistant.data.sync.syncProgressOf
 import com.ldstudio.micarassistant.domain.PrivacyMask
 import net.lingala.zip4j.io.outputstream.ZipOutputStream
 import net.lingala.zip4j.model.ZipParameters
@@ -85,7 +88,9 @@ object DebugArchive {
         appendLine("月份: ${c.months.size} 个 / monthIdx=${c.monthIdx}")
         appendLine("充电月份: ${c.chargeMonths.size} 个 / chargeIdx=${c.chargeIdx} / 已完成=${c.doneChargeMonths.size}")
         appendLine("活跃日: ${c.activeDays.size} 个 / dayIdx=${c.dayIdx}")
-        appendLine("待补行程: ${c.pendingTrips.size} 条${if (c.pendingTrips.isEmpty()) "" else "（${c.pendingTrips.take(10).joinToString(", ") { Diag.brief(it) }}${if (c.pendingTrips.size > 10) "…" else ""}）"}")
+        val progress = syncProgressOf(c)
+        appendLine("阶段进度: 第 ${progress.phaseNumber}/$SYNC_PHASE_COUNT 阶段，整体约 ${(progress.overall * 100).toInt()}%")
+        appendLine("待补行程: ${c.pendingTrips.size} 条 / 详情阶段总数 ${c.detailTotal}${if (c.pendingTrips.isEmpty()) "" else "（${c.pendingTrips.take(10).joinToString(", ") { Diag.brief(it) }}${if (c.pendingTrips.size > 10) "…" else ""}）"}")
         appendLine("行程失败计数: ${c.tripAttempts.size} 条")
         appendLine("冷却跳过: ${c.skippedTrips.size} 条")
         appendLine("空日期缓存: ${c.emptyDays.size} 天${if (c.emptyDays.isEmpty()) "" else "（${c.emptyDays.take(10).joinToString(",")}${if (c.emptyDays.size > 10) "…" else ""}）"}")
@@ -107,6 +112,103 @@ object DebugArchive {
         appendLine("ABI: ${Build.SUPPORTED_ABIS.joinToString(", ")}")
     }.trimEnd()
 
+    /** 自适应节流状态摘要（写入调试包，便于判断是否因限流而降速） */
+    fun pacerText(p: PacerSnapshot, now: Long = System.currentTimeMillis()): String = buildString {
+        appendLine("=== 自适应请求节流状态 ===")
+        appendLine("当前批量阈值: 每 ${p.batchLimit} 次请求主动暂停（初始 ${Constants.API_BATCH_INITIAL}，下限 ${Constants.API_BATCH_MIN}）")
+        appendLine("当前批次已用: ${p.requestsInBatch}/${p.batchLimit} 次")
+        appendLine("暂停冷却时间: ${p.cooldownMs}ms（上限 ${Constants.API_BATCH_MAX_PAUSE_MS}ms）")
+        appendLine("固定最小间隔: ${p.minGapMs}ms")
+        appendLine("累计请求: ${p.totalRequests} 次 / 累计节流等待: ${p.totalWaitedMs}ms")
+        appendLine("主动批次暂停: ${p.proactivePauses} 次 / 限流命中: ${p.rateLimitStrikes} 次")
+        appendLine(
+            "最近限流: ${if (p.lastRateLimitAt <= 0L) "无" else readableTime(p.lastRateLimitAt)}" +
+                " / 当前剩余冷却: ${p.penaltyRemainingMs}ms"
+        )
+    }.trimEnd()
+
+    /** 问题速览输入（由 MainViewModel 汇总，各字段均已脱敏/摘要化） */
+    data class DiagnosisInput(
+        val now: Long,
+        val bound: Boolean,
+        val hasLocalData: Boolean,
+        val sync: SyncUiState,
+        val cursor: SyncCursor?,
+        val errorCount: Int,
+        val lastErrorSummary: String,
+        val hasCrash: Boolean,
+        val requestSummary: String,
+        val pacer: PacerSnapshot?,
+        val logStats: String
+    )
+
+    /** 一页式问题速览：先看结论与线索，再按文件深入排查 */
+    fun diagnosisText(input: DiagnosisInput): String = buildString {
+        val s = input.sync
+        val c = input.cursor
+        val progress = if (s.running) s.progress else c?.let { syncProgressOf(it) } ?: s.progress
+        val percent = (progress.overall * 100).toInt()
+        appendLine("=== 问题速览（先看这里）===")
+        appendLine("生成时间: ${readableTime(input.now)}")
+        appendLine("应用版本: v${AppInfo.VERSION_NAME} (build ${AppInfo.VERSION_CODE})")
+        appendLine("绑定状态: ${if (input.bound) "已绑定" else "未绑定（仅本地离线数据）"} / 本地已有数据: ${input.hasLocalData}")
+        appendLine(
+            "同步状态: ${if (s.running) "同步中" else "空闲"} / 阶段 ${s.phase.ifBlank { c?.phase ?: "未知" }} " +
+                "（第 ${progress.phaseNumber}/${progress.phaseCount} 阶段，整体约 ${percent}%）"
+        )
+        appendLine("同步记录数: ${s.records} / 最近成功: ${s.lastOk?.let { readableTime(it) } ?: "无"} / 最近运行: ${s.lastRun?.let { readableTime(it) } ?: "无"}")
+        if (s.running && s.startedAt > 0L) {
+            val elapsedSec = ((input.now - s.startedAt).coerceAtLeast(0L)) / 1000L
+            appendLine("本次已用: ${elapsedSec} 秒")
+        }
+        appendLine("同步最近错误: ${s.lastError ?: c?.lastError ?: "无"}")
+        if (c != null) {
+            appendLine(
+                "游标进度: 月份 ${c.monthIdx}/${c.months.size}，充电 ${c.chargeIdx}/${c.chargeMonths.size}，" +
+                    "行程列表 ${c.dayIdx}/${c.activeDays.size}，待补详情 ${c.pendingTrips.size} 条（详情总数 ${c.detailTotal}）"
+            )
+            appendLine("游标异常缓存: 失败计数 ${c.tripAttempts.size} 条 / 冷却跳过 ${c.skippedTrips.size} 条 / 空日期缓存 ${c.emptyDays.size} 天 / repairVersion=${c.repairVersion}")
+        }
+        appendLine("接口请求: ${input.requestSummary}")
+        input.pacer?.let { p ->
+            appendLine(
+                "自适应节流: 批量阈值 ${p.batchLimit} 次/批，冷却 ${p.cooldownMs}ms，限流命中 ${p.rateLimitStrikes} 次，" +
+                    "主动批次暂停 ${p.proactivePauses} 次，当前剩余冷却 ${p.penaltyRemainingMs}ms"
+            )
+        }
+        appendLine("本地日志: ${input.logStats.lines().firstOrNull { it.startsWith("当前文件") } ?: input.logStats.lines().firstOrNull().orEmpty()}")
+        appendLine("最近异常: ${input.errorCount} 条${if (input.lastErrorSummary.isNotBlank()) "；最近：${input.lastErrorSummary}" else ""}")
+        appendLine("上次崩溃记录: ${if (input.hasCrash) "有（见 last-crash.txt）" else "无"}")
+        appendLine()
+        appendLine("--- 排查线索 ---")
+        val hints = mutableListOf<String>()
+        val syncError = s.lastError?.takeIf { it.isNotBlank() } ?: c?.lastError?.takeIf { it.isNotBlank() }
+        if (syncError != null) hints.add("同步最近报错：$syncError")
+        if (c != null && c.pendingTrips.isNotEmpty()) {
+            hints.add("还有 ${c.pendingTrips.size} 条行程待补详情/轨迹，下次同步会继续补拉")
+        }
+        if (c != null && c.skippedTrips.isNotEmpty()) {
+            hints.add("有 ${c.skippedTrips.size} 条行程连续失败进入冷却，约 24 小时后会再次校验")
+        }
+        if (c != null && c.repairVersion < 1) {
+            hints.add("旧版同步游标尚未修复，下次同步会自动重置为完整巡检")
+        }
+        if (c != null && !s.running && c.phase != "cars") {
+            hints.add("同步停留在 ${c.phase} 阶段，重新打开 App 或点击同步会自动续跑")
+        }
+        if (input.pacer != null && input.pacer.rateLimitStrikes > 0) {
+            hints.add("本次进程触发接口限流/繁忙 ${input.pacer.rateLimitStrikes} 次，已自动降速等待重试；详见 request-trace.txt")
+        }
+        if (input.hasCrash) hints.add("检测到上次未捕获异常，堆栈已脱敏保存在 last-crash.txt")
+        if (input.errorCount > 0) hints.add("最近记录了 ${input.errorCount} 条功能异常，完整堆栈见 errors.txt")
+        if (hints.isEmpty()) {
+            hints.add("未发现明显错误线索；如仍异常，请结合 diag-log.txt / logs/ 与 request-trace.txt 排查")
+        }
+        hints.forEach { appendLine("- $it") }
+        appendLine()
+        appendLine("注：所有文件已在打包前二次脱敏（token/cookie 仅保留长度、车牌保留前两位、手机号/坐标/地址等以 **** 代替）。")
+    }.trimEnd()
+
     fun readme(time: String, fileNames: Collection<String>): String = buildString {
         appendLine("=== ${AppInfo.APP_NAME} 调试包 ===")
         appendLine("导出时间: $time")
@@ -115,10 +217,24 @@ object DebugArchive {
         appendLine("包含文件:")
         fileNames.forEach { appendLine("- $it") }
         appendLine()
+        appendLine("文件用途（建议先看 diagnosis.txt 与 request-trace.txt）：")
+        appendLine("- diagnosis.txt：问题速览（同步阶段/进度、最近错误、限流次数、日志保留情况与排查线索）")
+        appendLine("- debug-report.txt：登录态摘要、同步状态、最近诊断日志与异常摘要")
+        appendLine("- environment.txt：应用版本、Android 与设备环境、时区")
+        appendLine("- settings.txt：设置摘要（不含 token，高德 Key/设备号仅前缀与长度）")
+        appendLine("- sync-status.txt：同步游标各阶段索引、待补队列、失败/冷却与空日期缓存")
+        appendLine("- request-trace.txt：最近 120 次接口调用结果、耗时、节流等待与重试记录")
+        appendLine("- data-snapshot.txt：本地字段快照（车辆状态 iid、总览统计与行程字段名）")
+        appendLine("- diag-log.txt：最近内存诊断日志（最多 200 条）")
+        appendLine("- logs/diag-*.log：本机持久化日志（仅保留最近 ${Constants.DIAG_RETENTION_DAYS} 天，单日与总量均有上限，导出取最近文件尾部）")
+        appendLine("- errors.txt：最近 30 条异常类型与脱敏堆栈")
+        appendLine("- last-crash.txt：上次未捕获异常堆栈（如有）")
+        appendLine()
         appendLine("隐私说明：")
         appendLine("导出时已自动脱敏：token/cookie 等凭据仅保留长度或前缀，车牌仅保留省份与字母，")
         appendLine("手机号/身份证号已隐藏，地址、坐标、VIN、停车位、高德 Key 等敏感字段以 **** 代替。")
         appendLine("调试包只包含诊断信息，不包含完整原始数据、账号密码或可用的登录凭据。")
+        appendLine("本地日志仅保存在应用私有目录，保留最近 ${Constants.DIAG_RETENTION_DAYS} 天（单日 ${Constants.DIAG_MAX_DAY_BYTES / 1024} KB、总量 ${Constants.DIAG_MAX_TOTAL_BYTES / 1024} KB 上限）。")
         appendLine("如仍包含您不希望分享的内容，请人工检查后再发送给开发者。")
     }.trimEnd()
 

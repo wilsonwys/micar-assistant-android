@@ -49,9 +49,27 @@ object Constants {
     const val TRIP_RETENTION_DAYS = 365
     /** 每次请求之间的最小间隔，避免短时间内大量拉取触发接口限流 */
     const val API_REQUEST_GAP_MS = 80L
-    /** 单个请求遇到可重试错误时的总尝试次数（含首次） */
+    /** 自适应节流：初始每累计 60 次请求主动暂停约 2.5 秒（先设高，遇限流再逐步收紧） */
+    const val API_BATCH_INITIAL = 60
+    /** 限流收紧后的最小批量阈值（每 4 次请求就暂停一次，最低不再继续缩小） */
+    const val API_BATCH_MIN = 4
+    const val API_BATCH_PAUSE_MS = 2500L
+    const val API_BATCH_MAX_PAUSE_MS = 30000L
+    /** 连续成功且安静一段时间后，批量阈值缓慢恢复一档 */
+    const val API_PACER_RECOVERY_STREAK = 120
+    const val API_PACER_RECOVERY_QUIET_MS = 5 * 60 * 1000L
+    /** 单个请求遇到普通可重试错误时的总尝试次数（含首次） */
     const val API_RETRY_TIMES = 3
+    /** 遇到限流/系统繁忙时允许的尝试次数（含首次），每次由自适应节流等待后再试 */
+    const val API_RATE_LIMIT_RETRY_TIMES = 5
     const val API_RETRY_BASE_MS = 700L
+    /** 本地诊断日志保留天数与容量上限（单日文件与总目录双重限制） */
+    const val DIAG_RETENTION_DAYS = 3
+    const val DIAG_MAX_DAY_BYTES = 512 * 1024
+    const val DIAG_MAX_TOTAL_BYTES = 3L * 1024 * 1024
+    /** 调试 ZIP 中携带的持久化日志上限（最近文件优先，避免包过大） */
+    const val DEBUG_ZIP_LOG_MAX_FILES = 4
+    const val DEBUG_ZIP_LOG_MAX_CHARS_PER_FILE = 120_000
     /** 每次同步主动探测最近 N 天的行程列表，修复活跃日缺失造成的空档 */
     const val TRIP_PROBE_DAYS = 45
     /** 行程详情/轨迹连续失败上限，超过后跳过并记录，避免阻塞整个同步 */

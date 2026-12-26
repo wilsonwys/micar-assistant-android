@@ -65,13 +65,35 @@ open class XiaomiException(message: String) : Exception(message)
 class ApiBusinessException(
     val path: String,
     val code: Long,
-    val detail: String = ""
+    val detail: String = "",
+    /** 是否为限流/系统繁忙类可等待重试错误（由 code/文案识别） */
+    val rateLimited: Boolean = isRateLimitSignal(code, detail)
 ) : XiaomiException(
     "接口返回错误 code=$code" + if (detail.isNotBlank()) "：$detail" else ""
 )
 
+/** 接口限流/频率限制（HTTP 429/503 或业务限流），等待冷却后再重试 */
+class RateLimitException(
+    val path: String,
+    message: String,
+    val retryAfterMs: Long? = null
+) : XiaomiException(message)
+
 /** 可安全重试的同步异常（已保留游标与待补队列，稍后继续） */
 class SyncRetryableException(message: String) : Exception(message)
+
+/**
+ * 判断是否为限流/系统繁忙信号：HTTP 429/503，业务 code 429，或文案包含限流、频繁、稍后再试、繁忙等关键词。
+ * 注意：只有明确属于可等待重试的语义才判为限流，普通参数/权限错误仍按业务错误处理。
+ */
+fun isRateLimitSignal(code: Long?, message: String?): Boolean {
+    if (code == 429L || code == 503L) return true
+    val text = message?.trim().orEmpty()
+    if (text.isEmpty()) return false
+    return Regex(
+        "(?i)限流|限频|频繁|请求过多|稍后再试|稍后重试|稍后尝试|系统繁忙|服务繁忙|系统拥堵|too many|rate.?limit|try again later|busy"
+    ).containsMatchIn(text)
+}
 
 class AuthExpiredException(message: String = "小米登录态失效，请重新扫码") : Exception(message)
 class NotBoundException : Exception("未绑定小米账号，请先扫码登录")

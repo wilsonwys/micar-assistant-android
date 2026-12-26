@@ -64,8 +64,10 @@ fun formatDebugReport(state: AppUiState, auth: XiaomiAuth?): String {
     sb.appendLine("版本: v${AppInfo.VERSION_NAME} (build ${AppInfo.VERSION_CODE})")
     sb.appendLine("系统: Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) / ${Build.MANUFACTURER} ${Build.MODEL}")
     sb.appendLine("绑定状态: ${state.bound} / 本地数据: ${state.hasLocalData}")
+    val progress = state.syncState.progress
     sb.appendLine(
         "同步: running=${state.syncState.running} phase=${state.syncState.phase} " +
+            "第${progress.phaseNumber}/${progress.phaseCount}阶段 整体${(progress.overall * 100).toInt()}% " +
             "records=${state.syncState.records} lastError=${state.syncState.lastError ?: "无"}"
     )
     sb.appendLine("全局错误: ${state.globalError ?: "无"}")
@@ -94,6 +96,9 @@ fun formatDebugReport(state: AppUiState, auth: XiaomiAuth?): String {
     sb.appendLine(Diag.text().ifBlank { "暂无日志" })
     sb.appendLine("--- 最近异常（${Diag.errors.value.size} 条，脱敏堆栈）---")
     sb.appendLine(Diag.errorsText())
+    sb.appendLine("--- 本地日志与请求统计 ---")
+    sb.appendLine(com.ldstudio.micarassistant.core.DiagLogFiles.statsText())
+    sb.appendLine(com.ldstudio.micarassistant.core.ApiTrace.summaryText())
     return sb.toString().trimEnd()
 }
 
@@ -147,7 +152,7 @@ fun DebugInfoDialog(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     if (showSnapshot) "包含车辆状态 iid、统计字段与行程详情字段，用于核对指标口径；导出 ZIP 时会再次脱敏车牌、地址、坐标、手机号等敏感信息。"
-                    else "token 等敏感字段已脱敏（最近异常 ${diagErrors.size} 条）。可复制/分享文本，或导出 ZIP：包含调试报告、字段快照、环境与设置摘要、同步游标、诊断日志、异常堆栈与上次崩溃记录。",
+                    else "token 等敏感字段已脱敏（最近异常 ${diagErrors.size} 条）。本地日志仅保留最近 3 天（容量有上限）；可复制/分享文本，或导出 ZIP：包含问题速览、调试报告、同步进度与游标、接口请求/限流追踪、字段快照、最近日志与异常堆栈，导出前会再次自动脱敏，可放心发给开发者定位问题。",
                     style = MaterialTheme.typography.bodySmall,
                     color = c.muted
                 )

@@ -1,14 +1,15 @@
 package com.ldstudio.micarassistant.data.remote
 
+import com.ldstudio.micarassistant.core.AdaptiveRequestPacer
+import com.ldstudio.micarassistant.core.ApiTrace
 import com.ldstudio.micarassistant.core.Constants
 import com.ldstudio.micarassistant.core.Diag
+import com.ldstudio.micarassistant.core.PacerWait
 import com.ldstudio.micarassistant.core.arr
 import com.ldstudio.micarassistant.core.long
 import com.ldstudio.micarassistant.core.obj
 import com.ldstudio.micarassistant.core.str
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -34,24 +35,27 @@ class XiaomiClient(
         .callTimeout(85, TimeUnit.SECONDS)
         .followRedirects(false)
         .followSslRedirects(false)
-        .build()
+        .build(),
+    /** 自适应节流：每累计一批请求主动暂停，遇限流收紧批量阈值并等待后重试 */
+    val pacer: AdaptiveRequestPacer = AdaptiveRequestPacer()
 ) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    /** 串行化请求节奏，避免一次性大量请求触发接口限流（业务错误 code 非 0） */
-    private val paceMutex = Mutex()
-    private var lastApiCallNanos = 0L
-
-    private suspend fun paceApiCall() {
-        paceMutex.withLock {
-            val gapNanos = Constants.API_REQUEST_GAP_MS * 1_000_000L
-            val now = System.nanoTime()
-            if (lastApiCallNanos != 0L) {
-                val waitNanos = gapNanos - (now - lastApiCallNanos)
-                if (waitNanos > 0) delay(waitNanos / 1_000_000L + 1)
-            }
-            lastApiCallNanos = System.nanoTime()
+    private suspend fun paceApiCall(): PacerWait {
+        val wait = pacer.beforeRequest()
+        if (wait.waitedMs >= 500L && wait.reason != null) {
+            Diag.log(
+                "ICCC",
+                "请求节流 等待 ${wait.waitedMs}ms（${wait.reason}） 批量阈值=${wait.batchLimit} 冷却=${wait.cooldownMs}ms"
+            )
         }
+        return wait
+    }
+
+    internal fun parseRetryAfterMs(raw: String?): Long? {
+        val secs = raw?.trim()?.toLongOrNull() ?: return null
+        if (secs <= 0L) return null
+        return (secs * 1000L).coerceAtMost(60_000L)
     }
 
     private data class HttpResult(
@@ -479,7 +483,10 @@ class XiaomiClient(
     }
 
     suspend fun apiCall(path: String, body: JsonObject, auth: XiaomiAuth): JsonObject {
-        paceApiCall()
+        val pace = paceApiCall()
+        val startedNs = System.nanoTime()
+        fun durationMs(): Long = (System.nanoTime() - startedNs) / 1_000_000L
+
         val cUserId = auth.xiaomiUserId.ifBlank { auth.cUserId }
         if (auth.serviceToken.isBlank()) throw NotBoundException()
         if (cUserId.isBlank()) throw XiaomiException("缺少 cUserId，请重新扫码绑定设备")
@@ -492,42 +499,110 @@ class XiaomiClient(
             .post(body.toString().toRequestBody(media))
             .apply { headers.forEach { (k, v) -> header(k, v) } }
             .build()
-        client.newCall(req).execute().use { resp ->
-            if (resp.code == 401) {
-                val snippet = resp.body?.string()?.take(240) ?: ""
-                Diag.log(
-                    "ICCC",
-                    "HTTP 401 $path profile=${profile.key} cUserId=${Diag.brief(cUserId)} " +
-                        "token=${Diag.brief(auth.serviceToken)} tokenLen=${auth.serviceToken.length} " +
-                        "mobileId=${Diag.brief(mobileId)} body=${Diag.sanitize(snippet)}"
+        try {
+            return client.newCall(req).execute().use { resp ->
+                if (resp.code == 401) {
+                    val snippet = resp.body?.string()?.take(240) ?: ""
+                    Diag.log(
+                        "ICCC",
+                        "HTTP 401 $path profile=${profile.key} cUserId=${Diag.brief(cUserId)} " +
+                            "token=${Diag.brief(auth.serviceToken)} tokenLen=${auth.serviceToken.length} " +
+                            "mobileId=${Diag.brief(mobileId)} body=${Diag.sanitize(snippet)}"
+                    )
+                    ApiTrace.record(path, ApiTrace.OUTCOME_AUTH, durationMs(), pace.waitedMs, "HTTP 401")
+                    throw AuthExpiredException("小米登录态失效（HTTP 401），请重新扫码")
+                }
+                if (!resp.isSuccessful) {
+                    val snippet = resp.body?.string()?.take(240) ?: ""
+                    if (resp.code == 429 || resp.code == 503 || isRateLimitSignal(resp.code.toLong(), snippet)) {
+                        val retryAfter = parseRetryAfterMs(resp.header("Retry-After"))
+                        val waitMs = pacer.onRateLimited(retryAfter)
+                        val msg = "HTTP ${resp.code} 接口限流/繁忙，已降速并等待 ${waitMs}ms 后重试"
+                        Diag.log("ICCC", "$msg $path profile=${profile.key} 批量阈值=${pacer.snapshot().batchLimit} body=${Diag.sanitize(snippet)}")
+                        ApiTrace.record(path, ApiTrace.OUTCOME_RATE_LIMIT, durationMs(), pace.waitedMs, "$msg ${Diag.sanitize(snippet)}")
+                        throw RateLimitException(path, msg, retryAfter)
+                    }
+                    Diag.log("ICCC", "HTTP ${resp.code} $path profile=${profile.key} body=${Diag.sanitize(snippet)}")
+                    ApiTrace.record(
+                        path,
+                        ApiTrace.OUTCOME_HTTP_ERROR,
+                        durationMs(),
+                        pace.waitedMs,
+                        "HTTP ${resp.code} ${Diag.sanitize(snippet)}"
+                    )
+                    throw XiaomiException("ICCC $path HTTP ${resp.code}")
+                }
+                val text = resp.body?.string() ?: ""
+                val d = runCatching { parseJsonObject(text) }.getOrNull()
+                    ?: run {
+                        ApiTrace.record(path, ApiTrace.OUTCOME_ERROR, durationMs(), pace.waitedMs, "返回非 JSON")
+                        throw XiaomiException("ICCC $path 返回非 JSON")
+                    }
+                if (d.long("code") == 401L) {
+                    Diag.log("ICCC", "code=401 $path profile=${profile.key} body=${Diag.sanitize(text.take(240))}")
+                    ApiTrace.record(path, ApiTrace.OUTCOME_AUTH, durationMs(), pace.waitedMs, "code=401")
+                    throw AuthExpiredException()
+                }
+                val bizError = apiBusinessError(path, d)
+                if (bizError != null) {
+                    if (bizError.rateLimited) {
+                        val waitMs = pacer.onRateLimited()
+                        val detail = "业务限流 code=${bizError.code} 降速并等待 ${waitMs}ms：${Diag.sanitize(bizError.detail)}"
+                        Diag.log(
+                            "ICCC",
+                            "接口限流/繁忙 $path profile=${profile.key} $detail 批量阈值=${pacer.snapshot().batchLimit} " +
+                                "body=${Diag.sanitize(text.take(200))}"
+                        )
+                        ApiTrace.record(path, ApiTrace.OUTCOME_RATE_LIMIT, durationMs(), pace.waitedMs, detail)
+                    } else {
+                        Diag.log(
+                            "ICCC",
+                            "业务错误 $path profile=${profile.key} code=${bizError.code} " +
+                                "msg=${Diag.sanitize(bizError.detail)} body=${Diag.sanitize(text.take(200))}"
+                        )
+                        ApiTrace.record(
+                            path,
+                            ApiTrace.OUTCOME_BIZ_ERROR,
+                            durationMs(),
+                            pace.waitedMs,
+                            "code=${bizError.code} ${Diag.sanitize(bizError.detail)}"
+                        )
+                    }
+                    throw bizError
+                }
+                pacer.onSuccess()
+                if (path.endsWith("getUserCarListV3")) {
+                    Diag.log("ICCC", "getUserCarListV3 OK profile=${profile.key} code=${d.str("code")}")
+                }
+                ApiTrace.record(
+                    path,
+                    ApiTrace.OUTCOME_OK,
+                    durationMs(),
+                    pace.waitedMs,
+                    "code=${d.str("code") ?: "0"} bytes=${text.length}"
                 )
-                throw AuthExpiredException("小米登录态失效（HTTP 401），请重新扫码")
+                d
             }
-            if (!resp.isSuccessful) {
-                val snippet = resp.body?.string()?.take(240) ?: ""
-                Diag.log("ICCC", "HTTP ${resp.code} $path profile=${profile.key} body=${Diag.sanitize(snippet)}")
-                throw XiaomiException("ICCC $path HTTP ${resp.code}")
-            }
-            val text = resp.body?.string() ?: ""
-            val d = runCatching { parseJsonObject(text) }.getOrNull()
-                ?: throw XiaomiException("ICCC $path 返回非 JSON")
-            if (d.long("code") == 401L) {
-                Diag.log("ICCC", "code=401 $path profile=${profile.key} body=${Diag.sanitize(text.take(240))}")
-                throw AuthExpiredException()
-            }
-            val bizError = apiBusinessError(path, d)
-            if (bizError != null) {
-                Diag.log(
-                    "ICCC",
-                    "业务错误 $path profile=${profile.key} code=${bizError.code} " +
-                        "msg=${Diag.sanitize(bizError.detail)} body=${Diag.sanitize(text.take(200))}"
-                )
-                throw bizError
-            }
-            if (path.endsWith("getUserCarListV3")) {
-                Diag.log("ICCC", "getUserCarListV3 OK profile=${profile.key} code=${d.str("code")}")
-            }
-            return d
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: AuthExpiredException) {
+            throw e
+        } catch (e: RateLimitException) {
+            throw e
+        } catch (e: ApiBusinessException) {
+            throw e
+        } catch (e: NotBoundException) {
+            throw e
+        } catch (e: Exception) {
+            Diag.log("ICCC", "请求异常 $path profile=${profile.key} ${Diag.sanitize(e.message ?: e.javaClass.simpleName)}")
+            ApiTrace.record(
+                path,
+                ApiTrace.OUTCOME_ERROR,
+                durationMs(),
+                pace.waitedMs,
+                "${e.javaClass.simpleName}: ${e.message ?: ""}"
+            )
+            throw e
         }
     }
 

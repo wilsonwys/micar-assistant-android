@@ -96,6 +96,7 @@ fun SettingsScreen(
     val c = LocalMicarColors.current
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
+    val syncClock = rememberSyncClock(state.syncState.running)
     val settings = state.settings
     val dashboard = state.dashboard
     var amapKeyInput by remember(settings.amapKey) { mutableStateOf(settings.amapKey) }
@@ -195,7 +196,8 @@ fun SettingsScreen(
             Spacer(Modifier.height(6.dp))
             NoteText(
                 "扫码成功后优先列出常用设备供选择；留空沿用上次设备号，仅首次无历史设备号时自动生成。" +
-                    "非扫码手动配置需填写 deviceId 与 EUI；遇到登录、同步或其他功能报错时，可在「调试信息」中导出或分享脱敏调试 ZIP（含诊断日志、异常堆栈、字段快照与同步游标）。"
+                    "非扫码手动配置需填写 deviceId 与 EUI；遇到登录、同步或其他功能报错时，可在「调试信息」中导出或分享脱敏调试 ZIP" +
+                    "（含问题速览、同步进度与游标、接口限流追踪、字段快照、最近 3 天本地日志与异常堆栈；导出前自动脱敏）。"
             )
         }
 
@@ -210,6 +212,22 @@ fun SettingsScreen(
                     InfoItem("原始记录", "${dashboard?.counts?.sumOf { it.second } ?: 0} 条")
                 )
             )
+            if (state.syncState.running) {
+                Spacer(Modifier.height(8.dp))
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    color = c.surface2
+                ) {
+                    SyncProgressContent(
+                        sync = state.syncState,
+                        now = syncClock,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(10.dp)
+                    )
+                }
+            }
             if (!state.syncState.lastError.isNullOrBlank()) {
                 Spacer(Modifier.height(8.dp))
                 ErrorBanner("同步异常：${state.syncState.lastError}")
@@ -259,6 +277,11 @@ fun SettingsScreen(
                 onClick = { if (!state.bound) startQr() else vm.syncNow() },
                 enabled = !state.syncState.running,
                 modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(6.dp))
+            NoteText(
+                "同步默认按请求间隔节流，每累计一批请求会主动暂停片刻；遇到接口限流会逐步降低请求频率并等待后自动重试。" +
+                    "数据较多时顶部会显示阶段进度与预计剩余时间，可切到后台等待，完成后自动刷新。"
             )
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -337,6 +360,9 @@ fun SettingsScreen(
                 }
             }
         }
+
+        // 数据与隐私
+        PrivacyAssuranceCard(showBackupTip = false, showDebugNote = true)
 
         // 备份与数据
         MicarCard(modifier = Modifier.fillMaxWidth()) {

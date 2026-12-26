@@ -175,15 +175,19 @@ fun LoginScreen(state: AppUiState, vm: MainViewModel) {
         }
 
         Spacer(Modifier.height(14.dp))
+        PrivacyAssuranceCard(title = "数据与隐私说明")
+        Spacer(Modifier.height(12.dp))
         MicarCard(modifier = Modifier.fillMaxWidth()) {
-            Text("关于数据与安全", style = MaterialTheme.typography.titleMedium, color = c.text)
-            Spacer(Modifier.height(6.dp))
-            NoteText(AppInfo.PRIVACY)
+            Text("免责声明", style = MaterialTheme.typography.titleMedium, color = c.text)
             Spacer(Modifier.height(6.dp))
             NoteText(AppInfo.DISCLAIMER)
+            Spacer(Modifier.height(6.dp))
+            NoteText("详细隐私说明与更新日志可在设置 → 关于与更新日志查看。")
         }
         Spacer(Modifier.height(12.dp))
         Text("v${AppInfo.VERSION_NAME}", style = MaterialTheme.typography.labelSmall, color = c.muted)
+        Spacer(Modifier.height(4.dp))
+        NoteText("遇到登录/同步问题可查看调试信息；导出或分享前会自动脱敏，文件可放心发给开发者排查。")
         Spacer(Modifier.height(8.dp))
         SecondaryButton(text = "调试信息", onClick = { showDebug = true })
 

@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import java.io.File
 
 class MicarApp : Application() {
     lateinit var container: AppContainer
@@ -16,6 +17,9 @@ class MicarApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // 启用按天持久化的本地诊断日志（默认仅保留最近 3 天，单日与总量都有上限）
+        Diag.initLogFiles(File(filesDir, "diag/logs"))
+        Diag.log("APP", "启动 v${com.ldstudio.micarassistant.core.AppInfo.VERSION_NAME} (${com.ldstudio.micarassistant.core.AppInfo.VERSION_CODE})，本地日志保留最近 ${com.ldstudio.micarassistant.core.Constants.DIAG_RETENTION_DAYS} 天")
         container = AppContainer(this)
         val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
