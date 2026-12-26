@@ -2,7 +2,6 @@ package com.ldstudio.micarassistant.ui.map
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.ColorMatrix
@@ -10,18 +9,11 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Color as AndroidColor
 import android.graphics.Paint
 import android.graphics.drawable.BitmapDrawable
-import android.location.Location
-import android.location.LocationListener
-import android.location.LocationManager
-import android.os.Bundle
-import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.MutableState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -40,6 +32,13 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material.icons.outlined.Fullscreen
+import androidx.compose.material.icons.outlined.FullscreenExit
+import androidx.compose.material.icons.outlined.ZoomIn
+import androidx.compose.material.icons.outlined.ZoomOut
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -57,12 +56,10 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
-import androidx.core.content.ContextCompat
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -256,7 +253,6 @@ private interface MapControlActions {
     fun zoomIn()
     fun zoomOut()
     fun resetView()
-    fun locateMe()
 }
 
 @Composable
@@ -274,7 +270,6 @@ fun MicarMap(
     onTouchActive: ((Boolean) -> Unit)? = null
 ) {
     val c = LocalMicarColors.current
-    val ctx = LocalContext.current
     val shape = PanelShape
     val boxModifier = modifier.fillMaxWidth().height(height.dp).clip(shape).background(c.surface2)
     if (!mapEnabled) {
@@ -286,24 +281,6 @@ fun MicarMap(
     var fullscreen by remember { mutableStateOf(false) }
     val embeddedControls = remember { mutableStateOf<MapControlActions?>(null) }
     val fullscreenControls = remember { mutableStateOf<MapControlActions?>(null) }
-    var hasLocationPermission by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
-                ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        )
-    }
-    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        hasLocationPermission = granted
-        if (granted) (if (fullscreen) fullscreenControls else embeddedControls).value?.locateMe()
-        else Toast.makeText(ctx, "需要定位权限才能回到当前位置", Toast.LENGTH_SHORT).show()
-    }
-    fun requestLocate(controls: MutableState<MapControlActions?>) {
-        if (!hasLocationPermission) {
-            permissionLauncher.launch(android.Manifest.permission.ACCESS_FINE_LOCATION)
-        } else {
-            controls.value?.locateMe() ?: Toast.makeText(ctx, "地图尚未就绪", Toast.LENGTH_SHORT).show()
-        }
-    }
     // 点击地图起点/终点后在页面内显示地点气泡，几秒后自动消失
     var markerInfo by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(markerInfo) {
@@ -362,7 +339,6 @@ fun MicarMap(
             allowFullscreen = allowFullscreen,
             isFullscreen = false,
             onToggleFullscreen = { fullscreen = true },
-            onLocate = { requestLocate(embeddedControls) },
             modifier = Modifier.align(Alignment.BottomEnd)
         )
         markerInfo?.let { info ->
@@ -402,7 +378,6 @@ fun MicarMap(
                     allowFullscreen = true,
                     isFullscreen = true,
                     onToggleFullscreen = { fullscreen = false },
-                    onLocate = { requestLocate(fullscreenControls) },
                     modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
                 )
                 if (replayPoint != null && markerInfo == null) {
@@ -469,14 +444,13 @@ private fun MapMarkerBubble(
     }
 }
 
-/** 地图右下角统一控制条：放大、缩小、重置视图、回当前位置、全屏 */
+/** 地图右下角统一控制条：放大（ZoomIn）、缩小（ZoomOut）、重置视图（RestartAlt，适配全部轨迹）、全屏/退出全屏 */
 @Composable
 private fun MapControlBar(
     controls: MutableState<MapControlActions?>,
     allowFullscreen: Boolean,
     isFullscreen: Boolean,
     onToggleFullscreen: () -> Unit,
-    onLocate: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val ctx = LocalContext.current
@@ -486,76 +460,43 @@ private fun MapControlBar(
     }
     Row(
         modifier = modifier.padding(8.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        MapControlButton("＋") { runAction { zoomIn() } }
-        MapControlButton("－") { runAction { zoomOut() } }
-        MapControlButton("重置") { runAction { resetView() } }
-        MapControlButton("定位", onLocate)
+        MapControlButton(Icons.Outlined.ZoomIn, "放大") { runAction { zoomIn() } }
+        MapControlButton(Icons.Outlined.ZoomOut, "缩小") { runAction { zoomOut() } }
+        MapControlButton(Icons.Outlined.RestartAlt, "重置视图，适配全部轨迹") { runAction { resetView() } }
         if (allowFullscreen) {
-            MapControlButton(if (isFullscreen) "退出" else "全屏", onToggleFullscreen)
+            MapControlButton(
+                icon = if (isFullscreen) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,
+                label = if (isFullscreen) "退出全屏" else "全屏"
+            ) { onToggleFullscreen() }
         }
     }
 }
 
 @Composable
-private fun MapControlButton(text: String, onClick: () -> Unit) {
+private fun MapControlButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit
+) {
     val c = LocalMicarColors.current
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelSmall,
-        color = c.text,
-        maxLines = 1,
+    Box(
         modifier = Modifier
-            .size(width = 36.dp, height = 32.dp)
+            .size(36.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(c.surface.copy(alpha = 0.94f))
             .border(1.dp, c.border, RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 2.dp, vertical = 6.dp),
-        textAlign = TextAlign.Center
-    )
-}
-
-/** 一次性定位：优先最近一次定位，否则请求单次更新，10 秒后自动移除监听 */
-@SuppressLint("MissingPermission")
-private fun locateOnce(
-    context: Context,
-    onLocation: (Double, Double) -> Unit,
-    onFail: () -> Unit
-) {
-    val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
-    val last = runCatching {
-        lm?.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-            ?: lm?.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
-    }.getOrNull()
-    if (last != null) {
-        onLocation(last.latitude, last.longitude)
-        return
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = c.text,
+            modifier = Modifier.size(19.dp)
+        )
     }
-    if (lm == null) {
-        onFail()
-        return
-    }
-    val listener = object : LocationListener {
-        override fun onLocationChanged(location: Location) {
-            lm.removeUpdates(this)
-            onLocation(location.latitude, location.longitude)
-        }
-        @Deprecated("Deprecated in Java")
-        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
-        override fun onProviderEnabled(provider: String) = Unit
-        override fun onProviderDisabled(provider: String) = Unit
-    }
-    runCatching {
-        val provider = if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-            LocationManager.GPS_PROVIDER
-        } else {
-            LocationManager.NETWORK_PROVIDER
-        }
-        lm.requestSingleUpdate(provider, listener, Looper.getMainLooper())
-        android.os.Handler(Looper.getMainLooper()).postDelayed({ lm.removeUpdates(listener) }, 10000L)
-    }.onFailure { onFail() }
 }
 
 @Composable
@@ -651,19 +592,6 @@ private fun OSMDroidComposable(
                     } else {
                         fitOsmPoints(map, pts)
                     }
-                }
-                override fun locateMe() {
-                    locateOnce(
-                        context,
-                        onLocation = { lat, lng ->
-                            runCatching {
-                                map.controller.setCenter(GeoPoint(lat, lng))
-                                map.controller.setZoom(15.0)
-                                map.invalidate()
-                            }
-                        },
-                        onFail = { Toast.makeText(context, "未获取到当前位置，请稍后重试", Toast.LENGTH_SHORT).show() }
-                    )
                 }
             }
             runCatching {
@@ -762,6 +690,9 @@ private fun OSMDroidComposable(
 
 private fun fitOsm(map: OsmMapView, holder: OsmOverlayHolder) {
     val points = holder.pendingFit ?: return
+    // 首次 update 时地图可能尚未完成布局（宽高为 0），此时必须保留 pendingFit，
+    // 等 OnLayoutChangeListener 触发后再适配，否则默认视角会停在空白区域，只能手动点重置恢复。
+    if (points.isEmpty() || !map.isAttachedToWindow || map.width <= 0 || map.height <= 0) return
     holder.pendingFit = null
     fitOsmPoints(map, points)
 }
@@ -889,17 +820,6 @@ private fun AMapComposable(
                         fitAMapPoints(view, map, pts)
                     }
                 }
-                override fun locateMe() {
-                    locateOnce(
-                        context,
-                        onLocation = { lat, lng ->
-                            runCatching {
-                                map.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(lat, lng), 15f))
-                            }
-                        },
-                        onFail = { Toast.makeText(context, "未获取到当前位置，请稍后重试", Toast.LENGTH_SHORT).show() }
-                    )
-                }
             }
             runCatching {
                 map.uiSettings.isZoomControlsEnabled = false
@@ -1005,6 +925,8 @@ private fun AMapComposable(
 
 private fun fitAMap(view: AMapView, map: AMap, holder: AMapOverlayHolder) {
     val points = holder.pendingFit ?: return
+    // 与 osmdroid 同理：布局未就绪时保留 pendingFit，等待 OnLayoutChangeListener 回调再适配。
+    if (points.isEmpty() || view.width <= 0 || view.height <= 0) return
     holder.pendingFit = null
     fitAMapPoints(view, map, points)
 }

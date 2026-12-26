@@ -25,6 +25,16 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.26",
+            commit = "待回填",
+            date = "2026-12-26",
+            changes = listOf(
+                "修复地图首次显示为空白、需点重置才出现路线的问题：等地图布局完成后自动适配全部轨迹视野",
+                "移除地图「定位」按钮及相关定位权限；默认视图即适配全部轨迹",
+                "放大、缩小、重置视图、全屏/退出全屏改为图标按钮"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.25",
             commit = "dc69791",
             date = "2026-12-26",
