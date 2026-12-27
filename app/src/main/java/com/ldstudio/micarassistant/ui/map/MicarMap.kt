@@ -69,18 +69,26 @@ import com.amap.api.maps.CameraUpdateFactory
 import com.amap.api.maps.MapView as AMapView
 import com.amap.api.maps.MapsInitializer
 import com.amap.api.maps.model.BitmapDescriptorFactory
+import com.amap.api.maps.model.CameraPosition
 import com.amap.api.maps.model.LatLng
 import com.amap.api.maps.model.LatLngBounds
 import com.amap.api.maps.model.Marker as AMapMarker
 import com.amap.api.maps.model.MarkerOptions
+import com.amap.api.maps.model.Polygon as AMapPolygon
+import com.amap.api.maps.model.PolygonOptions
 import com.amap.api.maps.model.PolylineOptions
 import com.ldstudio.micarassistant.domain.PrivacyMask
+import com.ldstudio.micarassistant.domain.RegionFootprint
+import com.ldstudio.micarassistant.domain.RegionShape
 import com.ldstudio.micarassistant.domain.TrackLine
 import com.ldstudio.micarassistant.domain.TrackPoint
 import com.ldstudio.micarassistant.ui.components.PanelShape
 import com.ldstudio.micarassistant.ui.theme.LocalMicarColors
 import kotlinx.coroutines.delay
 import org.osmdroid.config.Configuration
+import org.osmdroid.events.MapListener
+import org.osmdroid.events.ScrollEvent
+import org.osmdroid.events.ZoomEvent
 import org.osmdroid.tileprovider.MapTileProviderBase
 import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
 import org.osmdroid.util.BoundingBox
@@ -91,6 +99,7 @@ import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView as OsmMapView
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Overlay
+import org.osmdroid.views.overlay.Polygon
 import org.osmdroid.views.overlay.Polyline
 import org.osmdroid.views.overlay.TilesOverlay
 import java.io.File
@@ -238,6 +247,10 @@ private class OsmOverlayHolder {
     var tilesOverlay: TintedTilesOverlay? = null
     var lastDark: Boolean? = null
     var lastBg: Int? = null
+    var regionKey: String? = null
+    val regionOverlays = mutableListOf<Overlay>()
+    val regionLevelOverlays = mutableMapOf<Int, MutableList<Polygon>>()
+    var regionDark: Boolean? = null
 }
 
 private class AMapOverlayHolder {
@@ -247,7 +260,50 @@ private class AMapOverlayHolder {
     var pendingFit: List<TrackPoint>? = null
     var mapView: AMapView? = null
     var map: AMap? = null
+    var regionKey: String? = null
+    val regionOverlays = mutableListOf<AMapPolygon>()
+    val regionLevelOverlays = mutableMapOf<Int, MutableList<AMapPolygon>>()
+    var regionDark: Boolean? = null
 }
+
+/** 区域模式下开始显示市级 / 区县级多边形的缩放阈值（osmdroid 与高德通用缩放级别） */
+private const val REGION_CITY_ZOOM = 5.5
+private const val REGION_DISTRICT_ZOOM = 8.5
+
+/** 已点亮区域填充色：同色系由浅到深（省/直辖市 → 市 → 区县） */
+private fun regionFillColor(level: Int, dark: Boolean): Int = if (dark) {
+    when (level) {
+        1 -> 0x303ECFAF.toInt()
+        2 -> 0x522FC0A0.toInt()
+        else -> 0x741FA88A.toInt()
+    }
+} else {
+    when (level) {
+        1 -> 0x387CC9B8.toInt()
+        2 -> 0x5C3BAE96.toInt()
+        else -> 0x800D8A70.toInt()
+    }
+}
+
+private fun regionStrokeColor(level: Int, dark: Boolean): Int = if (dark) {
+    when (level) {
+        1 -> 0x997FE3CE.toInt()
+        2 -> 0xCC3ECFAF.toInt()
+        else -> 0xFF2FC0A0.toInt()
+    }
+} else {
+    when (level) {
+        1 -> 0x995BB8A4.toInt()
+        2 -> 0xCC2A9E86.toInt()
+        else -> 0xFF0D8A70.toInt()
+    }
+}
+
+private fun regionStrokeWidth(level: Int, density: Float): Float =
+    (if (level >= 3) 1.6f else 1.2f) * density
+
+private fun regionOverlayKey(footprint: RegionFootprint?): String =
+    footprint?.allRegions?.joinToString(",") { it.key } ?: ""
 
 /** 地图右下角控件与底层 MAP 视图之间的操作桥接 */
 private interface MapControlActions {
@@ -265,6 +321,8 @@ fun MicarMap(
     amapPrivacyAgreed: Boolean,
     /** 隐私模式：起终点标记气泡中的地点名脱敏为省市区加四个星号；地图底图与轨迹形状不受影响 */
     privacyMode: Boolean = false,
+    /** 区域足迹模式：非 null 时不再绘制路线与标记，改为按缩放层级点亮省 / 市 / 区县 */
+    regionFootprint: RegionFootprint? = null,
     modifier: Modifier = Modifier,
     replayPoint: TrackPoint? = null,
     height: Int = 260,
@@ -326,6 +384,7 @@ fun MicarMap(
     Box(boxModifier) {
         MicarMapCanvas(
             lines = lines,
+            regionFootprint = regionFootprint,
             mapProvider = mapProvider,
             amapKey = amapKey,
             amapPrivacyAgreed = amapPrivacyAgreed,
@@ -334,18 +393,24 @@ fun MicarMap(
             controls = embeddedControls,
             modifier = interactiveModifier
         )
-        if (lines.isEmpty()) {
+        val emptyText = when {
+            regionFootprint != null -> if (regionFootprint.allRegions.isEmpty()) "暂无足迹区域" else null
+            lines.isEmpty() -> "暂无轨迹数据"
+            else -> null
+        }
+        if (emptyText != null) {
             Box(
                 modifier = Modifier.fillMaxSize().background(c.surface2),
                 contentAlignment = Alignment.Center
             ) {
-                Text("暂无轨迹数据", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                Text(emptyText, style = MaterialTheme.typography.bodySmall, color = c.muted)
             }
         }
         MapControlBar(
             controls = embeddedControls,
             allowFullscreen = allowFullscreen,
             isFullscreen = false,
+            resetLabel = if (regionFootprint != null) "重置视图，适配已点亮区域" else "重置视图，适配全部轨迹",
             onToggleFullscreen = { fullscreen = true },
             modifier = Modifier.align(Alignment.BottomEnd)
         )
@@ -365,6 +430,7 @@ fun MicarMap(
             Box(modifier = Modifier.fillMaxSize().background(c.bg)) {
                 MicarMapCanvas(
                     lines = lines,
+                    regionFootprint = regionFootprint,
                     mapProvider = mapProvider,
                     amapKey = amapKey,
                     amapPrivacyAgreed = amapPrivacyAgreed,
@@ -373,18 +439,24 @@ fun MicarMap(
                     controls = fullscreenControls,
                     modifier = Modifier.fillMaxSize()
                 )
-                if (lines.isEmpty()) {
+                val fullEmptyText = when {
+                    regionFootprint != null -> if (regionFootprint.allRegions.isEmpty()) "暂无足迹区域" else null
+                    lines.isEmpty() -> "暂无轨迹数据"
+                    else -> null
+                }
+                if (fullEmptyText != null) {
                     Box(
                         modifier = Modifier.fillMaxSize().background(c.bg),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("暂无轨迹数据", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                        Text(fullEmptyText, style = MaterialTheme.typography.bodySmall, color = c.muted)
                     }
                 }
                 MapControlBar(
                     controls = fullscreenControls,
                     allowFullscreen = true,
                     isFullscreen = true,
+                    resetLabel = if (regionFootprint != null) "重置视图，适配已点亮区域" else "重置视图，适配全部轨迹",
                     onToggleFullscreen = { fullscreen = false },
                     modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
                 )
@@ -458,6 +530,7 @@ private fun MapControlBar(
     controls: MutableState<MapControlActions?>,
     allowFullscreen: Boolean,
     isFullscreen: Boolean,
+    resetLabel: String,
     onToggleFullscreen: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -472,7 +545,7 @@ private fun MapControlBar(
     ) {
         MapControlButton(Icons.Outlined.ZoomIn, "放大") { runAction { zoomIn() } }
         MapControlButton(Icons.Outlined.ZoomOut, "缩小") { runAction { zoomOut() } }
-        MapControlButton(Icons.Outlined.RestartAlt, "重置视图，适配全部轨迹") { runAction { resetView() } }
+        MapControlButton(Icons.Outlined.RestartAlt, resetLabel) { runAction { resetView() } }
         if (allowFullscreen) {
             MapControlButton(
                 icon = if (isFullscreen) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,
@@ -510,6 +583,7 @@ private fun MapControlButton(
 @Composable
 private fun MicarMapCanvas(
     lines: List<TrackLine>,
+    regionFootprint: RegionFootprint?,
     mapProvider: String,
     amapKey: String,
     amapPrivacyAgreed: Boolean,
@@ -522,6 +596,7 @@ private fun MicarMapCanvas(
     if (useAmap) {
         AMapComposable(
             lines = lines,
+            regionFootprint = regionFootprint,
             amapKey = amapKey,
             replayPoint = replayPoint,
             onMarkerClick = onMarkerClick,
@@ -531,6 +606,7 @@ private fun MicarMapCanvas(
     } else {
         OSMDroidComposable(
             lines = lines,
+            regionFootprint = regionFootprint,
             replayPoint = replayPoint,
             onMarkerClick = onMarkerClick,
             controls = controls,
@@ -542,6 +618,7 @@ private fun MicarMapCanvas(
 @Composable
 private fun OSMDroidComposable(
     lines: List<TrackLine>,
+    regionFootprint: RegionFootprint?,
     replayPoint: TrackPoint?,
     onMarkerClick: (String) -> Unit,
     controls: MutableState<MapControlActions?>,
@@ -586,6 +663,14 @@ private fun OSMDroidComposable(
                 addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
                     if (v.width > 0 && v.height > 0) fitOsm(v as OsmMapView, holder)
                 }
+                addMapListener(object : MapListener {
+                    override fun onZoom(event: ZoomEvent): Boolean {
+                        applyOsmRegionVisibility(holder, event.zoomLevel)
+                        return false
+                    }
+
+                    override fun onScroll(event: ScrollEvent): Boolean = false
+                })
                 runCatching { onResume() }
             }
         },
@@ -594,9 +679,17 @@ private fun OSMDroidComposable(
                 override fun zoomIn() { runCatching { map.controller.zoomIn() } }
                 override fun zoomOut() { runCatching { map.controller.zoomOut() } }
                 override fun resetView() {
-                    val pts = lines.flatMap { it.points }
+                    val pts = if (regionFootprint != null) {
+                        regionFootprint.fitPoints()
+                    } else {
+                        lines.flatMap { it.points }
+                    }
                     if (pts.isEmpty()) {
-                        Toast.makeText(context, "暂无轨迹可重置视图", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            context,
+                            if (regionFootprint != null) "暂无足迹区域可重置视图" else "暂无轨迹可重置视图",
+                            Toast.LENGTH_SHORT
+                        ).show()
                     } else {
                         fitOsmPoints(map, pts)
                     }
@@ -613,7 +706,38 @@ private fun OSMDroidComposable(
                     map.setBackgroundColor(bgArgb)
                     holder.lastBg = bgArgb
                 }
-                val key = linesKey(lines)
+                val regionMode = regionFootprint != null
+                var needFit = false
+
+                // 区域模式：按省 / 市 / 区县绘制已点亮区域多边形，缩放时切换显示层级
+                val regionKey = regionOverlayKey(regionFootprint)
+                if (regionKey != holder.regionKey) {
+                    holder.regionOverlays.forEach { map.overlays.remove(it) }
+                    holder.regionOverlays.clear()
+                    holder.regionLevelOverlays.clear()
+                    holder.regionKey = regionKey
+                    if (regionFootprint != null) {
+                        for (region in regionFootprint.allRegions) {
+                            addOsmRegionPolygons(map, holder, region, dark, density)
+                        }
+                        holder.regionDark = dark
+                        applyOsmRegionVisibility(holder, map.zoomLevelDouble)
+                    }
+                    needFit = true
+                } else if (regionFootprint != null && holder.regionDark != dark) {
+                    for ((level, polys) in holder.regionLevelOverlays) {
+                        val fill = regionFillColor(level, dark)
+                        val stroke = regionStrokeColor(level, dark)
+                        polys.forEach { poly ->
+                            poly.setFillColor(fill)
+                            poly.setStrokeColor(stroke)
+                        }
+                    }
+                    holder.regionDark = dark
+                    map.invalidate()
+                }
+
+                val key = if (regionMode) "" else linesKey(lines)
                 if (key != holder.geometryKey) {
                     holder.geometryOverlays.forEach { map.overlays.remove(it) }
                     holder.geometryOverlays.clear()
@@ -621,44 +745,49 @@ private fun OSMDroidComposable(
                     holder.replayMarker = null
                     holder.lastReplay = null
 
-                    val all = mutableListOf<GeoPoint>()
-                    for (line in lines) {
-                        val pts = line.points.map { GeoPoint(it.lat, it.lng) }
-                        if (pts.isEmpty()) continue
-                        all.addAll(pts)
-                        if (pts.size >= 2) {
-                            val poly = Polyline(map)
-                            poly.setPoints(pts)
-                            poly.outlinePaint.color = AndroidColor.parseColor("#FF6700")
-                            poly.outlinePaint.strokeWidth = line.weight * density
-                            poly.outlinePaint.alpha = (line.opacity * 255).toInt().coerceIn(0, 255)
-                            // osmdroid 的 Polyline 点击默认会弹出空白 InfoWindow，这里消费掉点击事件
-                            poly.setOnClickListener { _, _, _ -> true }
-                            map.overlays.add(poly)
-                            holder.geometryOverlays.add(poly)
-                        }
-                        val startTitle = if (line.startLabel.isBlank()) "起点" else "起点：${line.startLabel}"
-                        val endTitle = if (line.endLabel.isBlank()) "终点" else "终点：${line.endLabel}"
-                        val startMarker = newOsmMarker(map, line.start, startTitle, "#2F7CF6", ENDPOINT_DOT_DP) {
-                            markerClick.value(it)
-                        }
-                        map.overlays.add(startMarker)
-                        holder.geometryOverlays.add(startMarker)
-                        if (!samePoint(line.end, line.start)) {
-                            val endMarker = newOsmMarker(map, line.end, endTitle, "#E5484D", ENDPOINT_DOT_DP) {
+                    if (!regionMode) {
+                        for (line in lines) {
+                            val pts = line.points.map { GeoPoint(it.lat, it.lng) }
+                            if (pts.isEmpty()) continue
+                            if (pts.size >= 2) {
+                                val poly = Polyline(map)
+                                poly.setPoints(pts)
+                                poly.outlinePaint.color = AndroidColor.parseColor("#FF6700")
+                                poly.outlinePaint.strokeWidth = line.weight * density
+                                poly.outlinePaint.alpha = (line.opacity * 255).toInt().coerceIn(0, 255)
+                                // osmdroid 的 Polyline 点击默认会弹出空白 InfoWindow，这里消费掉点击事件
+                                poly.setOnClickListener { _, _, _ -> true }
+                                map.overlays.add(poly)
+                                holder.geometryOverlays.add(poly)
+                            }
+                            val startTitle = if (line.startLabel.isBlank()) "起点" else "起点：${line.startLabel}"
+                            val endTitle = if (line.endLabel.isBlank()) "终点" else "终点：${line.endLabel}"
+                            val startMarker = newOsmMarker(map, line.start, startTitle, "#2F7CF6", ENDPOINT_DOT_DP) {
                                 markerClick.value(it)
                             }
-                            map.overlays.add(endMarker)
-                            holder.geometryOverlays.add(endMarker)
+                            map.overlays.add(startMarker)
+                            holder.geometryOverlays.add(startMarker)
+                            if (!samePoint(line.end, line.start)) {
+                                val endMarker = newOsmMarker(map, line.end, endTitle, "#E5484D", ENDPOINT_DOT_DP) {
+                                    markerClick.value(it)
+                                }
+                                map.overlays.add(endMarker)
+                                holder.geometryOverlays.add(endMarker)
+                            }
                         }
                     }
                     holder.geometryKey = key
-                    if (all.isNotEmpty()) {
-                        holder.pendingFit = all.map { TrackPoint(it.longitude, it.latitude) }
-                        fitOsm(map, holder)
+                    needFit = true
+                }
+
+                if (needFit) {
+                    val fitPts = if (regionFootprint != null) {
+                        regionFootprint.fitPoints()
                     } else {
-                        holder.pendingFit = null
+                        lines.flatMap { it.points }
                     }
+                    holder.pendingFit = fitPts.takeIf { it.isNotEmpty() }
+                    fitOsm(map, holder)
                     map.invalidate()
                 }
 
@@ -748,6 +877,7 @@ private fun newOsmMarker(
 @Composable
 private fun AMapComposable(
     lines: List<TrackLine>,
+    regionFootprint: RegionFootprint?,
     amapKey: String,
     replayPoint: TrackPoint?,
     onMarkerClick: (String) -> Unit,
@@ -821,9 +951,17 @@ private fun AMapComposable(
                 override fun zoomIn() { runCatching { map.animateCamera(CameraUpdateFactory.zoomIn()) } }
                 override fun zoomOut() { runCatching { map.animateCamera(CameraUpdateFactory.zoomOut()) } }
                 override fun resetView() {
-                    val pts = lines.flatMap { it.points }
+                    val pts = if (regionFootprint != null) {
+                        regionFootprint.fitPoints()
+                    } else {
+                        lines.flatMap { it.points }
+                    }
                     if (pts.isEmpty()) {
-                        Toast.makeText(context, "暂无轨迹可重置视图", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            context,
+                            if (regionFootprint != null) "暂无足迹区域可重置视图" else "暂无轨迹可重置视图",
+                            Toast.LENGTH_SHORT
+                        ).show()
                     } else {
                         fitAMapPoints(view, map, pts)
                     }
@@ -841,54 +979,98 @@ private fun AMapComposable(
                 }
                 // 点击轨迹线不做任何弹窗
                 map.setOnPolylineClickListener { }
+                map.setOnCameraChangeListener(object : AMap.OnCameraChangeListener {
+                    override fun onCameraChange(position: CameraPosition?) {
+                        applyAmapRegionVisibility(holder, position?.zoom ?: return)
+                    }
 
-                val key = linesKey(lines)
+                    override fun onCameraChangeFinish(position: CameraPosition?) {
+                        applyAmapRegionVisibility(holder, position?.zoom ?: return)
+                    }
+                })
+
+                val regionMode = regionFootprint != null
+                var needFit = false
+                val key = if (regionMode) "" else linesKey(lines)
                 if (key != holder.geometryKey) {
                     map.clear()
                     holder.replayMarker = null
                     holder.lastReplay = null
-                    val all = mutableListOf<LatLng>()
-                    for (line in lines) {
-                        val pts = line.points.map { LatLng(it.lat, it.lng) }
-                        if (pts.isEmpty()) continue
-                        all.addAll(pts)
-                        if (pts.size >= 2) {
-                            map.addPolyline(
-                                PolylineOptions()
-                                    .addAll(pts)
-                                    .color(AndroidColor.parseColor("#FF6700"))
-                                    .width(line.weight * 4f * density)
-                                    .geodesic(true)
-                            )
-                        }
-                        val startTitle = if (line.startLabel.isBlank()) "起点" else "起点：${line.startLabel}"
-                        val endTitle = if (line.endLabel.isBlank()) "终点" else "终点：${line.endLabel}"
-                        map.addMarker(
-                            MarkerOptions()
-                                .position(LatLng(line.start.lat, line.start.lng))
-                                .title(startTitle)
-                                .icon(BitmapDescriptorFactory.fromBitmap(dotBitmap(context, "#2F7CF6", ENDPOINT_DOT_DP)))
-                                .anchor(0.5f, 0.5f)
-                                .zIndex(20f)
-                        )
-                        if (!samePoint(line.end, line.start)) {
+                    if (!regionMode) {
+                        for (line in lines) {
+                            val pts = line.points.map { LatLng(it.lat, it.lng) }
+                            if (pts.isEmpty()) continue
+                            if (pts.size >= 2) {
+                                map.addPolyline(
+                                    PolylineOptions()
+                                        .addAll(pts)
+                                        .color(AndroidColor.parseColor("#FF6700"))
+                                        .width(line.weight * 4f * density)
+                                        .geodesic(true)
+                                )
+                            }
+                            val startTitle = if (line.startLabel.isBlank()) "起点" else "起点：${line.startLabel}"
+                            val endTitle = if (line.endLabel.isBlank()) "终点" else "终点：${line.endLabel}"
                             map.addMarker(
                                 MarkerOptions()
-                                    .position(LatLng(line.end.lat, line.end.lng))
-                                    .title(endTitle)
-                                    .icon(BitmapDescriptorFactory.fromBitmap(dotBitmap(context, "#E5484D", ENDPOINT_DOT_DP)))
+                                    .position(LatLng(line.start.lat, line.start.lng))
+                                    .title(startTitle)
+                                    .icon(BitmapDescriptorFactory.fromBitmap(dotBitmap(context, "#2F7CF6", ENDPOINT_DOT_DP)))
                                     .anchor(0.5f, 0.5f)
                                     .zIndex(20f)
                             )
+                            if (!samePoint(line.end, line.start)) {
+                                map.addMarker(
+                                    MarkerOptions()
+                                        .position(LatLng(line.end.lat, line.end.lng))
+                                        .title(endTitle)
+                                        .icon(BitmapDescriptorFactory.fromBitmap(dotBitmap(context, "#E5484D", ENDPOINT_DOT_DP)))
+                                        .anchor(0.5f, 0.5f)
+                                        .zIndex(20f)
+                                )
+                            }
                         }
                     }
                     holder.geometryKey = key
-                    if (all.isNotEmpty()) {
-                        holder.pendingFit = all.map { TrackPoint(it.longitude, it.latitude) }
-                        fitAMap(view, map, holder)
-                    } else {
-                        holder.pendingFit = null
+                    needFit = true
+                }
+
+                // 区域模式：按省 / 市 / 区县绘制已点亮区域多边形，缩放时切换显示层级
+                val regionKey = regionOverlayKey(regionFootprint)
+                if (regionKey != holder.regionKey) {
+                    holder.regionOverlays.forEach { runCatching { it.remove() } }
+                    holder.regionOverlays.clear()
+                    holder.regionLevelOverlays.clear()
+                    holder.regionKey = regionKey
+                    if (regionFootprint != null) {
+                        for (region in regionFootprint.allRegions) {
+                            addAmapRegionPolygons(map, holder, region, dark, density)
+                        }
+                        holder.regionDark = dark
+                        val zoom = runCatching { map.cameraPosition.zoom }.getOrNull() ?: 4f
+                        applyAmapRegionVisibility(holder, zoom)
                     }
+                    needFit = true
+                } else if (regionFootprint != null && holder.regionDark != dark) {
+                    for ((level, polys) in holder.regionLevelOverlays) {
+                        val fill = regionFillColor(level, dark)
+                        val stroke = regionStrokeColor(level, dark)
+                        polys.forEach { poly ->
+                            poly.fillColor = fill
+                            poly.strokeColor = stroke
+                        }
+                    }
+                    holder.regionDark = dark
+                }
+
+                if (needFit) {
+                    val fitPts = if (regionFootprint != null) {
+                        regionFootprint.fitPoints()
+                    } else {
+                        lines.flatMap { it.points }
+                    }
+                    holder.pendingFit = fitPts.takeIf { it.isNotEmpty() }
+                    fitAMap(view, map, holder)
                 }
 
                 val rp = replayPoint
@@ -951,5 +1133,86 @@ private fun fitAMapPoints(view: AMapView, map: AMap, points: List<TrackPoint>) {
             points.forEach { builder.include(LatLng(it.lat, it.lng)) }
             map.moveCamera(CameraUpdateFactory.newLatLngBounds(builder.build(), 72))
         }
+    }
+}
+
+private fun applyOsmRegionVisibility(holder: OsmOverlayHolder, zoom: Double) {
+    if (holder.regionLevelOverlays.isEmpty()) return
+    val showCities = zoom >= REGION_CITY_ZOOM
+    val showDistricts = zoom >= REGION_DISTRICT_ZOOM
+    holder.regionLevelOverlays[1]?.forEach { it.setEnabled(true) }
+    holder.regionLevelOverlays[2]?.forEach { it.setEnabled(showCities) }
+    holder.regionLevelOverlays[3]?.forEach { it.setEnabled(showDistricts) }
+    holder.mapView?.invalidate()
+}
+
+private fun addOsmRegionPolygons(
+    map: OsmMapView,
+    holder: OsmOverlayHolder,
+    region: RegionShape,
+    dark: Boolean,
+    density: Float
+) {
+    val fill = regionFillColor(region.level, dark)
+    val stroke = regionStrokeColor(region.level, dark)
+    val width = regionStrokeWidth(region.level, density)
+    for (ring in region.polygons) {
+        if (ring.size < 6) continue
+        val pts = ArrayList<GeoPoint>(ring.size / 2)
+        var i = 0
+        while (i + 1 < ring.size) {
+            pts.add(GeoPoint(ring[i + 1] * 1e-5, ring[i] * 1e-5))
+            i += 2
+        }
+        val poly = Polygon(map)
+        poly.setPoints(pts)
+        poly.setFillColor(fill)
+        poly.setStrokeColor(stroke)
+        poly.setStrokeWidth(width)
+        // 消费点击事件，避免弹出空白 InfoWindow
+        poly.setOnClickListener { _, _, _ -> true }
+        map.overlays.add(poly)
+        holder.regionOverlays.add(poly)
+        holder.regionLevelOverlays.getOrPut(region.level) { mutableListOf() }.add(poly)
+    }
+}
+
+private fun applyAmapRegionVisibility(holder: AMapOverlayHolder, zoom: Float) {
+    if (holder.regionLevelOverlays.isEmpty()) return
+    val showCities = zoom >= REGION_CITY_ZOOM.toFloat()
+    val showDistricts = zoom >= REGION_DISTRICT_ZOOM.toFloat()
+    holder.regionLevelOverlays[1]?.forEach { it.isVisible = true }
+    holder.regionLevelOverlays[2]?.forEach { it.isVisible = showCities }
+    holder.regionLevelOverlays[3]?.forEach { it.isVisible = showDistricts }
+}
+
+private fun addAmapRegionPolygons(
+    map: AMap,
+    holder: AMapOverlayHolder,
+    region: RegionShape,
+    dark: Boolean,
+    density: Float
+) {
+    val fill = regionFillColor(region.level, dark)
+    val stroke = regionStrokeColor(region.level, dark)
+    val width = regionStrokeWidth(region.level, density)
+    for (ring in region.polygons) {
+        if (ring.size < 6) continue
+        val pts = ArrayList<LatLng>(ring.size / 2)
+        var i = 0
+        while (i + 1 < ring.size) {
+            pts.add(LatLng(ring[i + 1] * 1e-5, ring[i] * 1e-5))
+            i += 2
+        }
+        val poly = map.addPolygon(
+            PolygonOptions()
+                .addAll(pts)
+                .fillColor(fill)
+                .strokeColor(stroke)
+                .strokeWidth(width)
+                .zIndex(region.level.toFloat())
+        )
+        holder.regionOverlays.add(poly)
+        holder.regionLevelOverlays.getOrPut(region.level) { mutableListOf() }.add(poly)
     }
 }

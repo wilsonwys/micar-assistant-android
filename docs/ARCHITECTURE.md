@@ -15,14 +15,14 @@
 
 | 目录 | 职责 |
 |---|---|
-| `core/` | 常量、时间工具、`AppInfo`、`AppContainer`、自适应节流 `RequestPacer`、诊断日志 `Diag` / `LogStore`、请求追踪 `ApiTrace`、调试/备份归档、崩溃记录 |
+| `core/` | 常量、时间工具、`AppInfo`、`AppContainer`、自适应节流 `RequestPacer`、诊断日志 `Diag` / `LogStore`、请求追踪 `ApiTrace`、调试/备份归档、崩溃记录、离线区域数据 `RegionAssets` |
 | `data/remote/` | `XiaomiClient` 登录与业务接口请求、模型、异常与限流信号识别 |
 | `data/secure/` | `CredentialStore` 使用 Android Keystore AES-GCM 加密保存登录凭据 |
 | `data/local/` | Room 实体（`raw_records`、`vehicles`、`sync_state`）、DAO 与数据库 |
 | `data/settings/` | DataStore 设置：主题、隐私模式、地图、自动同步、设备配置等 |
 | `data/sync/` | `SyncEngine` 9 阶段游标同步、`SyncProgress` 进度模型、`SyncScheduler` Worker 调度 |
 | `data/repo/` | `DataRepository` 数据读取、统计聚合、备份导入导出 |
-| `domain/` | 车况解析、累计里程曲线、行程之最、轨迹抽稀/回放、隐私脱敏纯函数 |
+| `domain/` | 车况解析、累计里程曲线、行程之最、轨迹抽稀/回放、隐私脱敏纯函数、行政区划索引 `RegionIndex` |
 | `ui/` | 登录、总览、车况、行程/足迹、统计、充电、原始记录、设置、关于，以及图表、地图与进度组件 |
 
 ## 登录与鉴权
@@ -78,10 +78,11 @@
 - 地图首次显示与全屏打开时自动适配轨迹范围；支持放大、缩小、重置视图与全屏；起终点用蓝/红圆点标记，点击显示地点气泡。
 - 轨迹回放：`ReplayPath` 将轨迹抽稀到最多 240 点并按累计里程插值，支持播放/暂停/重播与进度条。
 - 深浅色主题：osmdroid 对瓦片层应用颜色矩阵压暗，高德 SDK 切换夜间模式，轨迹与标记保持原色。
+- **区域模式**：足迹地图可切换「路线 / 区域」。区域数据来自 `assets/regions.bin`（魔数 `MCREG1`，约 5MB，3279 个区域：34 省、370 市、2875 区县，边界经抽稀，顶点以 E5 整数存储），由 `RegionIndexCodec` 解析为 `RegionIndex`。直辖市/港澳在省级轮廓下合成市级节点，无下级文件的县级市与台湾省由父级轮廓合成兜底；`RegionIndex.locate(lng, lat)` 按省 → 市 → 区县逐级做多边形包含判定（bbox 过滤 + 射线法），边界缝隙按最近中心兜底，`footprint(tracks)` 以约 200m 网格缓存定位结果并去重汇总为「N国家/N省/N城/N区(县)」。地图按缩放阈值显示层级（省始终显示，市 ≥ 5.5，区县 ≥ 8.5），同色系填充由浅到深；osmdroid 与高德 SDK 分别构建 Polygon overlay，通过 `setEnabled` / `setVisible` 切换层级，重置视图适配已点亮区域范围。
 
 ## 测试
 
-单元测试位于 `app/src/test/java/com/ldstudio/micarassistant/`，覆盖时间解析、车况与胎压换算、里程曲线视口、行程之最、轨迹回放、请求配置与业务错误识别、备份 ZIP 加解密、隐私脱敏、调试包打包与脱敏、日志滚动与容量上限、自适应限流与恢复、同步进度与游标修复等。
+单元测试位于 `app/src/test/java/com/ldstudio/micarassistant/`，覆盖时间解析、车况与胎压换算、里程曲线视口、行程之最、轨迹回放、请求配置与业务错误识别、备份 ZIP 加解密、隐私脱敏、调试包打包与脱敏、日志滚动与容量上限、自适应限流与恢复、同步进度与游标修复、行政区划解析与足迹定位等。
 
 ```bash
 ./gradlew :app:testDebugUnitTest

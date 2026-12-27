@@ -51,14 +51,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ldstudio.micarassistant.core.RegionAssets
 import com.ldstudio.micarassistant.core.TimeUtil
 import com.ldstudio.micarassistant.domain.GeoUtils
 import com.ldstudio.micarassistant.domain.PrivacyMask
+import com.ldstudio.micarassistant.domain.RegionFootprint
+import com.ldstudio.micarassistant.domain.RegionIndex
 import com.ldstudio.micarassistant.domain.ReplayPath
 import com.ldstudio.micarassistant.domain.TrackLine
 import com.ldstudio.micarassistant.domain.TrackPoint
@@ -70,8 +74,6 @@ import com.ldstudio.micarassistant.ui.components.FilterChipButton
 import com.ldstudio.micarassistant.ui.components.InfoGrid
 import com.ldstudio.micarassistant.ui.components.InfoItem
 import com.ldstudio.micarassistant.ui.components.InfoTone
-import com.ldstudio.micarassistant.ui.components.KpiGrid
-import com.ldstudio.micarassistant.ui.components.KpiItem
 import com.ldstudio.micarassistant.ui.components.ListCard
 import com.ldstudio.micarassistant.ui.components.ListMaxHeight
 import com.ldstudio.micarassistant.ui.components.LoadingBox
@@ -83,8 +85,10 @@ import com.ldstudio.micarassistant.ui.components.SegmentedTabs
 import com.ldstudio.micarassistant.ui.components.SectionTitle
 import com.ldstudio.micarassistant.ui.map.MicarMap
 import com.ldstudio.micarassistant.ui.theme.LocalMicarColors
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 
 @Composable
 fun TripsScreen(state: AppUiState, vm: MainViewModel) {
@@ -324,14 +328,18 @@ private fun TripsListTab(state: AppUiState, vm: MainViewModel, data: TripsData) 
             }
         }
         item {
-            KpiGrid(
-                listOf(
-                    KpiItem("行程总数", filtered.size.toString(), "按筛选统计", "次"),
-                    KpiItem("总里程", fmtNum(totalKm, 1), "行程详情汇总", "km", dataAccent = true),
-                    KpiItem("总时长", fmtNum(totalMin / 60.0, 1), "${fmtNum(totalMin, 0)} 分钟", "小时"),
-                    KpiItem("平均速度", fmtNum(avgSpeed, 0), "按总里程与总时长计算", "km/h")
+            MicarCard(modifier = Modifier.fillMaxWidth(), padding = 12.dp) {
+                SectionTitle("行程统计", meta = "随筛选更新")
+                Spacer(Modifier.height(8.dp))
+                InfoGrid(
+                    listOf(
+                        InfoItem("行程总数", filtered.size.toString(), unit = "次", tone = InfoTone.Data),
+                        InfoItem("总里程", fmtNum(totalKm, 1), unit = "km", tone = InfoTone.Data),
+                        InfoItem("总时长", fmtNum(totalMin / 60.0, 1), unit = "小时", tone = InfoTone.Data),
+                        InfoItem("平均速度", fmtNum(avgSpeed, 0), unit = "km/h", tone = InfoTone.Data)
+                    )
                 )
-            )
+            }
         }
         item {
             TripMapCard(
@@ -910,6 +918,28 @@ private fun FootprintTab(state: AppUiState, data: TripsData) {
     val dayScroll = rememberScrollState()
     val placesScroll = rememberScrollState()
 
+    // 足迹地图视图：0=路线（默认），1=区域（按行政区划点亮到区/县）
+    val context = LocalContext.current
+    var mapMode by rememberSaveable { mutableStateOf(0) }
+    var regionIndex by remember { mutableStateOf<RegionIndex?>(null) }
+    var regionLoadFailed by remember { mutableStateOf(false) }
+    var regionFootprint by remember { mutableStateOf(RegionFootprint.EMPTY) }
+    var regionComputing by remember { mutableStateOf(false) }
+    LaunchedEffect(mapMode) {
+        if (mapMode == 1 && regionIndex == null && !regionLoadFailed) {
+            val loaded = withContext(Dispatchers.IO) { RegionAssets.load(context) }
+            regionIndex = loaded
+            regionLoadFailed = loaded == null
+        }
+    }
+    LaunchedEffect(mapMode, regionIndex, tracks) {
+        if (mapMode != 1) return@LaunchedEffect
+        val idx = regionIndex ?: return@LaunchedEffect
+        regionComputing = true
+        regionFootprint = withContext(Dispatchers.Default) { idx.footprint(tracks) }
+        regionComputing = false
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
@@ -965,14 +995,29 @@ private fun FootprintTab(state: AppUiState, data: TripsData) {
         }
         // 地图放在每日行程列表上方，进入足迹页即可看到
         item {
+            val regionMode = mapMode == 1
+            val mapMeta = when {
+                !state.settings.mapEnabled -> "已关闭"
+                regionMode -> when {
+                    regionComputing -> "正在计算…"
+                    regionLoadFailed -> "区域数据不可用"
+                    else -> regionFootprint.summary()
+                }
+                else -> "已选 ${effectiveSelected.size} 天，${tracks.size} 条轨迹"
+            }
             MicarCard(modifier = Modifier.fillMaxWidth(), padding = 12.dp) {
-                SectionTitle(
-                    "足迹地图",
-                    meta = if (state.settings.mapEnabled) "已选 ${effectiveSelected.size} 天，${tracks.size} 条轨迹" else "已关闭"
+                SectionTitle("足迹地图", meta = mapMeta)
+                Spacer(Modifier.height(8.dp))
+                SegmentedTabs(
+                    tabs = listOf(SegmentItem("路线"), SegmentItem("区域")),
+                    selected = mapMode,
+                    onSelect = { mapMode = it },
+                    modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(8.dp))
                 MicarMap(
-                    lines = tracks,
+                    lines = if (regionMode) emptyList() else tracks,
+                    regionFootprint = if (regionMode) regionFootprint else null,
                     mapEnabled = state.settings.mapEnabled,
                     mapProvider = state.settings.mapProvider,
                     amapKey = state.settings.amapKey,
@@ -981,6 +1026,16 @@ private fun FootprintTab(state: AppUiState, data: TripsData) {
                     height = 240,
                     onTouchActive = { mapTouching = it }
                 )
+                if (regionMode && state.settings.mapEnabled) {
+                    Spacer(Modifier.height(6.dp))
+                    NoteText(
+                        if (regionLoadFailed) {
+                            "行政区划数据加载失败，请稍后重新进入页面重试。"
+                        } else {
+                            "按地图缩放依次点亮：全局显示省/直辖市，放大显示市，继续放大显示区/县；颜色由浅到深。"
+                        }
+                    )
+                }
             }
         }
         if (filteredDays.isEmpty()) {

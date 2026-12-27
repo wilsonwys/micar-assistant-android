@@ -29,8 +29,8 @@ import com.ldstudio.micarassistant.ui.components.ErrorBanner
 import com.ldstudio.micarassistant.ui.components.InfoGrid
 import com.ldstudio.micarassistant.ui.components.InfoItem
 import com.ldstudio.micarassistant.ui.components.InfoTone
-import com.ldstudio.micarassistant.ui.components.KpiGrid
 import com.ldstudio.micarassistant.ui.components.KpiItem
+import com.ldstudio.micarassistant.ui.components.KpiSection
 import com.ldstudio.micarassistant.ui.components.LoadingBox
 import com.ldstudio.micarassistant.ui.components.MicarCard
 import com.ldstudio.micarassistant.ui.components.MileageChart
@@ -108,7 +108,11 @@ private fun DashboardContent(data: DashboardData, state: AppUiState, privacyMode
         KpiItem("充电次数", data.charges.size.toString(), "累计 ${fmtNum(chargeEnergy, 1)} kWh", "次"),
         KpiItem("近期行程", data.trips.size.toString(), latestTrip?.let { fmtShortDateTime(it.tripStartTime) } ?: "按活跃日逐日补拉", "条")
     )
-    KpiGrid(items = kpis)
+    KpiSection(
+        title = "核心指标",
+        meta = if (bindDays != null) "绑定 ${fmtNum(bindDays, 0)} 天" else "实时车况与累计统计",
+        items = kpis
+    )
 
     // 驾驶方式：辅助驾驶 vs 人驾里程与占比（来自 data_page.noaStat）
     val adKm = sum.adMileage?.takeIf { it > 0 }

@@ -1,5 +1,6 @@
 package com.ldstudio.micarassistant.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -12,8 +13,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.EmojiEvents
@@ -27,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -42,9 +45,12 @@ import com.ldstudio.micarassistant.ui.components.ErrorBanner
 import com.ldstudio.micarassistant.ui.components.InfoGrid
 import com.ldstudio.micarassistant.ui.components.InfoItem
 import com.ldstudio.micarassistant.ui.components.InfoTone
+import com.ldstudio.micarassistant.ui.components.ListCard
+import com.ldstudio.micarassistant.ui.components.ListMaxHeight
 import com.ldstudio.micarassistant.ui.components.LoadingBox
 import com.ldstudio.micarassistant.ui.components.MicarCard
 import com.ldstudio.micarassistant.ui.components.NoteText
+import com.ldstudio.micarassistant.ui.components.PanelShape
 import com.ldstudio.micarassistant.ui.components.SegmentItem
 import com.ldstudio.micarassistant.ui.components.SegmentedTabs
 import com.ldstudio.micarassistant.ui.components.SectionTitle
@@ -112,8 +118,21 @@ private fun MonthlyStatsTab(data: EfficiencyData) {
             item { EmptyBox("暂无月度统计，请先同步") }
         } else {
             val monthsDesc = monthsAsc.sortedByDescending { it.month }
-            items(monthsDesc, key = { it.month }) { m ->
-                MonthCard(m)
+            item {
+                ListCard(
+                    title = "月度统计列表",
+                    meta = "共 ${monthsDesc.size} 个月" + if (monthsDesc.size > 3) "，上下滑动查看" else ""
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = ListMaxHeight)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        monthsDesc.forEach { m -> MonthCard(m) }
+                    }
+                }
             }
         }
         item {
@@ -243,7 +262,13 @@ private fun ExtremeCard(item: ExtremeItem, privacyMode: Boolean, onClick: () -> 
 @Composable
 private fun MonthCard(m: MonthStats) {
     val c = LocalMicarColors.current
-    MicarCard(modifier = Modifier.fillMaxWidth()) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(PanelShape)
+            .background(c.surface2)
+            .padding(12.dp)
+    ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Column(modifier = Modifier.weight(1f)) {
                 Text("月度统计", style = MaterialTheme.typography.bodySmall, color = c.muted)

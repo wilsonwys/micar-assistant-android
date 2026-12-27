@@ -131,7 +131,14 @@ fun KpiCard(
     dataAccent: Boolean = false
 ) {
     val c = LocalMicarColors.current
-    MicarCard(modifier = modifier.heightIn(min = 92.dp), padding = 12.dp) {
+    // 小卡片统一为模块内的浅面板样式（与 InfoCard 一致），外层由 KpiSection / MicarCard 提供模块标题
+    Column(
+        modifier = modifier
+            .clip(PanelShape)
+            .background(c.surface2)
+            .heightIn(min = 92.dp)
+            .padding(12.dp)
+    ) {
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
@@ -181,6 +188,21 @@ data class KpiItem(
     /** 统一规则：核心量化指标用强调色 c.data；状态/非量化信息用中性色 c.text */
     val dataAccent: Boolean = true
 )
+
+/** KPI 模块：带标题的卡片容器，内部小卡片统一归属该模块 */
+@Composable
+fun KpiSection(
+    title: String,
+    items: List<KpiItem>,
+    meta: String? = null,
+    modifier: Modifier = Modifier
+) {
+    MicarCard(modifier = modifier.fillMaxWidth()) {
+        SectionTitle(title, meta)
+        Spacer(Modifier.height(8.dp))
+        KpiGrid(items = items)
+    }
+}
 
 /** KPI 卡片网格：两列布局，同一行卡片按内容取最大高度并拉伸等高，避免高度参差 */
 @Composable
