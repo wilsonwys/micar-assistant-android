@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.35",
-            commit = "待回填",
+            commit = "3e7a0d6",
             date = "2026-12-27",
             changes = listOf(
                 "界面统一：所有指标小卡片归入带标题模块（总览「核心指标」、行程「行程统计」、充电「充电统计」，后两者随筛选更新）；统计页「月度统计列表」归入模块并限高可滚动",
