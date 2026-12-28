@@ -6,6 +6,8 @@
 - 包名：`com.ldstudio.micarassistant`
 - 技术栈：Kotlin · Jetpack Compose · Material 3 · Room · OkHttp · WorkManager · osmdroid / 高德 SDK
 - 系统要求：Android 8.0+（minSdk 26），targetSdk 36
+- 作者：[@wilsonwys](https://github.com/wilsonwys)
+- 发布包：[Releases](https://github.com/wilsonwys/micar-assistant-android/releases)
 
 > **免责声明**
 > 本项目为非官方个人工具，与小米公司无任何关联或背书。小米汽车接口为非公开协议，存在接口变更、限流或失效风险，使用产生的任何后果由使用者自行承担。当前版本仅做数据读取与展示，不包含任何控车或写操作。
