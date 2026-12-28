@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.39",
-            commit = "PENDING",
+            commit = "094e61a",
             date = "2026-12-28",
             changes = listOf(
                 "启用流线光带版新车图标（复刻灯组精修），默认安装即使用新图标",
