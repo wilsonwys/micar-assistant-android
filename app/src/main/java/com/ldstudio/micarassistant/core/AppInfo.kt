@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.37",
-            commit = "待回填",
+            commit = "cf7d7da",
             date = "2026-12-28",
             changes = listOf(
                 "电价设置入口移至充电页右上角（筛选栏右侧「电价设置」按钮），从设置页移除",
