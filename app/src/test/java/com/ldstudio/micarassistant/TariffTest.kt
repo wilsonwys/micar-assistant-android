@@ -7,6 +7,8 @@ import com.ldstudio.micarassistant.domain.TariffCodec
 import com.ldstudio.micarassistant.domain.TariffConfig
 import com.ldstudio.micarassistant.domain.TariffSlot
 import com.ldstudio.micarassistant.domain.formatMinuteOfDay
+import com.ldstudio.micarassistant.domain.formatSlotEnd
+import com.ldstudio.micarassistant.domain.hasTariffOverlap
 import com.ldstudio.micarassistant.domain.parseMinuteOfDay
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -47,7 +49,14 @@ class TariffTest {
         assertEquals(config, TariffCodec.decode(TariffCodec.encode(config)))
         assertEquals(TariffConfig(), TariffCodec.decode(""))
         assertEquals(TariffConfig(), TariffCodec.decode("not-json"))
-        assertEquals(TariffConfig(), TariffCodec.decode("{\"slow\":[{\"s\":600,\"e\":300,\"p\":0.5}]}"))
+        // 结束早于开始视为跨天，合法配置可正常编解码
+        val crossDay = TariffConfig(slow = listOf(TariffSlot(1320, 480, 0.3)))
+        assertEquals(crossDay, TariffCodec.decode(TariffCodec.encode(crossDay)))
+        assertEquals(crossDay, TariffCodec.decode("{\"slow\":[{\"s\":1320,\"e\":480,\"p\":0.3}]}"))
+        // 越界时间或非法电价仍回退空配置
+        assertEquals(TariffConfig(), TariffCodec.decode("{\"slow\":[{\"s\":1500,\"e\":300,\"p\":0.5}]}"))
+        assertEquals(TariffConfig(), TariffCodec.decode("{\"slow\":[{\"s\":600,\"e\":1500,\"p\":0.5}]}"))
+        assertEquals(TariffConfig(), TariffCodec.decode("{\"slow\":[{\"s\":600,\"e\":700,\"p\":-1}]}"))
         assertEquals("慢充 2 段 · 快充 1 段", config.summary())
         assertEquals("未配置", TariffConfig().summary())
     }
@@ -71,6 +80,75 @@ class TariffTest {
         assertNull(parseMinuteOfDay("24:01"))
         assertNull(parseMinuteOfDay("12:60"))
         assertNull(parseMinuteOfDay("abc"))
+    }
+
+    @Test
+    fun crossMidnightSlotCoversAndFormatsNextDay() {
+        // 22:00-次日 08:00
+        val night = TariffSlot(1320, 480, 0.3)
+        assertTrue(night.valid)
+        assertTrue(night.crossesMidnight)
+        assertEquals(480 + 1440, night.endAbsoluteMinute)
+        assertTrue(night.covers(1320))
+        assertTrue(night.covers(1439))
+        assertTrue(night.covers(0))
+        assertTrue(night.covers(479))
+        assertFalse(night.covers(480))
+        assertFalse(night.covers(1319))
+        assertEquals("次日 08:00", formatSlotEnd(night))
+        assertEquals("次日 00:00", formatSlotEnd(TariffSlot(1320, 0, 0.3)))
+        assertEquals("24:00", formatSlotEnd(TariffSlot(600, 1440, 0.3)))
+        assertEquals("24:00", formatSlotEnd(TariffSlot(0, 0, 0.3)))
+        assertEquals("18:00", formatSlotEnd(TariffSlot(600, 1080, 0.3)))
+
+        // 开始与结束相同视为跨天 24 小时
+        val allDay = TariffSlot(600, 600, 0.5)
+        assertTrue(allDay.valid)
+        assertTrue(allDay.crossesMidnight)
+        assertEquals(600 + 1440, allDay.endAbsoluteMinute)
+        assertTrue(allDay.covers(0))
+        assertTrue(allDay.covers(600))
+        assertTrue(allDay.covers(1439))
+    }
+
+    @Test
+    fun crossMidnightPriceAtAndEstimate() {
+        val config = TariffConfig(
+            slow = listOf(
+                TariffSlot(1320, 480, 0.3), // 22:00-次日 08:00 谷
+                TariffSlot(480, 1320, 0.6)  // 08:00-22:00 平
+            )
+        )
+        assertEquals(0.3, config.priceAt(false, 23 * 60)!!, 1e-9)
+        assertEquals(0.3, config.priceAt(false, 3 * 60)!!, 1e-9)
+        assertEquals(0.3, config.priceAt(false, 7 * 60 + 59)!!, 1e-9)
+        assertEquals(0.6, config.priceAt(false, 8 * 60)!!, 1e-9)
+        assertEquals(0.6, config.priceAt(false, 21 * 60 + 59)!!, 1e-9)
+
+        // 慢充 23:00-次日 01:00 全在跨天谷段 0.3
+        val nightCharge = record(start = ms(2026, 1, 1, 23, 0), durationSec = 2 * 3600.0, energy = 10.0)
+        assertEquals(3.0, ChargeCostCalculator.estimate(nightCharge, config)!!, 1e-6)
+        // 慢充 次日 07:00-09:00：1 小时谷 0.3 + 1 小时平 0.6 → 均价 0.45
+        val morningCharge = record(start = ms(2026, 1, 2, 7, 0), durationSec = 2 * 3600.0, energy = 10.0)
+        assertEquals(4.5, ChargeCostCalculator.estimate(morningCharge, config)!!, 1e-6)
+        // 时长为 0 且开始时间在跨天时段内
+        val noDuration = record(start = ms(2026, 1, 1, 23, 30), durationSec = 0.0, energy = 4.0)
+        assertEquals(1.2, ChargeCostCalculator.estimate(noDuration, config)!!, 1e-6)
+    }
+
+    @Test
+    fun overlapDetectionHandlesCrossMidnight() {
+        assertFalse(hasTariffOverlap(listOf(TariffSlot(1320, 480, 0.3), TariffSlot(480, 1320, 0.6))))
+        // 跨天 22:00-08:00 与次日早段 07:00-09:00 重叠
+        assertTrue(hasTariffOverlap(listOf(TariffSlot(1320, 480, 0.3), TariffSlot(420, 540, 0.6))))
+        // 跨天 22:00-06:00 与晚段 21:00-23:00 重叠
+        assertTrue(hasTariffOverlap(listOf(TariffSlot(1320, 360, 0.3), TariffSlot(1260, 1380, 0.6))))
+        // 相邻不重叠
+        assertFalse(hasTariffOverlap(listOf(TariffSlot(1320, 360, 0.3), TariffSlot(360, 1320, 0.6))))
+        // 24 小时时段与任意时段重叠
+        assertTrue(hasTariffOverlap(listOf(TariffSlot(0, 0, 0.5), TariffSlot(600, 700, 0.6))))
+        // 非法时段不参与重叠判断
+        assertFalse(hasTariffOverlap(listOf(TariffSlot(0, 1440, 0.5), TariffSlot(600, 700, -1.0))))
     }
 
     @Test

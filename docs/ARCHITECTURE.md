@@ -63,7 +63,7 @@
 
 - Room 三表：`raw_records`（原始 JSON，按 `(source, biz_key)` 唯一）、`vehicles`（车辆快照）、`sync_state`（同步游标等键值）。
 - 设置使用 DataStore 持久化；凭据单独由 Keystore AES-GCM 加密。分时电价配置（`tariff_config`）与单条充电记录实际电费（`charge_actual_fees`）以 JSON 存入 DataStore，解析失败回退空配置。
-- **分时电价与电费估算**：`TariffConfig` 按慢充/快充分别保存 `TariffSlot`（分钟范围 0..1440 与元/kWh 电价）；`ChargeCostCalculator.resolve` 优先取实际电费，否则按充电起止时段逐分钟匹配电价加权平均后乘以充电电量估算，未配置或未覆盖时段返回无电费。
+- **分时电价与电费估算**：`TariffConfig` 按慢充/快充分别保存 `TariffSlot`（分钟范围 0..1440 与元/kWh 电价，结束 1440 表示 24:00；结束时间不晚于开始时间时视为次日，开始与结束相同视为跨天 24 小时），入口位于充电页右上角；`hasTariffOverlap` 按分钟标记检测同日与跨天重叠；`ChargeCostCalculator.resolve` 优先取实际电费，否则按充电起止时段逐分钟匹配电价（`covers` 支持跨天）加权平均后乘以充电电量估算，未配置或未覆盖时段返回无电费。
 - 备份导出：生成与网页版兼容的 JSON（`exportedAt`、`app`、`records[]`），压缩为 ZIP；可选输入密码使用 AES-256 加密，留空则普通压缩。导入支持加密/普通 ZIP 与旧版纯 JSON，按 `(source, biz_key)` 幂等合并，不包含登录凭据。
 - `allowBackup=false`，不使用云备份。
 
@@ -83,7 +83,7 @@
 
 ## 测试
 
-单元测试位于 `app/src/test/java/com/ldstudio/micarassistant/`，覆盖时间解析、车况与胎压换算、里程曲线视口、行程之最、轨迹回放、请求配置与业务错误识别、备份 ZIP 加解密、隐私脱敏、调试包打包与脱敏、日志滚动与容量上限、自适应限流与恢复、同步进度与游标修复、行政区划解析与足迹定位、分时电价编解码与电费估算等。
+单元测试位于 `app/src/test/java/com/ldstudio/micarassistant/`，覆盖时间解析、车况与胎压换算、里程曲线视口、行程之最、轨迹回放、请求配置与业务错误识别、备份 ZIP 加解密、隐私脱敏、调试包打包与脱敏、日志滚动与容量上限、自适应限流与恢复、同步进度与游标修复、行政区划解析与足迹定位、分时电价编解码与电费估算（含跨天时段与重叠检测）等。
 
 ```bash
 ./gradlew :app:testDebugUnitTest

@@ -13,26 +13,61 @@ import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
 
-/** 分时电价时段：分钟数范围 0..1440（结束 1440 表示 24:00），price 单位为元/kWh */
+/**
+ * 分时电价时段：分钟数范围 0..1440（结束 1440 表示 24:00），price 单位为元/kWh。
+ * 支持跨天：结束时间不晚于开始时间时视为次日时间（如 22:00-08:00 表示到次日 08:00），
+ * 开始与结束相同视为跨天 24 小时。
+ */
 data class TariffSlot(
     val startMinute: Int,
     val endMinute: Int,
     val price: Double
 ) {
-    /** 时段合法：开始早于结束、范围在一天内、电价在 0~100 元/kWh */
+    /** 结束时间是否落在次日（结束钟表时间不晚于开始时间，24:00 除外） */
+    val crossesMidnight: Boolean
+        get() = endMinute in 0..1439 && endMinute <= startMinute
+
+    /** 结束时间相对开始当天的绝对分钟数（跨天时大于 1440） */
+    val endAbsoluteMinute: Int
+        get() = when {
+            endMinute == 1440 -> 1440
+            endMinute <= startMinute -> endMinute + 1440
+            else -> endMinute
+        }
+
+    /** 时段合法：分钟范围在一天内（结束 1440 表示 24:00）、电价在 0~100 元/kWh */
     val valid: Boolean
         get() = startMinute in 0..1439 &&
-            endMinute in 1..1440 &&
-            startMinute < endMinute &&
+            endMinute in 0..1440 &&
             price.isFinite() &&
             price >= 0.0 &&
             price <= MAX_PRICE
 
-    fun covers(minuteOfDay: Int): Boolean = minuteOfDay >= startMinute && minuteOfDay < endMinute
+    fun covers(minuteOfDay: Int): Boolean = when {
+        endMinute == 1440 -> minuteOfDay >= startMinute && minuteOfDay < 1440
+        endMinute > startMinute -> minuteOfDay >= startMinute && minuteOfDay < endMinute
+        endMinute < startMinute -> minuteOfDay >= startMinute || minuteOfDay < endMinute
+        else -> true // 开始与结束相同：视为跨天 24 小时
+    }
 
     companion object {
         const val MAX_PRICE = 100.0
     }
+}
+
+/** 同一类型内时段是否重叠（按分钟标记，跨天时段与次日时段的重叠也会检出） */
+fun hasTariffOverlap(slots: List<TariffSlot>): Boolean {
+    val covered = BooleanArray(1440)
+    for (slot in slots) {
+        if (!slot.valid) continue
+        for (m in 0 until 1440) {
+            if (slot.covers(m)) {
+                if (covered[m]) return true
+                covered[m] = true
+            }
+        }
+    }
+    return false
 }
 
 /** 分时电价配置：慢充 / 快充分别维护时段列表 */
@@ -136,6 +171,14 @@ object ChargeCostCalculator {
 fun formatMinuteOfDay(minute: Int): String {
     val m = minute.coerceIn(0, 1440)
     return String.format(Locale.CHINA, "%02d:%02d", m / 60, m % 60)
+}
+
+/** 时段结束时间展示：跨天显示「次日 HH:mm」（结束 24:00 仍显示 24:00） */
+fun formatSlotEnd(slot: TariffSlot): String = when {
+    slot.endMinute == 1440 -> "24:00"
+    slot.startMinute == 0 && slot.endMinute == 0 -> "24:00"
+    slot.crossesMidnight -> "次日 ${formatMinuteOfDay(slot.endMinute)}"
+    else -> formatMinuteOfDay(slot.endMinute)
 }
 
 /** 解析 HH:mm 为分钟数（允许 24:00 表示 1440），非法返回 null */

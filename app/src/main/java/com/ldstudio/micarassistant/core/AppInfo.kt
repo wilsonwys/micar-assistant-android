@@ -25,6 +25,15 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.37",
+            commit = "待回填",
+            date = "2026-12-28",
+            changes = listOf(
+                "电价设置入口移至充电页右上角（筛选栏右侧「电价设置」按钮），从设置页移除",
+                "分时电价时段支持跨天：结束时间不晚于开始时间时视为次日（如 22:00-08:00 表示到次日 08:00），时段行显示「次日 HH:mm」，重叠校验与电费估算同步支持跨天时段"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.36",
             commit = "6c0132f",
             date = "2026-12-28",

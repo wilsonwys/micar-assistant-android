@@ -1,5 +1,7 @@
 package com.ldstudio.micarassistant.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,13 +12,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -31,6 +38,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -55,7 +64,7 @@ import com.ldstudio.micarassistant.ui.components.SectionTitle
 import com.ldstudio.micarassistant.ui.theme.LocalMicarColors
 
 @Composable
-fun ChargingScreen(state: AppUiState, vm: MainViewModel) {
+fun ChargingScreen(state: AppUiState, vm: MainViewModel, onOpenTariff: () -> Unit) {
     LaunchedEffect(Unit) { vm.ensureCharging() }
     val c = LocalMicarColors.current
     val data = state.charging
@@ -69,11 +78,11 @@ fun ChargingScreen(state: AppUiState, vm: MainViewModel) {
         }
         return
     }
-    ChargingContent(state = state, vm = vm, data = data)
+    ChargingContent(state = state, vm = vm, data = data, onOpenTariff = onOpenTariff)
 }
 
 @Composable
-private fun ChargingContent(state: AppUiState, vm: MainViewModel, data: ChargingData) {
+private fun ChargingContent(state: AppUiState, vm: MainViewModel, data: ChargingData, onOpenTariff: () -> Unit) {
     val c = LocalMicarColors.current
     var filter by rememberSaveable { mutableStateOf("all") }
     var editing by remember { mutableStateOf<ChargeRecord?>(null) }
@@ -133,12 +142,42 @@ private fun ChargingContent(state: AppUiState, vm: MainViewModel, data: Charging
         }
         item {
             Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilterChipButton("全部记录", filter == "all", { filter = "all" })
-                FilterChipButton("快充", filter == "DC", { filter = "DC" })
-                FilterChipButton("慢充", filter == "AC", { filter = "AC" })
+                Row(
+                    modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChipButton("全部记录", filter == "all", { filter = "all" })
+                    FilterChipButton("快充", filter == "DC", { filter = "DC" })
+                    FilterChipButton("慢充", filter == "AC", { filter = "AC" })
+                }
+                // 右上角入口：分时电价设置（慢充/快充时段与电价）
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(c.accentSoft)
+                        .clickable(onClick = onOpenTariff)
+                        .padding(horizontal = 11.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Tune,
+                        contentDescription = null,
+                        tint = c.accent,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = "电价设置",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = c.accent,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
             }
         }
         item {

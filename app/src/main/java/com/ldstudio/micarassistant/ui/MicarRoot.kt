@@ -206,7 +206,11 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
                 TripsScreen(state = state, vm = vm)
             }
             composable("charging") {
-                ChargingScreen(state = state, vm = vm)
+                ChargingScreen(
+                    state = state,
+                    vm = vm,
+                    onOpenTariff = { navController.navigate("tariff") }
+                )
             }
             composable("efficiency") {
                 EfficiencyScreen(
@@ -230,8 +234,7 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
                     state = state,
                     vm = vm,
                     onOpenRecords = { navController.navigate("records") },
-                    onOpenAbout = { navController.navigate("about") },
-                    onOpenTariff = { navController.navigate("tariff") }
+                    onOpenAbout = { navController.navigate("about") }
                 )
             }
             composable("records") {

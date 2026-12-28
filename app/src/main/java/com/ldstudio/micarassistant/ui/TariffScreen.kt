@@ -47,6 +47,8 @@ import androidx.compose.ui.unit.dp
 import com.ldstudio.micarassistant.domain.TariffConfig
 import com.ldstudio.micarassistant.domain.TariffSlot
 import com.ldstudio.micarassistant.domain.formatMinuteOfDay
+import com.ldstudio.micarassistant.domain.formatSlotEnd
+import com.ldstudio.micarassistant.domain.hasTariffOverlap
 import com.ldstudio.micarassistant.ui.components.MicarCard
 import com.ldstudio.micarassistant.ui.components.NoteText
 import com.ldstudio.micarassistant.ui.components.PanelShape
@@ -92,7 +94,7 @@ fun TariffScreen(state: AppUiState, vm: MainViewModel) {
                 meta = if (slots.isEmpty()) "当前类型未配置" else "当前类型 ${slots.size} 段"
             )
             Spacer(Modifier.height(8.dp))
-            NoteText("为慢充和快充分别设置时段与电价（元/kWh），作为充电记录估算电费的默认值；点击单条充电记录可设置实际电费，统计时实际电费优先。")
+            NoteText("为慢充和快充分别设置时段与电价（元/kWh），作为充电记录估算电费的默认值；点击单条充电记录可设置实际电费，统计时实际电费优先。支持跨天时段：结束时间不晚于开始时间时视为次日（如 22:00-08:00）。")
             Spacer(Modifier.height(10.dp))
             SegmentedTabs(
                 tabs = listOf(SegmentItem("慢充"), SegmentItem("快充")),
@@ -138,9 +140,9 @@ fun TariffScreen(state: AppUiState, vm: MainViewModel) {
             SecondaryButton(
                 text = "＋ 添加时段",
                 onClick = {
-                    val last = slots.maxByOrNull { it.endMinute }
-                    val start = if (last == null || last.endMinute >= 1440) 0 else last.endMinute
-                    val end = minOf(start + 120, 1440)
+                    val last = slots.maxByOrNull { it.endAbsoluteMinute }
+                    val start = if (last == null) 0 else last.endAbsoluteMinute % 1440
+                    val end = (start + 120) % 1440
                     val price = last?.price?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.6
                     updateSlots(slots + TariffSlot(start, end, price))
                 },
@@ -162,13 +164,13 @@ fun TariffScreen(state: AppUiState, vm: MainViewModel) {
             onClick = {
                 val invalidSlow = slow.firstOrNull { !it.valid }
                 val invalidDc = dc.firstOrNull { !it.valid }
-                val overlapSlow = hasOverlap(slow)
-                val overlapDc = hasOverlap(dc)
+                val overlapSlow = hasTariffOverlap(slow)
+                val overlapDc = hasTariffOverlap(dc)
                 error = when {
-                    invalidSlow != null -> "慢充时段 ${formatMinuteOfDay(invalidSlow.startMinute)}-${formatMinuteOfDay(invalidSlow.endMinute)} 无效：开始需早于结束，电价需在 0~100 元/kWh"
-                    invalidDc != null -> "快充时段 ${formatMinuteOfDay(invalidDc.startMinute)}-${formatMinuteOfDay(invalidDc.endMinute)} 无效：开始需早于结束，电价需在 0~100 元/kWh"
-                    overlapSlow -> "慢充时段存在重叠，请调整后再保存"
-                    overlapDc -> "快充时段存在重叠，请调整后再保存"
+                    invalidSlow != null -> "慢充时段 ${formatMinuteOfDay(invalidSlow.startMinute)}-${formatSlotEnd(invalidSlow)} 无效：电价需在 0~100 元/kWh"
+                    invalidDc != null -> "快充时段 ${formatMinuteOfDay(invalidDc.startMinute)}-${formatSlotEnd(invalidDc)} 无效：电价需在 0~100 元/kWh"
+                    overlapSlow -> "慢充时段存在重叠（跨天时段与次日时段重叠也会计入），请调整后再保存"
+                    overlapDc -> "快充时段存在重叠（跨天时段与次日时段重叠也会计入），请调整后再保存"
                     else -> null
                 }
                 if (error == null) {
@@ -182,7 +184,7 @@ fun TariffScreen(state: AppUiState, vm: MainViewModel) {
             },
             modifier = Modifier.fillMaxWidth()
         )
-        NoteText("时段按 24 小时制（00:00-24:00）；结束时间选择 00:00 表示 24:00。同一类型内时段不应重叠，未覆盖的时段不参与估算。")
+        NoteText("时段按 24 小时制（00:00-24:00）；结束时间不晚于开始时间时视为次日，例如 22:00-08:00 表示到次日 08:00（结束选 00:00 即次日 00:00 / 24:00）。同一类型内时段不应重叠，未覆盖的时段不参与估算。")
         Spacer(Modifier.height(8.dp))
     }
 
@@ -204,7 +206,7 @@ fun TariffScreen(state: AppUiState, vm: MainViewModel) {
                         if (!p.isStart) {
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                "结束时间选择 00:00 表示 24:00",
+                                "结束时间不晚于开始时间时视为次日（如 22:00-08:00 为次日 08:00）",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = c.muted,
                                 textAlign = TextAlign.Center
@@ -215,15 +217,14 @@ fun TariffScreen(state: AppUiState, vm: MainViewModel) {
                 confirmButton = {
                     TextButton(onClick = {
                         val minute = timeState.hour * 60 + timeState.minute
-                        val target = if (!p.isStart && minute == 0) 1440 else minute
                         val list = if (isDc) dc else slow
                         if (p.index in list.indices) {
                             val updated = list.toMutableList()
                             val old = updated[p.index]
                             updated[p.index] = if (p.isStart) {
-                                old.copy(startMinute = target.coerceIn(0, 1439))
+                                old.copy(startMinute = minute.coerceIn(0, 1439))
                             } else {
-                                old.copy(endMinute = target)
+                                old.copy(endMinute = minute)
                             }
                             updateSlots(updated)
                         }
@@ -236,11 +237,6 @@ fun TariffScreen(state: AppUiState, vm: MainViewModel) {
             )
         }
     }
-}
-
-private fun hasOverlap(slots: List<TariffSlot>): Boolean {
-    val sorted = slots.sortedBy { it.startMinute }
-    return sorted.zipWithNext().any { (a, b) -> b.startMinute < a.endMinute }
 }
 
 @Composable
@@ -281,7 +277,7 @@ private fun TariffSlotRow(
         ) {
             TimeChip(text = formatMinuteOfDay(slot.startMinute), onClick = onPickStart, modifier = Modifier.weight(1f))
             Text("至", style = MaterialTheme.typography.bodySmall, color = c.muted)
-            TimeChip(text = formatMinuteOfDay(slot.endMinute), onClick = onPickEnd, modifier = Modifier.weight(1f))
+            TimeChip(text = formatSlotEnd(slot), onClick = onPickEnd, modifier = Modifier.weight(1f))
         }
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
@@ -324,9 +320,10 @@ private fun TimeChip(text: String, onClick: () -> Unit, modifier: Modifier = Mod
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.titleMedium,
+            style = if (text.length >= 6) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
             color = c.text,
-            fontWeight = FontWeight.SemiBold
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
         )
     }
 }
