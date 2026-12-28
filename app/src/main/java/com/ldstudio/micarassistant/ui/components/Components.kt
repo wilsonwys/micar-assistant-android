@@ -246,7 +246,8 @@ fun InfoCard(
     unit: String = "",
     tone: InfoTone = InfoTone.Normal,
     modifier: Modifier = Modifier,
-    maxLines: Int = 1
+    maxLines: Int = 1,
+    contentAlignment: Alignment.Horizontal = Alignment.Start
 ) {
     val c = LocalMicarColors.current
     val valueColor = when (tone) {
@@ -261,7 +262,8 @@ fun InfoCard(
             .clip(PanelShape)
             .background(c.surface2)
             .heightIn(min = 58.dp)
-            .padding(horizontal = 10.dp, vertical = 9.dp)
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        horizontalAlignment = contentAlignment
     ) {
         Text(
             text = label,

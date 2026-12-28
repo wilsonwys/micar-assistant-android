@@ -25,6 +25,15 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.42",
+            commit = "PENDING",
+            date = "2026-12-28",
+            changes = listOf(
+                "应用图标设置移除自定义图标，保留两个图框并改名为「图标1」「图标2」",
+                "月度统计卡片按三列网格对齐：第二行「最佳能耗」对齐第一行「总耗电」，第一行右侧指标靠右使左右边距对称"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.41",
             commit = "e9699d0",
             date = "2026-12-28",

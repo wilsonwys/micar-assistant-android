@@ -40,7 +40,7 @@ data class UserSettings(
     val tariff: TariffConfig = TariffConfig.default(),
     /** 单条充电记录的实际电费（key 见 ChargeCostCalculator.keyOf，value 为元） */
     val actualFees: Map<String, Double> = emptyMap(),
-    /** 应用图标：new / old / custom（自定义图标以桌面快捷方式呈现） */
+    /** 应用图标：new（图标1）/ old（图标2） */
     val appIcon: String = AppIconManager.NEW
 )
 
