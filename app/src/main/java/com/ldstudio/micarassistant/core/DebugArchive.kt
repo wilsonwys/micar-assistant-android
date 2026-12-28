@@ -74,6 +74,7 @@ object DebugArchive {
         appendLine("轨迹回放: ${s.replayEnabled}")
         appendLine("自动同步: ${s.autoSyncEnabled} / 间隔: ${s.syncIntervalMinutes} 分钟")
         appendLine("隐私模式: ${s.privacyMode}")
+        appendLine("分时电价: ${s.tariff.summary()} / 实际电费记录: ${s.actualFees.size} 条")
         appendLine("选中车辆 vid: ${Diag.brief(s.selectedVid)}")
         appendLine("显式登录设备号: ${Diag.brief(s.loginDeviceId)}")
         appendLine("手动 EUI: ${if (s.loginEui.isBlank()) "未配置" else "已配置(${s.loginEui.length})"}")

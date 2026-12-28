@@ -36,6 +36,7 @@ import com.ldstudio.micarassistant.domain.ChargingData
 import com.ldstudio.micarassistant.domain.DashboardData
 import com.ldstudio.micarassistant.domain.EfficiencyData
 import com.ldstudio.micarassistant.domain.StatusInfo
+import com.ldstudio.micarassistant.domain.TariffConfig
 import com.ldstudio.micarassistant.domain.TripDetailData
 import com.ldstudio.micarassistant.domain.TripsData
 import kotlinx.coroutines.Dispatchers
@@ -606,6 +607,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setReplayEnabled(v: Boolean) = launchIo { settingsRepo.setReplayEnabled(v) }
     fun setAutoSyncEnabled(v: Boolean) = launchIo { settingsRepo.setAutoSyncEnabled(v) }
     fun setSyncIntervalMinutes(v: Long) = launchIo { settingsRepo.setSyncIntervalMinutes(v) }
+
+    /** 保存分时电价配置（慢充/快充时段与电价） */
+    fun saveTariff(config: TariffConfig) = launchIo {
+        settingsRepo.setTariff(config)
+        toast("电价设置已保存")
+    }
+
+    /** 设置/清除单条充电记录的实际电费（null 表示清除，回退估算） */
+    fun setActualFee(key: String, amount: Double?) {
+        val current = _state.value.settings.actualFees
+        val updated = if (amount == null) current - key else current + (key to amount)
+        // 乐观更新让卡片与统计立即刷新；写入失败再回滚
+        _state.update { it.copy(settings = it.settings.copy(actualFees = updated)) }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { settingsRepo.setActualFees(updated) }
+                .onSuccess { toast(if (amount == null) "已清除实际电费，回退估算" else "已保存实际电费") }
+                .onFailure { e ->
+                    Diag.error("SETTINGS", "保存实际电费失败", e)
+                    _state.update { it.copy(settings = it.settings.copy(actualFees = current)) }
+                    toast("保存失败：${e.message ?: "未知错误"}")
+                }
+        }
+    }
 
     /** 顶栏眼睛按钮：一键切换隐私模式（闭眼脱敏车牌/地址，睁眼显示完整信息） */
     fun togglePrivacyMode() {

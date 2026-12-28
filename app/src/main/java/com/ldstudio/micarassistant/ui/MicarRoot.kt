@@ -120,6 +120,7 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
         "settings" -> "设置"
         "records" -> "原始记录"
         "about" -> "关于与更新日志"
+        "tariff" -> "电价设置"
         else -> "米车助手"
     }
 
@@ -229,7 +230,8 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
                     state = state,
                     vm = vm,
                     onOpenRecords = { navController.navigate("records") },
-                    onOpenAbout = { navController.navigate("about") }
+                    onOpenAbout = { navController.navigate("about") },
+                    onOpenTariff = { navController.navigate("tariff") }
                 )
             }
             composable("records") {
@@ -237,6 +239,9 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
             }
             composable("about") {
                 AboutScreen(onShareApk = { vm.shareApk() })
+            }
+            composable("tariff") {
+                TariffScreen(state = state, vm = vm)
             }
         }
         }

@@ -19,10 +19,10 @@
 | `data/remote/` | `XiaomiClient` 登录与业务接口请求、模型、异常与限流信号识别 |
 | `data/secure/` | `CredentialStore` 使用 Android Keystore AES-GCM 加密保存登录凭据 |
 | `data/local/` | Room 实体（`raw_records`、`vehicles`、`sync_state`）、DAO 与数据库 |
-| `data/settings/` | DataStore 设置：主题、隐私模式、地图、自动同步、设备配置等 |
+| `data/settings/` | DataStore 设置：主题、隐私模式、地图、自动同步、设备配置、分时电价与实际电费等 |
 | `data/sync/` | `SyncEngine` 9 阶段游标同步、`SyncProgress` 进度模型、`SyncScheduler` Worker 调度 |
 | `data/repo/` | `DataRepository` 数据读取、统计聚合、备份导入导出 |
-| `domain/` | 车况解析、累计里程曲线、行程之最、轨迹抽稀/回放、隐私脱敏纯函数、行政区划索引 `RegionIndex` |
+| `domain/` | 车况解析、累计里程曲线、行程之最、轨迹抽稀/回放、隐私脱敏纯函数、行政区划索引 `RegionIndex`、分时电价与电费估算 `Tariff` |
 | `ui/` | 登录、总览、车况、行程/足迹、统计、充电、原始记录、设置、关于，以及图表、地图与进度组件 |
 
 ## 登录与鉴权
@@ -62,7 +62,8 @@
 ## 数据存储与备份
 
 - Room 三表：`raw_records`（原始 JSON，按 `(source, biz_key)` 唯一）、`vehicles`（车辆快照）、`sync_state`（同步游标等键值）。
-- 设置使用 DataStore 持久化；凭据单独由 Keystore AES-GCM 加密。
+- 设置使用 DataStore 持久化；凭据单独由 Keystore AES-GCM 加密。分时电价配置（`tariff_config`）与单条充电记录实际电费（`charge_actual_fees`）以 JSON 存入 DataStore，解析失败回退空配置。
+- **分时电价与电费估算**：`TariffConfig` 按慢充/快充分别保存 `TariffSlot`（分钟范围 0..1440 与元/kWh 电价）；`ChargeCostCalculator.resolve` 优先取实际电费，否则按充电起止时段逐分钟匹配电价加权平均后乘以充电电量估算，未配置或未覆盖时段返回无电费。
 - 备份导出：生成与网页版兼容的 JSON（`exportedAt`、`app`、`records[]`），压缩为 ZIP；可选输入密码使用 AES-256 加密，留空则普通压缩。导入支持加密/普通 ZIP 与旧版纯 JSON，按 `(source, biz_key)` 幂等合并，不包含登录凭据。
 - `allowBackup=false`，不使用云备份。
 
@@ -82,7 +83,7 @@
 
 ## 测试
 
-单元测试位于 `app/src/test/java/com/ldstudio/micarassistant/`，覆盖时间解析、车况与胎压换算、里程曲线视口、行程之最、轨迹回放、请求配置与业务错误识别、备份 ZIP 加解密、隐私脱敏、调试包打包与脱敏、日志滚动与容量上限、自适应限流与恢复、同步进度与游标修复、行政区划解析与足迹定位等。
+单元测试位于 `app/src/test/java/com/ldstudio/micarassistant/`，覆盖时间解析、车况与胎压换算、里程曲线视口、行程之最、轨迹回放、请求配置与业务错误识别、备份 ZIP 加解密、隐私脱敏、调试包打包与脱敏、日志滚动与容量上限、自适应限流与恢复、同步进度与游标修复、行政区划解析与足迹定位、分时电价编解码与电费估算等。
 
 ```bash
 ./gradlew :app:testDebugUnitTest

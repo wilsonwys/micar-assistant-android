@@ -15,8 +15,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -26,9 +31,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ldstudio.micarassistant.core.TimeUtil
+import com.ldstudio.micarassistant.domain.ChargeCost
+import com.ldstudio.micarassistant.domain.ChargeCostCalculator
 import com.ldstudio.micarassistant.domain.ChargeRecord
 import com.ldstudio.micarassistant.domain.ChargingData
 import com.ldstudio.micarassistant.ui.components.BarChart
@@ -61,13 +69,14 @@ fun ChargingScreen(state: AppUiState, vm: MainViewModel) {
         }
         return
     }
-    ChargingContent(state = state, data = data)
+    ChargingContent(state = state, vm = vm, data = data)
 }
 
 @Composable
-private fun ChargingContent(state: AppUiState, data: ChargingData) {
+private fun ChargingContent(state: AppUiState, vm: MainViewModel, data: ChargingData) {
     val c = LocalMicarColors.current
     var filter by rememberSaveable { mutableStateOf("all") }
+    var editing by remember { mutableStateOf<ChargeRecord?>(null) }
     val shown = remember(data, filter) {
         data.records.filter { x ->
             when (filter) {
@@ -81,6 +90,27 @@ private fun ChargingContent(state: AppUiState, data: ChargingData) {
     val totalDuration = shown.sumOf { it.durationSec }
     val batteryEnergy = shown.sumOf { it.batteryEnergy }
     val dcCount = shown.count { it.isDc }
+    val tariff = state.settings.tariff
+    val actualFees = state.settings.actualFees
+    val costByKey = remember(shown, tariff, actualFees) {
+        shown.associate { rec ->
+            ChargeCostCalculator.keyOf(rec) to ChargeCostCalculator.resolve(rec, tariff, actualFees)
+        }
+    }
+    val actualCount = shown.count { costByKey[ChargeCostCalculator.keyOf(it)]?.isActual == true }
+    val estimatedCount = shown.count {
+        val cost = costByKey[ChargeCostCalculator.keyOf(it)]
+        cost != null && cost.amount != null && !cost.isActual
+    }
+    val costedCount = actualCount + estimatedCount
+    val costTotal = if (costedCount > 0) {
+        shown.sumOf { costByKey[ChargeCostCalculator.keyOf(it)]?.amount ?: 0.0 }
+    } else null
+    val costedEnergy = shown.sumOf { rec ->
+        val cost = costByKey[ChargeCostCalculator.keyOf(rec)]
+        if (cost?.amount != null) rec.energy else 0.0
+    }
+    val avgPrice = if (costTotal != null && costedEnergy > 0.0) costTotal / costedEnergy else null
     val byMonth = remember(shown) {
         val m = LinkedHashMap<String, Double>()
         for (r in shown) {
@@ -119,7 +149,22 @@ private fun ChargingContent(state: AppUiState, data: ChargingData) {
                     KpiItem("充电次数", shown.size.toString(), "快充 $dcCount 次 · 慢充 ${shown.size - dcCount} 次", "次"),
                     KpiItem("总充电电量", fmtNum(totalEnergy, 1), "所选记录合计", "kWh", dataAccent = true),
                     KpiItem("累计充电时长", fmtNum(totalDuration / 3600.0, 1), "按充电时长汇总", "小时"),
-                    KpiItem("入电池电量", fmtNum(batteryEnergy, 1), "充入电池合计", "kWh")
+                    KpiItem("入电池电量", fmtNum(batteryEnergy, 1), "充入电池合计", "kWh"),
+                    KpiItem(
+                        "累计电费",
+                        costTotal?.let { fmtNum(it, 2) } ?: "—",
+                        if (costTotal == null) "未配置分时电价，点击记录可设实际电费"
+                        else "实际 $actualCount 条 · 估算 $estimatedCount 条",
+                        "元",
+                        dataAccent = true
+                    ),
+                    KpiItem(
+                        "平均电价",
+                        avgPrice?.let { fmtNum(it, 2) } ?: "—",
+                        "按有电费记录的电量计算",
+                        "元/kWh",
+                        dataAccent = false
+                    )
                 )
             )
         }
@@ -146,23 +191,112 @@ private fun ChargingContent(state: AppUiState, data: ChargingData) {
                         contentPadding = PaddingValues(vertical = 2.dp)
                     ) {
                         items(shown, key = { it.chargeId.ifBlank { "${it.startTime}_${it.energy}" } }) { rec ->
-                            ChargeCard(rec)
+                            ChargeCard(
+                                x = rec,
+                                cost = costByKey[ChargeCostCalculator.keyOf(rec)] ?: ChargeCost(),
+                                onClick = { editing = rec }
+                            )
                         }
                     }
                 }
             }
         }
         item {
-            NoteText("充电记录由小米接口返回，实测仅保留约 5 个月；更早记录可在导入网页版备份后查看。")
+            NoteText("充电记录由小米接口返回，实测仅保留约 5 个月；更早记录可在导入网页版备份后查看。点击记录可设置实际电费，未设置时按「电价设置」估算，统计时实际电费优先。")
             Spacer(Modifier.height(6.dp))
         }
+    }
+
+    editing?.let { rec ->
+        val key = ChargeCostCalculator.keyOf(rec)
+        val current = state.settings.actualFees[key]
+        val estimate = remember(rec, tariff) { ChargeCostCalculator.estimate(rec, tariff) }
+        var feeInput by remember(rec, current) {
+            mutableStateOf(current?.let { fmtNum(it, 2).trimEnd('0').trimEnd('.') } ?: "")
+        }
+        var feeError by remember(rec) { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            containerColor = c.surface,
+            title = { Text("设置实际电费", color = c.text) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "${TimeUtil.formatDay(TimeUtil.dayKey(rec.startTime).ifBlank { rec.date })} · " +
+                            "${if (rec.isDc) "快充" else "慢充"} · ${fmtNum(rec.energy, 1)} kWh",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.text2
+                    )
+                    Text(
+                        text = if (estimate != null) {
+                            "按分时电价估算：${fmtNum(estimate, 2)} 元"
+                        } else {
+                            "未配置${if (rec.isDc) "快充" else "慢充"}分时电价，无法估算"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.muted
+                    )
+                    OutlinedTextField(
+                        value = feeInput,
+                        onValueChange = { raw ->
+                            feeInput = raw.filter { it.isDigit() || it == '.' }.take(9)
+                            feeError = null
+                        },
+                        label = { Text("实际电费（元）") },
+                        placeholder = { Text("例如 35.60", color = c.muted) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = c.accent,
+                            unfocusedBorderColor = c.border,
+                            focusedTextColor = c.text,
+                            unfocusedTextColor = c.text,
+                            cursorColor = c.accent,
+                            focusedLabelColor = c.accent,
+                            unfocusedLabelColor = c.muted
+                        )
+                    )
+                    if (!feeError.isNullOrBlank()) {
+                        Text(
+                            text = feeError ?: "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.danger
+                        )
+                    }
+                    NoteText("保存后统计优先使用实际电费；清除后回退按分时电价估算。")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val amount = feeInput.trim().toDoubleOrNull()
+                    if (amount == null || !amount.isFinite() || amount < 0.0 || amount > 100000.0) {
+                        feeError = "请输入有效的实际电费金额"
+                    } else {
+                        vm.setActualFee(key, amount)
+                        editing = null
+                    }
+                }) { Text("保存", color = c.accent) }
+            },
+            dismissButton = {
+                Row {
+                    if (current != null) {
+                        TextButton(onClick = {
+                            vm.setActualFee(key, null)
+                            editing = null
+                        }) { Text("清除", color = c.danger) }
+                    }
+                    TextButton(onClick = { editing = null }) { Text("取消", color = c.muted) }
+                }
+            }
+        )
     }
 }
 
 @Composable
-private fun ChargeCard(x: ChargeRecord) {
+private fun ChargeCard(x: ChargeRecord, cost: ChargeCost, onClick: () -> Unit) {
     val c = LocalMicarColors.current
-    MicarCard(modifier = Modifier.fillMaxWidth(), padding = 12.dp) {
+    MicarCard(modifier = Modifier.fillMaxWidth(), padding = 12.dp, onClick = onClick) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -212,6 +346,37 @@ private fun ChargeCard(x: ChargeRecord) {
             Text(
                 "充电效率 ${x.efficiencyPercent?.let { fmtNum(it, 0) + "%" } ?: "—"}",
                 style = MaterialTheme.typography.bodySmall,
+                color = c.muted,
+                maxLines = 1
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            val costText = when {
+                cost.amount == null -> "电费未估算（未配置电价）"
+                cost.isActual -> "实际电费 ${fmtNum(cost.amount, 2)} 元"
+                else -> "估算电费 ${fmtNum(cost.amount, 2)} 元"
+            }
+            Text(
+                text = costText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = when {
+                    cost.isActual -> c.accent
+                    cost.amount != null -> c.data
+                    else -> c.muted
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = if (cost.amount == null) "点击设置实际电费" else "点击修改",
+                style = MaterialTheme.typography.labelSmall,
                 color = c.muted,
                 maxLines = 1
             )

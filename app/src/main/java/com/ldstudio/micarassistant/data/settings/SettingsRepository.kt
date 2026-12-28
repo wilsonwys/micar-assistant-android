@@ -8,6 +8,9 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.ldstudio.micarassistant.domain.ChargeFeeCodec
+import com.ldstudio.micarassistant.domain.TariffCodec
+import com.ldstudio.micarassistant.domain.TariffConfig
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -31,7 +34,11 @@ data class UserSettings(
     /** 最近一次实际使用的设备号：即使清除手动配置也保留，保证扫码不再随机换号 */
     val lastLoginDeviceId: String = "",
     /** 隐私模式：仅在界面显示层脱敏车牌、地址等信息，不改变本地数据与导出备份 */
-    val privacyMode: Boolean = false
+    val privacyMode: Boolean = false,
+    /** 分时电价配置：慢充 / 快充分别设置时段与电价（元/kWh） */
+    val tariff: TariffConfig = TariffConfig(),
+    /** 单条充电记录的实际电费（key 见 ChargeCostCalculator.keyOf，value 为元） */
+    val actualFees: Map<String, Double> = emptyMap()
 )
 
 /** 开始扫码时优先用显式配置，其次上次实际设备号，最后旧凭据（升级兼容）；全空才由客户端随机生成 */
@@ -69,6 +76,8 @@ class SettingsRepository(private val context: Context) {
         val loginEui = stringPreferencesKey("login_eui")
         val lastLoginDeviceId = stringPreferencesKey("last_login_device_id")
         val privacyMode = booleanPreferencesKey("privacy_mode")
+        val tariff = stringPreferencesKey("tariff_config")
+        val actualFees = stringPreferencesKey("charge_actual_fees")
     }
 
     val settings: Flow<UserSettings> = context.micarDataStore.data.map { p ->
@@ -85,7 +94,9 @@ class SettingsRepository(private val context: Context) {
             loginDeviceId = p[Keys.loginDeviceId] ?: "",
             loginEui = p[Keys.loginEui] ?: "",
             lastLoginDeviceId = p[Keys.lastLoginDeviceId] ?: "",
-            privacyMode = p[Keys.privacyMode] ?: false
+            privacyMode = p[Keys.privacyMode] ?: false,
+            tariff = TariffCodec.decode(p[Keys.tariff]),
+            actualFees = ChargeFeeCodec.decode(p[Keys.actualFees])
         )
     }
 
@@ -111,5 +122,11 @@ class SettingsRepository(private val context: Context) {
     }
     suspend fun setPrivacyMode(value: Boolean) = context.micarDataStore.edit {
         it[Keys.privacyMode] = value
+    }
+    suspend fun setTariff(config: TariffConfig) = context.micarDataStore.edit {
+        it[Keys.tariff] = TariffCodec.encode(config)
+    }
+    suspend fun setActualFees(fees: Map<String, Double>) = context.micarDataStore.edit {
+        it[Keys.actualFees] = ChargeFeeCodec.encode(fees)
     }
 }

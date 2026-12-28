@@ -90,7 +90,8 @@ fun SettingsScreen(
     state: AppUiState,
     vm: MainViewModel,
     onOpenRecords: () -> Unit,
-    onOpenAbout: () -> Unit
+    onOpenAbout: () -> Unit,
+    onOpenTariff: () -> Unit
 ) {
     LaunchedEffect(Unit) { vm.ensureDashboard() }
     val c = LocalMicarColors.current
@@ -518,6 +519,19 @@ fun SettingsScreen(
                     )
                 )
             }
+        }
+
+        // 电价设置
+        MicarCard(modifier = Modifier.fillMaxWidth()) {
+            SectionTitle("电价设置", meta = settings.tariff.summary())
+            Spacer(Modifier.height(8.dp))
+            NoteText("为慢充、快充分别配置分时时段与电价，作为充电记录估算电费的默认值；点击单条充电记录可设置实际电费，统计时实际电费优先。")
+            Spacer(Modifier.height(10.dp))
+            SecondaryButton(
+                text = "配置分时电价",
+                onClick = onOpenTariff,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
 
         // 主题
