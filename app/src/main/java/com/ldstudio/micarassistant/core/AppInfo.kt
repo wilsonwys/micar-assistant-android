@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.40",
-            commit = "PENDING",
+            commit = "9a32a66",
             date = "2026-12-28",
             changes = listOf(
                 "电价设置输入与展示统一补齐 4 位小数（如 1.0000），失焦或点完成时自动补齐，电费计算精度不变",
