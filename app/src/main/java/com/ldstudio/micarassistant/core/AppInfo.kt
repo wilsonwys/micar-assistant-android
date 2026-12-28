@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.43",
-            commit = "PENDING",
+            commit = "a1392f7",
             date = "2026-12-28",
             changes = listOf(
                 "月度统计卡片改为严格三列均分并居中显示，长单位换行避免数值被截断，最佳能耗与总耗电同列对齐",
