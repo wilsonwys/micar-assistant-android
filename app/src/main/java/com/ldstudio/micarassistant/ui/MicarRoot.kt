@@ -3,8 +3,10 @@ package com.ldstudio.micarassistant.ui
 import android.widget.Toast
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material.icons.Icons
@@ -180,7 +182,7 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
             }
         }
     ) { inner ->
-        Column(modifier = Modifier.padding(inner)) {
+        Column(modifier = Modifier.padding(inner).consumeWindowInsets(inner)) {
             if (state.syncState.running) {
                 SyncProgressBanner(
                     sync = state.syncState,
@@ -193,7 +195,8 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
         NavHost(
             navController = navController,
             startDestination = "dashboard",
-            modifier = Modifier.weight(1f)
+            // 输入法弹出时收缩内容区，避免靠下的输入框被键盘遮挡（各页面可滚动查看）
+            modifier = Modifier.weight(1f).imePadding()
         ) {
             composable("dashboard") {
                 DashboardScreen(

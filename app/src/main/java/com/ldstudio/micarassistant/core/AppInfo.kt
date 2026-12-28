@@ -25,6 +25,16 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.38",
+            commit = "待回填",
+            date = "2026-12-28",
+            changes = listOf(
+                "输入法避让优化：键盘弹出时页面内容区自动收缩，电价设置页输入框自动滚动到可见位置，点键盘「完成」收起；实际电费对话框同步支持滚动避让",
+                "分时电价支持最多 4 位小数（如 0.3353），电费估算按完整精度计算、结果精确到 2 位小数（分）",
+                "新增默认电价：慢充 08:00-22:00 0.6153、22:00-次日 08:00 0.3353，快充 00:00-24:00 1.00；未配置时直接按默认值估算电费"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.37",
             commit = "cf7d7da",
             date = "2026-12-28",

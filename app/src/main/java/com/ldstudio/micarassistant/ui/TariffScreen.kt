@@ -12,9 +12,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -31,6 +36,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -40,7 +46,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -48,7 +58,9 @@ import com.ldstudio.micarassistant.domain.TariffConfig
 import com.ldstudio.micarassistant.domain.TariffSlot
 import com.ldstudio.micarassistant.domain.formatMinuteOfDay
 import com.ldstudio.micarassistant.domain.formatSlotEnd
+import com.ldstudio.micarassistant.domain.formatTariffPrice
 import com.ldstudio.micarassistant.domain.hasTariffOverlap
+import com.ldstudio.micarassistant.domain.sanitizeTariffPriceInput
 import com.ldstudio.micarassistant.ui.components.MicarCard
 import com.ldstudio.micarassistant.ui.components.NoteText
 import com.ldstudio.micarassistant.ui.components.PanelShape
@@ -58,7 +70,7 @@ import com.ldstudio.micarassistant.ui.components.SectionTitle
 import com.ldstudio.micarassistant.ui.components.SegmentItem
 import com.ldstudio.micarassistant.ui.components.SegmentedTabs
 import com.ldstudio.micarassistant.ui.theme.LocalMicarColors
-import kotlin.math.roundToLong
+import kotlinx.coroutines.delay
 
 private data class TimePickTarget(val index: Int, val isStart: Boolean, val initialMinute: Int)
 
@@ -94,7 +106,7 @@ fun TariffScreen(state: AppUiState, vm: MainViewModel) {
                 meta = if (slots.isEmpty()) "当前类型未配置" else "当前类型 ${slots.size} 段"
             )
             Spacer(Modifier.height(8.dp))
-            NoteText("为慢充和快充分别设置时段与电价（元/kWh），作为充电记录估算电费的默认值；点击单条充电记录可设置实际电费，统计时实际电费优先。支持跨天时段：结束时间不晚于开始时间时视为次日（如 22:00-08:00）。")
+            NoteText("为慢充和快充分别设置时段与电价（元/kWh，支持 4 位小数），作为充电记录估算电费的默认值；电费结果精确到分（2 位小数）。点击单条充电记录可设置实际电费，统计时实际电费优先。支持跨天时段：结束时间不晚于开始时间时视为次日（如 22:00-08:00）。")
             Spacer(Modifier.height(10.dp))
             SegmentedTabs(
                 tabs = listOf(SegmentItem("慢充"), SegmentItem("快充")),
@@ -184,7 +196,7 @@ fun TariffScreen(state: AppUiState, vm: MainViewModel) {
             },
             modifier = Modifier.fillMaxWidth()
         )
-        NoteText("时段按 24 小时制（00:00-24:00）；结束时间不晚于开始时间时视为次日，例如 22:00-08:00 表示到次日 08:00（结束选 00:00 即次日 00:00 / 24:00）。同一类型内时段不应重叠，未覆盖的时段不参与估算。")
+        NoteText("时段按 24 小时制（00:00-24:00）；结束时间不晚于开始时间时视为次日，例如 22:00-08:00 表示到次日 08:00（结束选 00:00 即次日 00:00 / 24:00）。电价最多输入 4 位小数，估算电费按 4 位电价计算后精确到 2 位小数。同一类型内时段不应重叠，未覆盖的时段不参与估算。")
         Spacer(Modifier.height(8.dp))
     }
 
@@ -249,8 +261,19 @@ private fun TariffSlotRow(
     onDelete: () -> Unit
 ) {
     val c = LocalMicarColors.current
+    val focusManager = LocalFocusManager.current
+    val bringIntoView = remember { BringIntoViewRequester() }
+    var focused by remember { mutableStateOf(false) }
+    val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
+    // 输入框获得焦点或输入法弹出/收起导致高度变化时，滚动到输入框可见位置，避免被键盘遮挡
+    LaunchedEffect(focused, imeBottom) {
+        if (focused) {
+            delay(120)
+            runCatching { bringIntoView.bringIntoView() }
+        }
+    }
     var priceText by remember(index, slot.startMinute, slot.endMinute) {
-        mutableStateOf(formatPriceText(slot.price))
+        mutableStateOf(formatTariffPrice(slot.price))
     }
     Column(
         modifier = Modifier
@@ -283,16 +306,22 @@ private fun TariffSlotRow(
         OutlinedTextField(
             value = priceText,
             onValueChange = { raw ->
-                val cleaned = raw.filter { it.isDigit() || it == '.' }.take(8)
-                if (cleaned.count { it == '.' } <= 1) {
-                    priceText = cleaned
-                    onPriceChange(cleaned)
-                }
+                val cleaned = sanitizeTariffPriceInput(raw)
+                priceText = cleaned
+                onPriceChange(cleaned)
             },
             label = { Text("电价（元/kWh）") },
+            placeholder = { Text("最多 4 位小数，如 0.3353", color = c.muted) },
             singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Decimal,
+                imeAction = ImeAction.Done
+            ),
+            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+            modifier = Modifier
+                .fillMaxWidth()
+                .bringIntoViewRequester(bringIntoView)
+                .onFocusChanged { focused = it.isFocused },
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = c.accent,
                 unfocusedBorderColor = c.border,
@@ -328,12 +357,3 @@ private fun TimeChip(text: String, onClick: () -> Unit, modifier: Modifier = Mod
     }
 }
 
-private fun formatPriceText(price: Double): String {
-    if (!price.isFinite() || price < 0.0) return ""
-    val rounded = (price * 100.0).roundToLong() / 100.0
-    return if (rounded == rounded.toLong().toDouble()) {
-        rounded.toLong().toString()
-    } else {
-        rounded.toString().trimEnd('0').trimEnd('.')
-    }
-}

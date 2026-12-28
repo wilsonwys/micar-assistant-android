@@ -35,8 +35,8 @@ data class UserSettings(
     val lastLoginDeviceId: String = "",
     /** 隐私模式：仅在界面显示层脱敏车牌、地址等信息，不改变本地数据与导出备份 */
     val privacyMode: Boolean = false,
-    /** 分时电价配置：慢充 / 快充分别设置时段与电价（元/kWh） */
-    val tariff: TariffConfig = TariffConfig(),
+    /** 分时电价配置：慢充 / 快充分别设置时段与电价（元/kWh，支持 4 位小数）；未配置时使用默认电价 */
+    val tariff: TariffConfig = TariffConfig.default(),
     /** 单条充电记录的实际电费（key 见 ChargeCostCalculator.keyOf，value 为元） */
     val actualFees: Map<String, Double> = emptyMap()
 )

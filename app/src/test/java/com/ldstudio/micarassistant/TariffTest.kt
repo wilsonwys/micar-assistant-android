@@ -8,8 +8,11 @@ import com.ldstudio.micarassistant.domain.TariffConfig
 import com.ldstudio.micarassistant.domain.TariffSlot
 import com.ldstudio.micarassistant.domain.formatMinuteOfDay
 import com.ldstudio.micarassistant.domain.formatSlotEnd
+import com.ldstudio.micarassistant.domain.formatTariffPrice
 import com.ldstudio.micarassistant.domain.hasTariffOverlap
 import com.ldstudio.micarassistant.domain.parseMinuteOfDay
+import com.ldstudio.micarassistant.domain.roundToCents
+import com.ldstudio.micarassistant.domain.sanitizeTariffPriceInput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -47,8 +50,10 @@ class TariffTest {
             dc = listOf(TariffSlot(0, 1440, 1.2))
         )
         assertEquals(config, TariffCodec.decode(TariffCodec.encode(config)))
-        assertEquals(TariffConfig(), TariffCodec.decode(""))
-        assertEquals(TariffConfig(), TariffCodec.decode("not-json"))
+        // 未配置/损坏时回退默认电价；显式保存的空配置保持为空
+        assertEquals(TariffConfig.default(), TariffCodec.decode(""))
+        assertEquals(TariffConfig.default(), TariffCodec.decode("not-json"))
+        assertEquals(TariffConfig(), TariffCodec.decode("{\"slow\":[],\"dc\":[]}"))
         // 结束早于开始视为跨天，合法配置可正常编解码
         val crossDay = TariffConfig(slow = listOf(TariffSlot(1320, 480, 0.3)))
         assertEquals(crossDay, TariffCodec.decode(TariffCodec.encode(crossDay)))
@@ -59,6 +64,66 @@ class TariffTest {
         assertEquals(TariffConfig(), TariffCodec.decode("{\"slow\":[{\"s\":600,\"e\":700,\"p\":-1}]}"))
         assertEquals("慢充 2 段 · 快充 1 段", config.summary())
         assertEquals("未配置", TariffConfig().summary())
+    }
+
+    @Test
+    fun defaultTariffValues() {
+        val config = TariffConfig.default()
+        assertEquals(2, config.slow.size)
+        assertEquals(1, config.dc.size)
+        assertEquals(TariffSlot(480, 1320, 0.6153), config.slow[0])
+        assertEquals(TariffSlot(1320, 480, 0.3353), config.slow[1])
+        assertEquals(TariffSlot(0, 1440, 1.0), config.dc[0])
+        assertEquals("慢充 2 段 · 快充 1 段", config.summary())
+        assertEquals(0.6153, config.priceAt(false, 8 * 60)!!, 1e-9)
+        assertEquals(0.6153, config.priceAt(false, 21 * 60 + 59)!!, 1e-9)
+        assertEquals(0.3353, config.priceAt(false, 22 * 60)!!, 1e-9)
+        assertEquals(0.3353, config.priceAt(false, 0)!!, 1e-9)
+        assertEquals(0.3353, config.priceAt(false, 7 * 60 + 59)!!, 1e-9)
+        assertEquals(1.0, config.priceAt(true, 0)!!, 1e-9)
+        assertEquals(1.0, config.priceAt(true, 23 * 60 + 59)!!, 1e-9)
+        // 默认电价可直接估算：10 kWh 慢充平段 6.153 → 6.15；谷段 3.353 → 3.35
+        val dayCharge = record(start = ms(2026, 1, 1, 10, 0), durationSec = 3600.0, energy = 10.0)
+        assertEquals(6.15, ChargeCostCalculator.estimate(dayCharge, config)!!, 1e-9)
+        val nightCharge = record(start = ms(2026, 1, 1, 23, 0), durationSec = 2 * 3600.0, energy = 10.0)
+        assertEquals(3.35, ChargeCostCalculator.estimate(nightCharge, config)!!, 1e-9)
+        val dcCharge = record(start = ms(2026, 1, 1, 10, 0), durationSec = 3600.0, energy = 10.0, type = "DC")
+        assertEquals(10.0, ChargeCostCalculator.estimate(dcCharge, config)!!, 1e-9)
+    }
+
+    @Test
+    fun priceInputSupportsFourDecimalsAndResultRoundsToCents() {
+        assertEquals("0.3353", sanitizeTariffPriceInput("0.3353"))
+        assertEquals("0.3353", sanitizeTariffPriceInput("0.33539"))
+        assertEquals("0.6153", sanitizeTariffPriceInput("00.6153"))
+        assertEquals("0.5", sanitizeTariffPriceInput(".5"))
+        assertEquals("0.", sanitizeTariffPriceInput("0."))
+        assertEquals("1.23", sanitizeTariffPriceInput("1.2.3"))
+        assertEquals("100.0000", sanitizeTariffPriceInput("100.0000"))
+        assertEquals("123", sanitizeTariffPriceInput("1234"))
+        assertEquals("", sanitizeTariffPriceInput("abc"))
+        assertEquals("0", sanitizeTariffPriceInput("0"))
+
+        assertEquals("0.6153", formatTariffPrice(0.6153))
+        assertEquals("0.3353", formatTariffPrice(0.3353))
+        assertEquals("0.3354", formatTariffPrice(0.33539))
+        assertEquals("1", formatTariffPrice(1.0))
+        assertEquals("0.5", formatTariffPrice(0.5))
+        assertEquals("0", formatTariffPrice(0.0))
+        assertEquals("", formatTariffPrice(-1.0))
+
+        assertEquals(3.35, roundToCents(3.353), 1e-9)
+        assertEquals(3.36, roundToCents(3.356), 1e-9)
+        // 4 位小数电价参与计算，结果精确到 2 位
+        val config = TariffConfig(slow = listOf(TariffSlot(0, 1440, 0.3353)))
+        val rec = record(start = ms(2026, 1, 1, 10, 0), durationSec = 3600.0, energy = 10.0)
+        assertEquals(3.35, ChargeCostCalculator.estimate(rec, config)!!, 1e-9)
+        // 跨时段加权仍按完整精度计算后取 2 位：1 小时 0.6153 + 1 小时 0.3353，均价 0.4753 × 10 = 4.753 → 4.75
+        val mixed = TariffConfig(
+            slow = listOf(TariffSlot(480, 1320, 0.6153), TariffSlot(1320, 480, 0.3353))
+        )
+        val cross = record(start = ms(2026, 1, 1, 21, 0), durationSec = 2 * 3600.0, energy = 10.0)
+        assertEquals(4.75, ChargeCostCalculator.estimate(cross, mixed)!!, 1e-9)
     }
 
     @Test

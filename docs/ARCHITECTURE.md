@@ -63,7 +63,7 @@
 
 - Room 三表：`raw_records`（原始 JSON，按 `(source, biz_key)` 唯一）、`vehicles`（车辆快照）、`sync_state`（同步游标等键值）。
 - 设置使用 DataStore 持久化；凭据单独由 Keystore AES-GCM 加密。分时电价配置（`tariff_config`）与单条充电记录实际电费（`charge_actual_fees`）以 JSON 存入 DataStore，解析失败回退空配置。
-- **分时电价与电费估算**：`TariffConfig` 按慢充/快充分别保存 `TariffSlot`（分钟范围 0..1440 与元/kWh 电价，结束 1440 表示 24:00；结束时间不晚于开始时间时视为次日，开始与结束相同视为跨天 24 小时），入口位于充电页右上角；`hasTariffOverlap` 按分钟标记检测同日与跨天重叠；`ChargeCostCalculator.resolve` 优先取实际电费，否则按充电起止时段逐分钟匹配电价（`covers` 支持跨天）加权平均后乘以充电电量估算，未配置或未覆盖时段返回无电费。
+- **分时电价与电费估算**：`TariffConfig` 按慢充/快充分别保存 `TariffSlot`（分钟范围 0..1440 与元/kWh 电价，结束 1440 表示 24:00；结束时间不晚于开始时间时视为次日，开始与结束相同视为跨天 24 小时），入口位于充电页右上角；未配置或配置损坏时回退 `TariffConfig.default()`（慢充 08:00-22:00 0.6153、22:00-次日 08:00 0.3353，快充 00:00-24:00 1.00），显式保存空列表则保持为空。电价输入最多 4 位小数（`sanitizeTariffPriceInput` / `formatTariffPrice`），`hasTariffOverlap` 按分钟标记检测同日与跨天重叠；`ChargeCostCalculator.resolve` 优先取实际电费，否则按充电起止时段逐分钟匹配电价（`covers` 支持跨天）加权平均后乘以充电电量估算，结果与平均电价经 `roundToCents` 精确到 2 位小数，未配置或未覆盖时段返回无电费。
 - 备份导出：生成与网页版兼容的 JSON（`exportedAt`、`app`、`records[]`），压缩为 ZIP；可选输入密码使用 AES-256 加密，留空则普通压缩。导入支持加密/普通 ZIP 与旧版纯 JSON，按 `(source, biz_key)` 幂等合并，不包含登录凭据。
 - `allowBackup=false`，不使用云备份。
 
@@ -79,11 +79,12 @@
 - 地图首次显示与全屏打开时自动适配轨迹范围；支持放大、缩小、重置视图与全屏；起终点用蓝/红圆点标记，点击显示地点气泡。
 - 轨迹回放：`ReplayPath` 将轨迹抽稀到最多 240 点并按累计里程插值，支持播放/暂停/重播与进度条。
 - 深浅色主题：osmdroid 对瓦片层应用颜色矩阵压暗，高德 SDK 切换夜间模式，轨迹与标记保持原色。
+- 输入法避让：根布局对 NavHost 应用 `consumeWindowInsets(inner)` + `imePadding()`，键盘弹出时内容区收缩且页面可滚动；电价设置页输入框通过 `BringIntoViewRequester` 在聚焦/键盘高度变化时滚动到可见位置，并配置 `ImeAction.Done` 收起键盘。
 - **区域模式**：足迹地图可切换「路线 / 区域」。区域数据来自 `assets/regions.bin`（魔数 `MCREG1`，约 5MB，3279 个区域：34 省、370 市、2875 区县，边界经抽稀，顶点以 E5 整数存储），由 `RegionIndexCodec` 解析为 `RegionIndex`。直辖市/港澳在省级轮廓下合成市级节点，无下级文件的县级市与台湾省由父级轮廓合成兜底；`RegionIndex.locate(lng, lat)` 按省 → 市 → 区县逐级做多边形包含判定（bbox 过滤 + 射线法），边界缝隙按最近中心兜底，`footprint(tracks)` 以约 200m 网格缓存定位结果并去重汇总为「N国家/N省/N城/N区(县)」。地图按缩放阈值显示层级（省始终显示，市 ≥ 5.5，区县 ≥ 8.5），同色系填充由浅到深；osmdroid 与高德 SDK 分别构建 Polygon overlay，通过 `setEnabled` / `setVisible` 切换层级，重置视图适配已点亮区域范围。
 
 ## 测试
 
-单元测试位于 `app/src/test/java/com/ldstudio/micarassistant/`，覆盖时间解析、车况与胎压换算、里程曲线视口、行程之最、轨迹回放、请求配置与业务错误识别、备份 ZIP 加解密、隐私脱敏、调试包打包与脱敏、日志滚动与容量上限、自适应限流与恢复、同步进度与游标修复、行政区划解析与足迹定位、分时电价编解码与电费估算（含跨天时段与重叠检测）等。
+单元测试位于 `app/src/test/java/com/ldstudio/micarassistant/`，覆盖时间解析、车况与胎压换算、里程曲线视口、行程之最、轨迹回放、请求配置与业务错误识别、备份 ZIP 加解密、隐私脱敏、调试包打包与脱敏、日志滚动与容量上限、自适应限流与恢复、同步进度与游标修复、行政区划解析与足迹定位、分时电价编解码与电费估算（含跨天时段、4 位小数、默认电价与重叠检测）等。
 
 ```bash
 ./gradlew :app:testDebugUnitTest

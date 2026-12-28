@@ -12,6 +12,7 @@ import kotlinx.serialization.json.jsonObject
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
+import kotlin.math.roundToLong
 
 /**
  * 分时电价时段：分钟数范围 0..1440（结束 1440 表示 24:00），price 单位为元/kWh。
@@ -93,7 +94,44 @@ data class TariffConfig(
     /** 某一时刻（当天分钟数）对应的电价；未命中任何时段返回 null */
     fun priceAt(isDc: Boolean, minuteOfDay: Int): Double? =
         slots(isDc).firstOrNull { it.valid && it.covers(minuteOfDay) }?.price
+
+    companion object {
+        /** 默认电价：慢充 08:00-22:00 0.6153、22:00-次日 08:00 0.3353；快充 00:00-24:00 1.00 */
+        fun default(): TariffConfig = TariffConfig(
+            slow = listOf(
+                TariffSlot(480, 1320, 0.6153),
+                TariffSlot(1320, 480, 0.3353)
+            ),
+            dc = listOf(TariffSlot(0, 1440, 1.0))
+        )
+    }
 }
+
+/** 电价最多保留 4 位小数 */
+const val TARIFF_PRICE_DECIMALS = 4
+
+/** 清洗电价输入：仅数字与一个小数点，整数最多 3 位、小数最多 4 位（如 0.3353） */
+fun sanitizeTariffPriceInput(raw: String): String {
+    val filtered = raw.filter { it.isDigit() || it == '.' }
+    if (filtered.isEmpty()) return ""
+    val dot = filtered.indexOf('.')
+    val intRaw = if (dot >= 0) filtered.substring(0, dot) else filtered
+    val intPart = intRaw.filter { it.isDigit() }.take(3).trimStart('0').ifEmpty { "0" }
+    if (dot < 0) return intPart
+    val decPart = filtered.substring(dot + 1).filter { it.isDigit() }.take(TARIFF_PRICE_DECIMALS)
+    return "$intPart.$decPart"
+}
+
+/** 电价文本格式化：保留最多 4 位小数并去掉末尾多余的 0 */
+fun formatTariffPrice(price: Double): String {
+    if (!price.isFinite() || price < 0.0) return ""
+    val rounded = (price * 10_000.0).roundToLong() / 10_000.0
+    val text = String.format(Locale.US, "%.4f", rounded).trimEnd('0').trimEnd('.')
+    return text.ifEmpty { "0" }
+}
+
+/** 电费结果保留到分（2 位小数） */
+fun roundToCents(amount: Double): Double = (amount * 100.0).roundToLong() / 100.0
 
 /** 单条充电记录的电费结果：实际电费优先，否则按分时电价估算 */
 data class ChargeCost(
@@ -113,10 +151,11 @@ object ChargeCostCalculator {
     fun resolve(record: ChargeRecord, config: TariffConfig, actualFees: Map<String, Double>): ChargeCost {
         val actual = actualFees[keyOf(record)]
         if (actual != null && actual.isFinite() && actual >= 0.0) {
+            val amount = roundToCents(actual)
             return ChargeCost(
-                amount = actual,
+                amount = amount,
                 isActual = true,
-                avgPrice = if (record.energy > 0.0) actual / record.energy else null
+                avgPrice = if (record.energy > 0.0) amount / record.energy else null
             )
         }
         val estimate = estimate(record, config) ?: return ChargeCost()
@@ -139,7 +178,7 @@ object ChargeCostCalculator {
         } else {
             slots.firstOrNull { it.covers(minuteOfDay(start)) }?.price
         }
-        return avgPrice?.let { it * record.energy }
+        return avgPrice?.let { roundToCents(it * record.energy) }
     }
 
     private fun averagePrice(slots: List<TariffSlot>, startMs: Long, endMs: Long): Double? {
@@ -204,14 +243,14 @@ object TariffCodec {
     }
 
     fun decode(text: String?): TariffConfig {
-        if (text.isNullOrBlank()) return TariffConfig()
+        if (text.isNullOrBlank()) return TariffConfig.default()
         return runCatching {
             val root = Json.parseToJsonElement(text).jsonObject
             TariffConfig(
                 slow = parseSlots(root["slow"]),
                 dc = parseSlots(root["dc"])
             )
-        }.getOrDefault(TariffConfig())
+        }.getOrDefault(TariffConfig.default())
     }
 
     private fun slotJson(slot: TariffSlot) = buildJsonObject {
