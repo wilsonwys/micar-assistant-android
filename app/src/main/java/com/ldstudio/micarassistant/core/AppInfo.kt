@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.38",
-            commit = "待回填",
+            commit = "71789c0",
             date = "2026-12-28",
             changes = listOf(
                 "输入法避让优化：键盘弹出时页面内容区自动收缩，电价设置页输入框自动滚动到可见位置，点键盘「完成」收起；实际电费对话框同步支持滚动避让",
