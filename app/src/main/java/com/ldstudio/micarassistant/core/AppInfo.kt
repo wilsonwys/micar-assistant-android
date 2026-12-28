@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.36",
-            commit = "待回填",
+            commit = "6c0132f",
             date = "2026-12-28",
             changes = listOf(
                 "充电模块新增分时电价与电费估算：设置页「电价设置」可为慢充、快充分别配置多条分时时段与电价（＋添加时段、时间选择、删除）",
