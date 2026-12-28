@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.ldstudio.micarassistant.core.AppIconManager
 import com.ldstudio.micarassistant.domain.ChargeFeeCodec
 import com.ldstudio.micarassistant.domain.TariffCodec
 import com.ldstudio.micarassistant.domain.TariffConfig
@@ -38,7 +39,9 @@ data class UserSettings(
     /** 分时电价配置：慢充 / 快充分别设置时段与电价（元/kWh，支持 4 位小数）；未配置时使用默认电价 */
     val tariff: TariffConfig = TariffConfig.default(),
     /** 单条充电记录的实际电费（key 见 ChargeCostCalculator.keyOf，value 为元） */
-    val actualFees: Map<String, Double> = emptyMap()
+    val actualFees: Map<String, Double> = emptyMap(),
+    /** 应用图标：new / old / custom（自定义图标以桌面快捷方式呈现） */
+    val appIcon: String = AppIconManager.NEW
 )
 
 /** 开始扫码时优先用显式配置，其次上次实际设备号，最后旧凭据（升级兼容）；全空才由客户端随机生成 */
@@ -78,6 +81,7 @@ class SettingsRepository(private val context: Context) {
         val privacyMode = booleanPreferencesKey("privacy_mode")
         val tariff = stringPreferencesKey("tariff_config")
         val actualFees = stringPreferencesKey("charge_actual_fees")
+        val appIcon = stringPreferencesKey("app_icon")
     }
 
     val settings: Flow<UserSettings> = context.micarDataStore.data.map { p ->
@@ -96,7 +100,8 @@ class SettingsRepository(private val context: Context) {
             lastLoginDeviceId = p[Keys.lastLoginDeviceId] ?: "",
             privacyMode = p[Keys.privacyMode] ?: false,
             tariff = TariffCodec.decode(p[Keys.tariff]),
-            actualFees = ChargeFeeCodec.decode(p[Keys.actualFees])
+            actualFees = ChargeFeeCodec.decode(p[Keys.actualFees]),
+            appIcon = AppIconManager.normalize(p[Keys.appIcon])
         )
     }
 
@@ -128,5 +133,8 @@ class SettingsRepository(private val context: Context) {
     }
     suspend fun setActualFees(fees: Map<String, Double>) = context.micarDataStore.edit {
         it[Keys.actualFees] = ChargeFeeCodec.encode(fees)
+    }
+    suspend fun setAppIcon(value: String) = context.micarDataStore.edit {
+        it[Keys.appIcon] = AppIconManager.normalize(value)
     }
 }

@@ -2,7 +2,7 @@
 
 面向小米汽车车主的本地数据台账 App：扫码登录后直接同步车辆、行程、充电与车况数据，全部保存在手机本地，离线可查。
 
-- 当前版本：`1.0.38`（versionCode 39）
+- 当前版本：`1.0.39`（versionCode 40）
 - 包名：`com.ldstudio.micarassistant`
 - 技术栈：Kotlin · Jetpack Compose · Material 3 · Room · OkHttp · WorkManager · osmdroid / 高德 SDK
 - 系统要求：Android 8.0+（minSdk 26），targetSdk 36
@@ -20,6 +20,7 @@
 - **充电与统计**：快/慢充筛选、「充电统计」模块（含累计电费、平均电价）、月度电量柱状图与充电记录；充电页右上角「电价设置」可为慢充/快充分别配置分时时段与电价（＋添加时段，支持跨天时段如 22:00-次日 08:00，电价最多 4 位小数，内置默认电价，结果精确到分），单条充电记录可设置实际电费，统计优先级实际电费＞估算电费；月度里程趋势、限高可滚动的「月度统计列表」与行程之最。
 - **地图**：默认高德公开瓦片免 Key；可选高德官方 SDK + 自有 Key；支持缩放、重置视图、全屏、起终点气泡与深浅色主题适配；区域模式内置离线省/市/区县边界（约 5MB）。
 - **数据管理**：原始 JSON 记录浏览与复制；备份导出/导入（兼容网页版 JSON，ZIP 可选 AES-256 密码加密）；清空本地数据。
+- **应用图标**：默认流线光带版新车图标；设置页「应用图标」一行三方框可在新图标、老图标与「＋」自定义图片之间切换，确认并重启应用生效（自定义图片居中裁切后生成带该图标的桌面快捷方式）。
 - **隐私保护**：顶栏一键隐私模式，仅脱敏界面展示的车牌、地址、停车位与原始记录；凭据使用 Android Keystore AES-GCM 加密；无广告、无统计 SDK、无云端账号。
 - **调试信息**：本地滚动日志（仅保留最近 3 天，单日 512KB / 总量 3MB 上限）、问题速览、接口请求与限流追踪；调试包 ZIP 导出前自动二次脱敏。
 
@@ -79,7 +80,7 @@ keyPassword=***
 
 ```text
 app/src/main/java/com/ldstudio/micarassistant/
-├── MainActivity.kt / MicarApp.kt / QrSessionService.kt
+├── MainActivity.kt / MicarApp.kt / QrSessionService.kt（含应用图标启动器别名切换）
 ├── core/        常量、时间、AppInfo、自适应节流、诊断日志、调试与备份归档、区域数据加载
 ├── data/
 │   ├── remote/  XiaomiClient（Passport + ICCC）与数据模型

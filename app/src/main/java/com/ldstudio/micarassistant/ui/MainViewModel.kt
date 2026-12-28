@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.ldstudio.micarassistant.MicarApp
 import com.ldstudio.micarassistant.core.ApiTrace
+import com.ldstudio.micarassistant.core.AppIconManager
 import com.ldstudio.micarassistant.core.AppInfo
 import com.ldstudio.micarassistant.core.ApkShare
 import com.ldstudio.micarassistant.core.BackupArchive
@@ -607,6 +608,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setReplayEnabled(v: Boolean) = launchIo { settingsRepo.setReplayEnabled(v) }
     fun setAutoSyncEnabled(v: Boolean) = launchIo { settingsRepo.setAutoSyncEnabled(v) }
     fun setSyncIntervalMinutes(v: Long) = launchIo { settingsRepo.setSyncIntervalMinutes(v) }
+
+    /** 保存应用图标选择；写入完成后由界面切换 activity-alias 并重启应用 */
+    suspend fun saveAppIcon(key: String) {
+        val normalized = AppIconManager.normalize(key)
+        settingsRepo.setAppIcon(normalized)
+        _state.update { it.copy(settings = it.settings.copy(appIcon = normalized)) }
+    }
 
     /** 保存分时电价配置（慢充/快充时段与电价） */
     fun saveTariff(config: TariffConfig) = launchIo {

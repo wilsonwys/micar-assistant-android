@@ -25,6 +25,16 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.39",
+            commit = "PENDING",
+            date = "2026-12-28",
+            changes = listOf(
+                "启用流线光带版新车图标（复刻灯组精修），默认安装即使用新图标",
+                "设置页新增「应用图标」模块：一行三个方框可选新图标、老图标或点「＋」自定义图片，确认后重启应用生效",
+                "自定义图标从相册选图并居中裁切为正方形，生成带该图标的桌面快捷方式；新/老图标通过启动器别名切换，保持唯一入口"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.38",
             commit = "71789c0",
             date = "2026-12-28",

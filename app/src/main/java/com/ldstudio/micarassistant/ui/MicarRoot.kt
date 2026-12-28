@@ -54,6 +54,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.ldstudio.micarassistant.core.AppIconManager
 import com.ldstudio.micarassistant.core.SyncPhases
 import com.ldstudio.micarassistant.core.TimeUtil
 import com.ldstudio.micarassistant.ui.components.LoadingBox
@@ -88,6 +89,9 @@ fun MicarRoot(vm: MainViewModel = viewModel()) {
         vm.events.collect { msg ->
             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
         }
+    }
+    LaunchedEffect(state.bootLoading, state.settings.appIcon) {
+        if (!state.bootLoading) AppIconManager.apply(context, state.settings.appIcon)
     }
     MicarTheme(darkTheme = darkTheme) {
         val c = LocalMicarColors.current

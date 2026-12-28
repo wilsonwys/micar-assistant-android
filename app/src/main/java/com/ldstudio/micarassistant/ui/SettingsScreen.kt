@@ -520,6 +520,9 @@ fun SettingsScreen(
             }
         }
 
+        // 应用图标
+        AppIconSection(vm = vm, current = settings.appIcon)
+
         // 主题
         MicarCard(modifier = Modifier.fillMaxWidth()) {
             SectionTitle("外观主题")
@@ -547,10 +550,10 @@ fun SettingsScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Image(
-                        painter = painterResource(R.drawable.ic_launcher_foreground),
+                        painter = painterResource(R.mipmap.ic_launcher_new),
                         contentDescription = null,
-                        modifier = Modifier.size(40.dp),
-                        contentScale = ContentScale.Fit
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
                     )
                 }
                 Spacer(Modifier.height(1.dp))
