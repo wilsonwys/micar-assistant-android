@@ -10,6 +10,25 @@
 > **免责声明**
 > 本项目为非官方个人工具，与小米公司无任何关联或背书。小米汽车接口为非公开协议，存在接口变更、限流或失效风险，使用产生的任何后果由使用者自行承担。当前版本仅做数据读取与展示，不包含任何控车或写操作。
 
+## 界面截图
+
+> 截图使用模拟数据，按应用实际主题与布局生成，仅用于展示主要功能。
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/01-dashboard.png" width="300" alt="总览"><br><sub>总览：核心指标、驾驶方式与行车速览</sub></td>
+    <td align="center"><img src="docs/screenshots/02-trips-footprint.png" width="300" alt="行程与足迹"><br><sub>行程与足迹：区域模式点亮省市区县</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/03-charging-monthly.png" width="300" alt="充电"><br><sub>充电：月度充电数据（kWh｜电费）</sub></td>
+    <td align="center"><img src="docs/screenshots/04-efficiency-monthly.png" width="300" alt="统计"><br><sub>统计：月度里程趋势与月度统计卡片</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/05-tariff.png" width="300" alt="电价设置"><br><sub>分时电价：跨天时段与 4 位小数电价</sub></td>
+    <td align="center"><img src="docs/screenshots/06-settings-icon.png" width="300" alt="应用图标"><br><sub>设置：图标1 / 图标2 切换与备份迁移</sub></td>
+  </tr>
+</table>
+
 ## 功能特性
 
 - **扫码登录**：支持小米 Passport 二维码登录、长轮询、静默续期与登录态失效提示；扫码后优先选择本机常用设备，避免与小米汽车 App 互相挤登录；支持保存二维码到相册、链接登录与手动配置设备。
