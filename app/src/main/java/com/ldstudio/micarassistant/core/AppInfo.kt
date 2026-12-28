@@ -25,6 +25,14 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.44",
+            commit = "PENDING",
+            date = "2026-12-28",
+            changes = listOf(
+                "充电页「月度充电电量」改为「月度充电数据（kWh｜电费）」，每根柱顶同时显示充电度数（上）与电费（下，实际优先、未设按电价估算），随快慢充筛选更新"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.43",
             commit = "a1392f7",
             date = "2026-12-28",

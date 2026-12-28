@@ -50,6 +50,7 @@ import com.ldstudio.micarassistant.domain.ChargeCost
 import com.ldstudio.micarassistant.domain.ChargeCostCalculator
 import com.ldstudio.micarassistant.domain.ChargeRecord
 import com.ldstudio.micarassistant.domain.ChargingData
+import com.ldstudio.micarassistant.domain.summarizeChargeByMonth
 import com.ldstudio.micarassistant.ui.components.BarChart
 import com.ldstudio.micarassistant.ui.components.EmptyBox
 import com.ldstudio.micarassistant.ui.components.ErrorBanner
@@ -122,16 +123,14 @@ private fun ChargingContent(state: AppUiState, vm: MainViewModel, data: Charging
         if (cost?.amount != null) rec.energy else 0.0
     }
     val avgPrice = if (costTotal != null && costedEnergy > 0.0) costTotal / costedEnergy else null
-    val byMonth = remember(shown) {
-        val m = LinkedHashMap<String, Double>()
-        for (r in shown) {
-            val key = r.date.take(7)
-            if (key.length == 7) m[key] = (m[key] ?: 0.0) + r.energy
+    val monthStats = remember(shown, costByKey) {
+        summarizeChargeByMonth(shown) { rec ->
+            costByKey[ChargeCostCalculator.keyOf(rec)] ?: ChargeCost()
         }
-        m.entries.sortedBy { it.key }.map { (k, v) ->
-            val label = if (k.length >= 7) "${k.substring(2, 4)}/${k.substring(5, 7)}" else k
-            label to v
-        }
+    }
+    val byMonth = monthStats.map { it.label to it.energy }
+    val byMonthFees = monthStats.map { stat ->
+        stat.fee?.let { "¥${fmtNum(it, 2)}" } ?: "—"
     }
 
     LazyColumn(
@@ -211,9 +210,9 @@ private fun ChargingContent(state: AppUiState, vm: MainViewModel, data: Charging
         }
         item {
             MicarCard(modifier = Modifier.fillMaxWidth()) {
-                SectionTitle("月度充电电量（kWh）")
+                SectionTitle("月度充电数据（kWh｜电费）")
                 Spacer(Modifier.height(8.dp))
-                BarChart(items = byMonth, unit = " kWh")
+                BarChart(items = byMonth, extraLabels = byMonthFees)
             }
         }
         item {

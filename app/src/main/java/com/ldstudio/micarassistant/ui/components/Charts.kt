@@ -464,7 +464,9 @@ fun BarChart(
     items: List<Pair<String, Double>>,
     unit: String = "",
     maxBars: Int = Int.MAX_VALUE,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** 与 items 一一对应的柱顶第二行标注（如电费），为空时保持单行数值 */
+    extraLabels: List<String>? = null
 ) {
     val c = LocalMicarColors.current
     val list = remember(items, maxBars) { items.takeLast(maxBars) }
@@ -472,6 +474,7 @@ fun BarChart(
         EmptyBox("暂无趋势数据", modifier)
         return
     }
+    val hasExtra = extraLabels != null && extraLabels.size == list.size
     val scrollState = rememberScrollState()
     BoxWithConstraints(
         modifier = modifier
@@ -480,7 +483,7 @@ fun BarChart(
             .background(c.surface2)
             .padding(6.dp)
     ) {
-        val minSlot = 46.dp
+        val minSlot = if (hasExtra) 54.dp else 46.dp
         val contentWidth = maxOf(maxWidth, minSlot * list.size)
         // 月份较多时默认滚到最新（最右侧）
         LaunchedEffect(list.size, maxWidth) {
@@ -503,7 +506,7 @@ fun BarChart(
                 val h = size.height
                 val left = 8.dp.toPx()
                 val right = 8.dp.toPx()
-                val top = 18.dp.toPx()
+                val top = (if (hasExtra) 36.dp else 18.dp).toPx()
                 val bottom = 24.dp.toPx()
                 val chartW = (w - left - right).coerceAtLeast(1f)
                 val chartH = (h - top - bottom).coerceAtLeast(1f)
@@ -520,6 +523,12 @@ fun BarChart(
                     color = c.text2.toArgb()
                     textSize = 10.sp.toPx()
                 }
+                val extraPaint = Paint().apply {
+                    isAntiAlias = true
+                    color = c.data.toArgb()
+                    textSize = 9.sp.toPx()
+                }
+                val extraLineH = 12.sp.toPx()
                 for (i in 0..2) {
                     val gy = top + chartH * i / 2f
                     drawLine(c.borderSoft, Offset(left, gy), Offset(w - right, gy), strokeWidth = 1.dp.toPx())
@@ -539,7 +548,17 @@ fun BarChart(
                     drawIntoCanvas { canvas ->
                         val txt = if (value >= 100) String.format(Locale.CHINA, "%.0f", value) else String.format(Locale.CHINA, "%.1f", value)
                         val tw = valuePaint.measureText(txt)
-                        if (tw <= slot) {
+                        val extra = if (hasExtra) extraLabels?.getOrNull(idx) else null
+                        val maxW = slot - 4.dp.toPx()
+                        if (extra != null) {
+                            val ew = extraPaint.measureText(extra)
+                            if (tw <= maxW && ew <= maxW) {
+                                // 主值（电量）在上、电费在下，两行均位于柱顶上方
+                                val extraBaseline = by - 3.dp.toPx()
+                                canvas.nativeCanvas.drawText(extra, cx - ew / 2f, extraBaseline, extraPaint)
+                                canvas.nativeCanvas.drawText(txt, cx - tw / 2f, extraBaseline - extraLineH, valuePaint)
+                            }
+                        } else if (tw <= slot) {
                             canvas.nativeCanvas.drawText(txt, cx - tw / 2f, (by - 3.dp.toPx()).coerceAtLeast(10.sp.toPx()), valuePaint)
                         }
                         val lw = labelPaint.measureText(item.first)
