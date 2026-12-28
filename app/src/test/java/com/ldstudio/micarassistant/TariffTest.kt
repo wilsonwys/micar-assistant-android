@@ -9,7 +9,9 @@ import com.ldstudio.micarassistant.domain.TariffSlot
 import com.ldstudio.micarassistant.domain.formatMinuteOfDay
 import com.ldstudio.micarassistant.domain.formatSlotEnd
 import com.ldstudio.micarassistant.domain.formatTariffPrice
+import com.ldstudio.micarassistant.domain.formatTariffPricePadded
 import com.ldstudio.micarassistant.domain.hasTariffOverlap
+import com.ldstudio.micarassistant.domain.padTariffPriceText
 import com.ldstudio.micarassistant.domain.parseMinuteOfDay
 import com.ldstudio.micarassistant.domain.roundToCents
 import com.ldstudio.micarassistant.domain.sanitizeTariffPriceInput
@@ -282,5 +284,21 @@ class TariffTest {
         val noId = ChargeRecord(chargeId = "", startTime = 1700000000000L, energy = 12.5)
         assertEquals("1700000000000_12.5", ChargeCostCalculator.keyOf(noId))
         assertEquals("cid", ChargeCostCalculator.keyOf(noId.copy(chargeId = "cid")))
+    }
+
+    @Test
+    fun priceDisplayPadsToFourDecimals() {
+        assertEquals("1.0000", formatTariffPricePadded(1.0))
+        assertEquals("0.6153", formatTariffPricePadded(0.6153))
+        assertEquals("0.1000", formatTariffPricePadded(0.1))
+        assertEquals("0.0000", formatTariffPricePadded(0.0))
+        assertEquals("", formatTariffPricePadded(-1.0))
+
+        assertEquals("1.0000", padTariffPriceText("1"))
+        assertEquals("1.2000", padTariffPriceText("1.2"))
+        assertEquals("0.3353", padTariffPriceText("0.3353"))
+        assertEquals("0.0000", padTariffPriceText("0."))
+        assertEquals("", padTariffPriceText(""))
+        assertEquals("1.0000", padTariffPriceText("1."))
     }
 }

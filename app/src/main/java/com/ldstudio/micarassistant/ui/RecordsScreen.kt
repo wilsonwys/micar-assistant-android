@@ -109,7 +109,7 @@ fun RecordsScreen(state: AppUiState, vm: MainViewModel) {
                     }
                 }
                 item {
-                    NoteText("原始记录用于核对与导出备份；普通查看请使用总览、行程等页面。")
+                    NoteText("用于核对与导出，普通查看请回总览或行程页")
                     Spacer(Modifier.height(6.dp))
                 }
             }
@@ -155,7 +155,7 @@ private fun RawRecordCard(rec: RawRecordEntity, expanded: Boolean, privacyMode: 
             // 原始 JSON 含车牌、地址、坐标等未脱敏字段，隐私模式下整体隐藏，避免展开或复制泄露
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "隐私模式已开启：原始记录可能包含车牌、地址、坐标等敏感信息，已隐藏。关闭顶栏眼睛按钮后可查看与复制。",
+                text = "隐私模式已开启，原始记录已隐藏；关闭顶栏眼睛按钮查看。",
                 style = MaterialTheme.typography.bodySmall,
                 color = c.muted
             )

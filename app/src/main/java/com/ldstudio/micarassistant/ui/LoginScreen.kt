@@ -120,7 +120,7 @@ fun LoginScreen(state: AppUiState, vm: MainViewModel) {
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "扫码后请在 App 内确认登录设备；切到小米汽车 App 时本应用会保持会话，请勿从最近任务划掉",
+                            text = "请在 App 内确认登录设备；切换时勿划掉本应用",
                             style = MaterialTheme.typography.bodySmall,
                             color = c.data,
                             textAlign = TextAlign.Center
@@ -182,12 +182,12 @@ fun LoginScreen(state: AppUiState, vm: MainViewModel) {
             Spacer(Modifier.height(6.dp))
             NoteText(AppInfo.DISCLAIMER)
             Spacer(Modifier.height(6.dp))
-            NoteText("详细隐私说明与更新日志可在设置 → 关于与更新日志查看。")
+            NoteText("隐私说明与更新日志见「设置 → 关于与更新日志」")
         }
         Spacer(Modifier.height(12.dp))
         Text("v${AppInfo.VERSION_NAME}", style = MaterialTheme.typography.labelSmall, color = c.muted)
         Spacer(Modifier.height(4.dp))
-        NoteText("遇到登录/同步问题可查看调试信息；导出或分享前会自动脱敏，文件可放心发给开发者排查。")
+        NoteText("登录/同步报错可导出脱敏调试包排查")
         Spacer(Modifier.height(8.dp))
         SecondaryButton(text = "调试信息", onClick = { showDebug = true })
 

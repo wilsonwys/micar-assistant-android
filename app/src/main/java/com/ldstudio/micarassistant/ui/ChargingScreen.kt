@@ -243,7 +243,7 @@ private fun ChargingContent(state: AppUiState, vm: MainViewModel, data: Charging
             }
         }
         item {
-            NoteText("充电记录由小米接口返回，实测仅保留约 5 个月；更早记录可在导入网页版备份后查看。点击记录可设置实际电费，未设置时按「电价设置」估算，统计时实际电费优先。")
+            NoteText("接口仅保留约 5 个月记录；点记录可设实际电费，未设按电价估算（实际优先）。")
             Spacer(Modifier.height(6.dp))
         }
     }
@@ -308,7 +308,7 @@ private fun ChargingContent(state: AppUiState, vm: MainViewModel, data: Charging
                             color = c.danger
                         )
                     }
-                    NoteText("保存后统计优先使用实际电费；清除后回退按分时电价估算。")
+                    NoteText("统计优先用实际电费，清除后回退估算。")
                 }
             },
             confirmButton = {

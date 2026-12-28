@@ -58,8 +58,9 @@ import com.ldstudio.micarassistant.domain.TariffConfig
 import com.ldstudio.micarassistant.domain.TariffSlot
 import com.ldstudio.micarassistant.domain.formatMinuteOfDay
 import com.ldstudio.micarassistant.domain.formatSlotEnd
-import com.ldstudio.micarassistant.domain.formatTariffPrice
+import com.ldstudio.micarassistant.domain.formatTariffPricePadded
 import com.ldstudio.micarassistant.domain.hasTariffOverlap
+import com.ldstudio.micarassistant.domain.padTariffPriceText
 import com.ldstudio.micarassistant.domain.sanitizeTariffPriceInput
 import com.ldstudio.micarassistant.ui.components.MicarCard
 import com.ldstudio.micarassistant.ui.components.NoteText
@@ -106,7 +107,7 @@ fun TariffScreen(state: AppUiState, vm: MainViewModel) {
                 meta = if (slots.isEmpty()) "当前类型未配置" else "当前类型 ${slots.size} 段"
             )
             Spacer(Modifier.height(8.dp))
-            NoteText("为慢充和快充分别设置时段与电价（元/kWh，支持 4 位小数），作为充电记录估算电费的默认值；电费结果精确到分（2 位小数）。点击单条充电记录可设置实际电费，统计时实际电费优先。支持跨天时段：结束时间不晚于开始时间时视为次日（如 22:00-08:00）。")
+            NoteText("慢充/快充分时电价作为估算默认值；实际电费优先，结果精确到分。")
             Spacer(Modifier.height(10.dp))
             SegmentedTabs(
                 tabs = listOf(SegmentItem("慢充"), SegmentItem("快充")),
@@ -124,7 +125,7 @@ fun TariffScreen(state: AppUiState, vm: MainViewModel) {
             SectionTitle(if (isDc) "快充电价时段" else "慢充电价时段", meta = "${slots.size} 条")
             Spacer(Modifier.height(8.dp))
             if (slots.isEmpty()) {
-                NoteText("尚未设置时段，点击下方「＋ 添加时段」新增一条；未配置时该类型充电记录不估算电费。")
+                NoteText("未设置时段，点击下方添加；未配置则不估算电费。")
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     slots.forEachIndexed { idx, slot ->
@@ -179,10 +180,10 @@ fun TariffScreen(state: AppUiState, vm: MainViewModel) {
                 val overlapSlow = hasTariffOverlap(slow)
                 val overlapDc = hasTariffOverlap(dc)
                 error = when {
-                    invalidSlow != null -> "慢充时段 ${formatMinuteOfDay(invalidSlow.startMinute)}-${formatSlotEnd(invalidSlow)} 无效：电价需在 0~100 元/kWh"
-                    invalidDc != null -> "快充时段 ${formatMinuteOfDay(invalidDc.startMinute)}-${formatSlotEnd(invalidDc)} 无效：电价需在 0~100 元/kWh"
-                    overlapSlow -> "慢充时段存在重叠（跨天时段与次日时段重叠也会计入），请调整后再保存"
-                    overlapDc -> "快充时段存在重叠（跨天时段与次日时段重叠也会计入），请调整后再保存"
+                    invalidSlow != null -> "慢充 ${formatMinuteOfDay(invalidSlow.startMinute)}-${formatSlotEnd(invalidSlow)} 电价需在 0~100 元/kWh"
+                    invalidDc != null -> "快充 ${formatMinuteOfDay(invalidDc.startMinute)}-${formatSlotEnd(invalidDc)} 电价需在 0~100 元/kWh"
+                    overlapSlow -> "慢充时段重叠，请调整后再保存"
+                    overlapDc -> "快充时段重叠，请调整后再保存"
                     else -> null
                 }
                 if (error == null) {
@@ -196,7 +197,7 @@ fun TariffScreen(state: AppUiState, vm: MainViewModel) {
             },
             modifier = Modifier.fillMaxWidth()
         )
-        NoteText("时段按 24 小时制（00:00-24:00）；结束时间不晚于开始时间时视为次日，例如 22:00-08:00 表示到次日 08:00（结束选 00:00 即次日 00:00 / 24:00）。电价最多输入 4 位小数，估算电费按 4 位电价计算后精确到 2 位小数。同一类型内时段不应重叠，未覆盖的时段不参与估算。")
+        NoteText("结束不晚于开始视为次日（22:00-08:00）；电价 4 位小数，电费精确到分；时段不可重叠。")
         Spacer(Modifier.height(8.dp))
     }
 
@@ -218,7 +219,7 @@ fun TariffScreen(state: AppUiState, vm: MainViewModel) {
                         if (!p.isStart) {
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                "结束时间不晚于开始时间时视为次日（如 22:00-08:00 为次日 08:00）",
+                                "结束不晚于开始即次日（如 22:00-08:00）",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = c.muted,
                                 textAlign = TextAlign.Center
@@ -273,7 +274,14 @@ private fun TariffSlotRow(
         }
     }
     var priceText by remember(index, slot.startMinute, slot.endMinute) {
-        mutableStateOf(formatTariffPrice(slot.price))
+        mutableStateOf(formatTariffPricePadded(slot.price))
+    }
+    fun commitPriceText() {
+        val padded = padTariffPriceText(priceText)
+        if (padded != priceText) {
+            priceText = padded
+            onPriceChange(padded)
+        }
     }
     Column(
         modifier = Modifier
@@ -311,17 +319,23 @@ private fun TariffSlotRow(
                 onPriceChange(cleaned)
             },
             label = { Text("电价（元/kWh）") },
-            placeholder = { Text("最多 4 位小数，如 0.3353", color = c.muted) },
+            placeholder = { Text("如 1.0000 / 0.3353", color = c.muted) },
             singleLine = true,
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Decimal,
                 imeAction = ImeAction.Done
             ),
-            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+            keyboardActions = KeyboardActions(onDone = {
+                commitPriceText()
+                focusManager.clearFocus()
+            }),
             modifier = Modifier
                 .fillMaxWidth()
                 .bringIntoViewRequester(bringIntoView)
-                .onFocusChanged { focused = it.isFocused },
+                .onFocusChanged { state ->
+                    focused = state.isFocused
+                    if (!state.isFocused) commitPriceText()
+                },
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = c.accent,
                 unfocusedBorderColor = c.border,

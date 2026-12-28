@@ -378,7 +378,7 @@ private fun TripsListTab(state: AppUiState, vm: MainViewModel, data: TripsData) 
             }
         }
         item {
-            NoteText("共 ${filtered.size} 条行程；详情与轨迹由小米接口按最近 365 天保留，更早数据可在导入网页版备份后查看。")
+            NoteText("共 ${filtered.size} 条行程；接口保留最近 365 天，更早可导入备份查看。")
             Spacer(Modifier.height(8.dp))
         }
     }
@@ -659,7 +659,7 @@ private fun TripMapCard(
             (state.settings.amapKey.isBlank() || !state.settings.amapPrivacyAgreed)
         ) {
             Spacer(Modifier.height(6.dp))
-            NoteText("高德官方 SDK 未配置 Key 或未同意隐私合规，已自动使用公开瓦片。")
+            NoteText("未配置高德 Key，已使用公开瓦片。")
         }
         if (state.settings.mapEnabled && state.settings.replayEnabled && canReplay) {
             Spacer(Modifier.height(8.dp))
@@ -1030,9 +1030,9 @@ private fun FootprintTab(state: AppUiState, data: TripsData) {
                     Spacer(Modifier.height(6.dp))
                     NoteText(
                         if (regionLoadFailed) {
-                            "行政区划数据加载失败，请稍后重新进入页面重试。"
+                            "区划数据加载失败，请重新进入重试。"
                         } else {
-                            "按地图缩放依次点亮：全局显示省/直辖市，放大显示市，继续放大显示区/县；颜色由浅到深。"
+                            "随缩放由浅到深点亮省 → 市 → 区县。"
                         }
                     )
                 }

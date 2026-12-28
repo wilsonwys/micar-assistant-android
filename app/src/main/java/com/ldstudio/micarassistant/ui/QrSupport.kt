@@ -90,7 +90,7 @@ fun QrLoginLinkActions(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
-            text = "无法扫码？可在浏览器打开登录链接，或复制链接到其他设备打开",
+            text = "无法扫码？可在浏览器打开登录链接",
             style = MaterialTheme.typography.bodySmall,
             color = c.muted,
             textAlign = TextAlign.Center,
@@ -208,7 +208,7 @@ fun DeviceIdentityDialog(
                 Text("选择登录设备身份", style = MaterialTheme.typography.titleMedium, color = c.text)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "请选择当前登录小米汽车 App 的那台手机，以同一设备身份绑定，避免互相挤下线。若列表未带出，可手动填写抓包得到的 deviceId；留空则沿用上次设备号，不再随机换号。",
+                    "请选择小米汽车 App 当前登录的设备，避免互相挤下线；未带出可手动填 deviceId。",
                     style = MaterialTheme.typography.bodySmall,
                     color = c.muted,
                     textAlign = TextAlign.Center
@@ -349,7 +349,7 @@ fun ManualConfigDialog(
                 Text("手动配置设备身份（非扫码）", style = MaterialTheme.typography.titleMedium, color = c.text)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "非扫码方式需同时填写 deviceId 与 EUI（通过 Reqable 抓 serviceLoginTicketAuth 请求获取）。两项留空并保存则清除配置，沿用上次设备号、不发送 EUI。",
+                    "需填 deviceId 与 EUI（抓包获取）；留空保存则清除配置。",
                     style = MaterialTheme.typography.bodySmall,
                     color = c.muted
                 )

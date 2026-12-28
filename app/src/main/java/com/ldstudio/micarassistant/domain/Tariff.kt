@@ -122,13 +122,24 @@ fun sanitizeTariffPriceInput(raw: String): String {
     return "$intPart.$decPart"
 }
 
-/** 电价文本格式化：保留最多 4 位小数并去掉末尾多余的 0 */
-fun formatTariffPrice(price: Double): String {
+/** 电价文本格式化：固定补齐 4 位小数（如 1 -> 1.0000） */
+fun formatTariffPricePadded(price: Double): String {
     if (!price.isFinite() || price < 0.0) return ""
     val rounded = (price * 10_000.0).roundToLong() / 10_000.0
-    val text = String.format(Locale.US, "%.4f", rounded).trimEnd('0').trimEnd('.')
-    return text.ifEmpty { "0" }
+    return String.format(Locale.US, "%.4f", rounded)
 }
+
+/** 电价文本补齐到 4 位小数；无法解析或为负数时原样返回 */
+fun padTariffPriceText(text: String): String {
+    val value = text.trim().toDoubleOrNull() ?: return text
+    return formatTariffPricePadded(value).ifEmpty { text }
+}
+
+/** 电价文本格式化：保留最多 4 位小数并去掉末尾多余的 0 */
+fun formatTariffPrice(price: Double): String =
+    formatTariffPricePadded(price).trimEnd('0').trimEnd('.').ifEmpty { "0" }.let {
+        if (price.isFinite() && price >= 0.0) it else ""
+    }
 
 /** 电费结果保留到分（2 位小数） */
 fun roundToCents(amount: Double): Double = (amount * 100.0).roundToLong() / 100.0

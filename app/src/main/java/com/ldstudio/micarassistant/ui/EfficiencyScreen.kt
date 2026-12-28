@@ -136,7 +136,7 @@ private fun MonthlyStatsTab(data: EfficiencyData) {
             }
         }
         item {
-            NoteText("月度统计由小米接口保留约 14 个月；更早月份可在导入网页版备份后查看。")
+            NoteText("接口保留约 14 个月；更早可导入网页版备份查看。")
             Spacer(Modifier.height(6.dp))
         }
     }
@@ -157,7 +157,7 @@ private fun ExtremesTab(data: EfficiencyData, privacyMode: Boolean, onOpenTrip: 
                 MicarCard(modifier = Modifier.fillMaxWidth()) {
                     SectionTitle("行程之最", meta = "基于 ${ex.total} 条行程详情")
                     Spacer(Modifier.height(4.dp))
-                    NoteText("最高速度仅统计 ${fmtNum(ex.speedMinKm, 0)} km 以上行程，避免短途 GPS 跳变。")
+                    NoteText("仅统计 ${fmtNum(ex.speedMinKm, 0)} km 以上行程，避免 GPS 跳变")
                     Spacer(Modifier.height(10.dp))
                     ExtremeGroup("里程与时长", listOf("longest", "shortest", "longestTime", "shortestTime"), ex, privacyMode, onOpenTrip)
                     Spacer(Modifier.height(10.dp))
@@ -169,7 +169,7 @@ private fun ExtremesTab(data: EfficiencyData, privacyMode: Boolean, onOpenTrip: 
                 }
             }
             item {
-                NoteText("点击任一卡片可跳转到对应行程，并自动定位当天筛选。")
+                NoteText("点击卡片跳转对应行程并定位当天")
                 Spacer(Modifier.height(6.dp))
             }
         }

@@ -161,9 +161,9 @@ fun SyncProgressContent(
         if (longRun) {
             Text(
                 text = if (eta != null && eta >= 60_000L) {
-                    "数据较多，预计还需几分钟；可切到后台等待，完成后会自动刷新数据"
+                    "数据较多，可切后台等待，完成后自动刷新"
                 } else {
-                    "同步耗时稍长，可切到后台等待，完成后会自动刷新数据"
+                    "可切后台等待，完成后自动刷新"
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = c.accent

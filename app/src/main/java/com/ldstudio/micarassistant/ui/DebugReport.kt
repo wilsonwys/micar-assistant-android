@@ -151,8 +151,8 @@ fun DebugInfoDialog(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    if (showSnapshot) "包含车辆状态 iid、统计字段与行程详情字段，用于核对指标口径；导出 ZIP 时会再次脱敏车牌、地址、坐标、手机号等敏感信息。"
-                    else "token 等敏感字段已脱敏（最近异常 ${diagErrors.size} 条）。本地日志仅保留最近 3 天（容量有上限）；可复制/分享文本，或导出 ZIP：包含问题速览、调试报告、同步进度与游标、接口请求/限流追踪、字段快照、最近日志与异常堆栈，导出前会再次自动脱敏，可放心发给开发者定位问题。",
+                    if (showSnapshot) "字段快照用于核对指标口径；导出 ZIP 时自动脱敏敏感信息。"
+                    else "敏感字段已脱敏（最近异常 ${diagErrors.size} 条）；日志仅留最近 3 天。可复制分享或导出脱敏 ZIP。",
                     style = MaterialTheme.typography.bodySmall,
                     color = c.muted
                 )

@@ -82,35 +82,35 @@ fun PrivacyAssuranceCard(
             AssuranceRow(
                 badge = "本机",
                 title = "数据本地离线保存",
-                desc = "车辆、行程、轨迹、充电与统计只保存在本机应用私有目录，不上传云端或第三方服务器；无统计/广告 SDK，系统自动备份已关闭。"
+                desc = "数据仅存本机私有目录，不上传云端；无统计/广告 SDK，备份已关闭。"
             )
             AssuranceRow(
                 badge = "加密",
                 title = "登录凭据加密存储",
-                desc = "小米账号凭据由 Android Keystore AES-GCM 加密，仅用于本机直连小米接口同步；不写入备份文件、日志或调试包。"
+                desc = "凭据用 Android Keystore AES-GCM 加密，仅本机同步使用，不入备份与日志。"
             )
             AssuranceRow(
                 badge = "脱敏",
                 title = "一键隐私模式",
-                desc = "顶栏眼睛按钮可随时脱敏车牌与地址（如 皖A******、省市区****），仅影响界面显示，不改动本地数据与备份。"
+                desc = "顶栏眼睛按钮一键脱敏车牌与地址，仅改显示，不动数据。"
             )
             AssuranceRow(
                 badge = "调试",
                 title = "调试信息导出前自动脱敏",
-                desc = "调试 ZIP 打包前会把 token/cookie 仅保留长度、车牌保留前两位，手机号、身份证号、地址、坐标、VIN、高德 Key 等替换为 ****；本地日志仅保留最近 ${Constants.DIAG_RETENTION_DAYS} 天且有容量上限。可放心发给开发者定位问题。"
+                desc = "导出前脱敏 token、车牌、手机号、地址、坐标、VIN 等；日志仅留最近 ${Constants.DIAG_RETENTION_DAYS} 天。"
             )
         }
         if (showDebugNote) {
             Spacer(Modifier.height(8.dp))
-            NoteText("遇到报错时可在「同步设置 → 调试信息」导出或分享 ZIP；文件仅在本机生成，导出时再次自动脱敏。")
+            NoteText("报错可在「同步设置 → 调试信息」导出脱敏 ZIP。")
         }
         if (showBackupTip) {
             Spacer(Modifier.height(8.dp))
-            NoteText("卸载 App 会同时清除本地数据与日志，建议提前在设置中导出备份。")
+            NoteText("卸载会清除本地数据与日志，请先导出备份。")
         }
         Spacer(Modifier.height(2.dp))
         Text(
-            text = "如仍担心包含不希望分享的内容，可先自行打开 ZIP 检查后再发送。",
+            text = "不放心可先打开 ZIP 检查后再发送。",
             style = MaterialTheme.typography.labelSmall,
             color = c.muted
         )

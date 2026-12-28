@@ -150,9 +150,9 @@ fun StatusScreen(state: AppUiState, vm: MainViewModel) {
             )
         )
 
-        NoteText("状态颜色：绿色=已锁车/已关闭，橙色=已解锁/已打开/已开启；橙色数字为实时数据，黑色为档位与时间等中性信息。")
+        NoteText("绿色=已锁车/关闭，橙色=已解锁/打开或实时数据")
         Spacer(Modifier.height(4.dp))
-        NoteText("字段来自 refreshResults 的 iids 数组，每次同步刷新一次；仅展示含义已确认且有值的状态，可在设置页「调试信息」导出 iid 原始数据核对。")
+        NoteText("字段来自同步的 iids，仅展示已确认状态；可在「调试信息」导出原始数据核对。")
         Spacer(Modifier.height(4.dp))
     }
 }

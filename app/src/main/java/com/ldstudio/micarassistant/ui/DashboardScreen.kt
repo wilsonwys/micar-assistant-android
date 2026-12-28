@@ -52,7 +52,7 @@ fun DashboardScreen(state: AppUiState, vm: MainViewModel, onOpenSettings: () -> 
     ) {
         if (!state.bound) {
             ErrorBanner(
-                message = "当前未登录，仅可查看本地历史数据；重新扫码后可继续同步新数据。",
+                message = "未登录仅查看本地数据，扫码后可继续同步",
                 onRetry = onOpenSettings,
                 actionText = "去设置"
             )
@@ -141,7 +141,10 @@ private fun DashboardContent(data: DashboardData, state: AppUiState, privacyMode
                 )
             )
             Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
                 Text(
                     "辅助驾驶",
                     style = MaterialTheme.typography.labelSmall,
@@ -230,16 +233,13 @@ private fun DashboardContent(data: DashboardData, state: AppUiState, privacyMode
         Spacer(Modifier.height(6.dp))
         val points = data.mileage.points
         val note = if (points.isNotEmpty()) {
-            val last = points.last().second
-            val tail = data.mileage.tail
             buildString {
-                append("按日累加月度统计的每日里程（${points.first().first} 至 ${data.mileage.statsThrough ?: points.last().first}）")
-                if (tail != null && data.mileage.current != null) {
-                    append("，累计 ${fmtNum(last, 0)} km；当月月报未生成，末段虚线按实时总里程 ${fmtNum(data.mileage.current, 0)} km 衔接（差额 ${fmtNum(data.mileage.current - last, 0)} km 为当月尚未汇总的里程）")
+                append("双指缩放、拖动查看每日累计")
+                if (data.mileage.tail != null && data.mileage.current != null) {
+                    append("；当月未汇总，末段按实时里程 ${fmtNum(data.mileage.current, 0)} km 衔接")
                 }
-                append("。双指缩放、左右拖动查看，点击或单指滑动查看每日累计。")
             }
-        } else "同步月度统计后即可生成累计里程曲线。"
+        } else "同步月度统计后生成累计里程曲线"
         NoteText(note)
     }
 

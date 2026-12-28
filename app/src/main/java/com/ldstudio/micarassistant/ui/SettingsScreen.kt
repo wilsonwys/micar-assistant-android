@@ -168,9 +168,9 @@ fun SettingsScreen(
             Spacer(Modifier.height(8.dp))
             NoteText(
                 if (state.bound) {
-                    "凭据使用 Android Keystore AES-GCM 加密后保存在本机，不进入备份文件、日志或 git。其他端重新扫码可能顶替 passToken，失效时在此重新绑定。"
+                    "凭据本机加密保存，不进入备份与日志；其他端扫码可能顶替登录态。"
                 } else {
-                    "当前未登录：本地历史数据仍可正常查看；重新扫码绑定后可继续同步新数据。凭据使用 Android Keystore AES-GCM 加密存储，不进入备份文件、日志或 git。"
+                    "未登录也可查看本地数据，扫码后恢复同步；凭据仅本机加密保存。"
                 }
             )
             Spacer(Modifier.height(10.dp))
@@ -194,11 +194,7 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(6.dp))
-            NoteText(
-                "扫码成功后优先列出常用设备供选择；留空沿用上次设备号，仅首次无历史设备号时自动生成。" +
-                    "非扫码手动配置需填写 deviceId 与 EUI；遇到登录、同步或其他功能报错时，可在「调试信息」中导出或分享脱敏调试 ZIP" +
-                    "（含问题速览、同步进度与游标、接口限流追踪、字段快照、最近 3 天本地日志与异常堆栈；导出前自动脱敏）。"
-            )
+            NoteText("扫码后选择常用设备；留空沿用上次设备号。手动配置需填 deviceId 与 EUI，报错可在「调试信息」导出脱敏 ZIP。")
         }
 
         // 同步
@@ -240,7 +236,7 @@ fun SettingsScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("自动同步", style = MaterialTheme.typography.titleMedium, color = c.text)
-                    NoteText("使用 WorkManager 周期同步，系统省电策略下可能延后")
+                    NoteText("周期同步，省电策略下可能延后")
                 }
                 Switch(
                     checked = settings.autoSyncEnabled,
@@ -279,10 +275,7 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(6.dp))
-            NoteText(
-                "同步默认按请求间隔节流，每累计一批请求会主动暂停片刻；遇到接口限流会逐步降低请求频率并等待后自动重试。" +
-                    "数据较多时顶部会显示阶段进度与预计剩余时间，可切到后台等待，完成后自动刷新。"
-            )
+            NoteText("请求自动节流、限流后等待重试；进度可切后台等待。")
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SecondaryButton(
@@ -368,7 +361,7 @@ fun SettingsScreen(
         MicarCard(modifier = Modifier.fillMaxWidth()) {
             SectionTitle("备份与数据")
             Spacer(Modifier.height(8.dp))
-            NoteText("导出为与网页版兼容的 JSON 并压缩为 zip；可输入解压密码使用 AES-256 加密（留空则仅压缩不加密）。导入支持 zip（加密包会提示输入密码）与旧版 JSON，按 (source, biz_key) 幂等合并。")
+            NoteText("导出兼容网页版的 zip（可选密码加密）；导入支持 zip 与旧版 JSON，按记录去重合并。")
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SecondaryButton(
@@ -417,7 +410,7 @@ fun SettingsScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("显示地图", style = MaterialTheme.typography.titleMedium, color = c.text)
-                    NoteText("关闭后行程与足迹页不显示地图")
+                    NoteText("关闭后不显示行程与足迹地图")
                 }
                 Switch(
                     checked = settings.mapEnabled,
@@ -441,7 +434,7 @@ fun SettingsScreen(
             }
             Spacer(Modifier.height(8.dp))
             if (settings.mapProvider == "amap") {
-                NoteText("官方 SDK 需要在高德开放平台创建 Android 平台 Key，并绑定下方包名与 SHA1。Key 只保存在本机设置中。")
+                NoteText("需创建高德 Android Key 并绑定下方包名与 SHA1；Key 仅存本机。")
                 Spacer(Modifier.height(6.dp))
                 InfoCard("包名", context.packageName, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(6.dp))
@@ -479,7 +472,7 @@ fun SettingsScreen(
                     Spacer(Modifier.height(1.dp))
                     Column(modifier = Modifier.weight(1f).padding(start = 8.dp)) {
                         Text("同意高德 SDK 隐私合规声明", style = MaterialTheme.typography.bodyMedium, color = c.text)
-                        NoteText("启用官方 SDK 前需同意高德地图 SDK 的隐私政策；不同意则继续使用公开瓦片。")
+                        NoteText("启用前需同意高德 SDK 隐私声明，否则用公开瓦片。")
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -504,7 +497,7 @@ fun SettingsScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("轨迹回放", style = MaterialTheme.typography.titleMedium, color = c.text)
-                    NoteText("在地图上沿轨迹逐点回放选中行程")
+                    NoteText("沿轨迹逐点回放选中行程")
                 }
                 Switch(
                     checked = settings.replayEnabled,
@@ -570,7 +563,7 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(6.dp))
-            NoteText("通过系统分享面板发送当前安装包，文件名为「米车助手-v${AppInfo.VERSION_NAME}.apk」。")
+            NoteText("系统分享当前安装包：米车助手-v${AppInfo.VERSION_NAME}.apk")
         }
 
         MicarCard(modifier = Modifier.fillMaxWidth()) {
@@ -594,7 +587,7 @@ fun SettingsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "将删除全部已同步的原始记录、车辆快照与同步游标，保留小米账号绑定。此操作不可恢复，建议先导出备份。",
+                        "将清除全部本地同步数据与游标，保留账号绑定；不可恢复，建议先导出备份。",
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.text2
                     )
@@ -758,7 +751,7 @@ fun SettingsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "备份 JSON 会压缩为 zip 文件。设置解压密码后使用 AES-256 加密，导入时需要输入同一密码；留空则仅普通压缩、不加密。",
+                        "压缩为 zip，可设解压密码（AES-256）；留空不加密。",
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.text2
                     )
@@ -779,7 +772,7 @@ fun SettingsScreen(
                             unfocusedLabelColor = c.muted
                         )
                     )
-                    NoteText("留空导出后不可再设置密码；如已填写请牢记，忘记密码将无法导入该备份。")
+                    NoteText("密码遗忘无法恢复导入，请牢记")
                 }
             },
             confirmButton = {
@@ -810,7 +803,7 @@ fun SettingsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "该备份压缩包已加密，请输入导出时设置的解压密码。",
+                        "请输入导出时设置的解压密码",
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.text2
                     )

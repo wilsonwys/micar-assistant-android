@@ -144,7 +144,7 @@ fun AppIconSection(vm: MainViewModel, current: String) {
             }
         }
         Spacer(Modifier.height(8.dp))
-        NoteText("「新图标 / 老图标」切换桌面与应用抽屉图标；点「＋」可从相册选择图片作为自定义图标（居中裁切为正方形，以带该图标的桌面快捷方式呈现）。确认后重启应用生效。")
+        NoteText("新/老图标切换桌面与抽屉图标；点「＋」选图作自定义桌面图标。确认后重启生效。")
     }
 
     val target = pending
@@ -188,7 +188,7 @@ fun AppIconSection(vm: MainViewModel, current: String) {
                         when (target.key) {
                             AppIconManager.NEW -> "将启用流线光带新图标，确认后重启应用生效。"
                             AppIconManager.OLD -> "将恢复此前的老图标，确认后重启应用生效。"
-                            else -> "自定义图片将生成带该图标的桌面快捷方式；受 Android 系统限制，应用抽屉图标仍沿用新图标。确认后重启应用生效。"
+                            else -> "自定义图片生成桌面快捷方式，抽屉图标仍为新图标。确认后重启生效。"
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.text2,
