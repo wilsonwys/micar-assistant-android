@@ -25,6 +25,15 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.41",
+            commit = "PENDING",
+            date = "2026-12-28",
+            changes = listOf(
+                "修复点击右上角设置崩溃：设置页与图标选择改用位图资源显示新图标，避免 Compose 解析自适应图标 XML 失败",
+                "月度统计卡片改为紧凑两行布局：第一行活跃天数、总耗电、单次最远，第二行平均能耗、最佳能耗，行间距与其他卡片一致"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.40",
             commit = "9a32a66",
             date = "2026-12-28",

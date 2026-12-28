@@ -543,7 +543,7 @@ fun SettingsScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Image(
-                        painter = painterResource(R.mipmap.ic_launcher_new),
+                        painter = painterResource(R.drawable.ic_launcher_new_preview),
                         contentDescription = null,
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop

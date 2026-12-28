@@ -42,8 +42,7 @@ import com.ldstudio.micarassistant.domain.PrivacyMask
 import com.ldstudio.micarassistant.ui.components.BarChart
 import com.ldstudio.micarassistant.ui.components.EmptyBox
 import com.ldstudio.micarassistant.ui.components.ErrorBanner
-import com.ldstudio.micarassistant.ui.components.InfoGrid
-import com.ldstudio.micarassistant.ui.components.InfoItem
+import com.ldstudio.micarassistant.ui.components.InfoCard
 import com.ldstudio.micarassistant.ui.components.InfoTone
 import com.ldstudio.micarassistant.ui.components.ListCard
 import com.ldstudio.micarassistant.ui.components.ListMaxHeight
@@ -289,14 +288,58 @@ private fun MonthCard(m: MonthStats) {
             )
         }
         Spacer(Modifier.height(8.dp))
-        InfoGrid(
-            listOf(
-                InfoItem("活跃天数", fmtNum(m.availDays, 0), unit = "天", tone = InfoTone.Data),
-                InfoItem("平均能耗", fmtNum(m.avgEnergyConsumption, 1), unit = "kWh/100km", tone = InfoTone.Data),
-                InfoItem("最佳能耗", fmtNum(m.bestEnergyConsumption, 1), unit = "kWh/100km", tone = InfoTone.Data),
-                InfoItem("总耗电", fmtNum(m.totalEnergyConsumption, 1), unit = "kWh", tone = InfoTone.Data),
-                InfoItem("单次最远", fmtNum(m.maxTripMileage, 1), unit = "km", tone = InfoTone.Data)
-            )
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                MonthStatCard(
+                    label = "活跃天数",
+                    value = fmtNum(m.availDays, 0),
+                    unit = "天",
+                    modifier = Modifier.weight(1f).fillMaxHeight()
+                )
+                MonthStatCard(
+                    label = "总耗电",
+                    value = fmtNum(m.totalEnergyConsumption, 1),
+                    unit = "kWh",
+                    modifier = Modifier.weight(1f).fillMaxHeight()
+                )
+                MonthStatCard(
+                    label = "单次最远",
+                    value = fmtNum(m.maxTripMileage, 1),
+                    unit = "km",
+                    modifier = Modifier.weight(1f).fillMaxHeight()
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                MonthStatCard(
+                    label = "平均能耗",
+                    value = fmtNum(m.avgEnergyConsumption, 1),
+                    unit = "kWh/100km",
+                    modifier = Modifier.weight(1f).fillMaxHeight()
+                )
+                MonthStatCard(
+                    label = "最佳能耗",
+                    value = fmtNum(m.bestEnergyConsumption, 1),
+                    unit = "kWh/100km",
+                    modifier = Modifier.weight(1f).fillMaxHeight()
+                )
+            }
+        }
     }
+}
+
+@Composable
+private fun MonthStatCard(label: String, value: String, unit: String, modifier: Modifier = Modifier) {
+    InfoCard(
+        label = label,
+        value = value,
+        unit = unit,
+        tone = InfoTone.Data,
+        modifier = modifier
+    )
 }

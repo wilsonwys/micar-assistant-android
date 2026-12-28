@@ -99,7 +99,7 @@ fun AppIconSection(vm: MainViewModel, current: String) {
                 onClick = { pending = PendingIcon(AppIconManager.NEW, null) }
             ) {
                 Image(
-                    painter = painterResource(R.mipmap.ic_launcher_new),
+                    painter = painterResource(R.drawable.ic_launcher_new_preview),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -168,7 +168,7 @@ fun AppIconSection(vm: MainViewModel, current: String) {
                     ) {
                         when (target.key) {
                             AppIconManager.NEW -> Image(
-                                painter = painterResource(R.mipmap.ic_launcher_new),
+                                painter = painterResource(R.drawable.ic_launcher_new_preview),
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
