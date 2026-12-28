@@ -212,7 +212,7 @@ class DataRepository(
     suspend fun countBySource(source: String): Int =
         if (source.isBlank()) rawDao.countAll() else rawDao.countBySource(source)
 
-    suspend fun exportJson(): String {
+    suspend fun exportJson(settings: JsonObject? = null): String {
         val rows = rawDao.all()
         val root = buildJsonObject {
             put("exportedAt", Instant.now().toString())
@@ -230,6 +230,7 @@ class DataRepository(
                     })
                 }
             })
+            if (settings != null) put("settings", settings)
         }
         return root.toString()
     }
@@ -242,7 +243,8 @@ class DataRepository(
             is JsonArray -> root.toList()
             else -> emptyList()
         }
-        if (records.isEmpty()) return ImportResult(message = "未找到 records 记录数组")
+        val hasSettings = root is JsonObject && root["settings"] is JsonObject
+        if (records.isEmpty() && !hasSettings) return ImportResult(message = "未找到 records 记录数组")
         var imported = 0
         var failed = 0
         val now = System.currentTimeMillis()

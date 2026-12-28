@@ -15,6 +15,8 @@ import com.ldstudio.micarassistant.domain.TariffConfig
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 
 private val Context.micarDataStore: DataStore<Preferences> by preferencesDataStore(name = "micar_settings")
 
@@ -136,5 +138,33 @@ class SettingsRepository(private val context: Context) {
     }
     suspend fun setAppIcon(value: String) = context.micarDataStore.edit {
         it[Keys.appIcon] = AppIconManager.normalize(value)
+    }
+
+    /** 导出全部本地用户设置为备份 JSON 的 settings 节点 */
+    suspend fun exportBackupJson(): JsonObject = SettingsBackup.encode(current())
+
+    /** 从备份 JSON 文本恢复本地设置；没有 settings 节点或解析失败时返回 false */
+    suspend fun importBackupJson(text: String): Boolean {
+        val root = runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: return false
+        val next = SettingsBackup.decode(root, current()) ?: return false
+        context.micarDataStore.edit { p ->
+            p[Keys.theme] = next.theme
+            p[Keys.mapEnabled] = next.mapEnabled
+            p[Keys.mapProvider] = next.mapProvider
+            p[Keys.amapKey] = next.amapKey
+            p[Keys.amapPrivacyAgreed] = next.amapPrivacyAgreed
+            p[Keys.replayEnabled] = next.replayEnabled
+            p[Keys.autoSyncEnabled] = next.autoSyncEnabled
+            p[Keys.syncIntervalMinutes] = next.syncIntervalMinutes
+            p[Keys.selectedVid] = next.selectedVid
+            p[Keys.loginDeviceId] = next.loginDeviceId
+            p[Keys.loginEui] = next.loginEui
+            p[Keys.lastLoginDeviceId] = next.lastLoginDeviceId
+            p[Keys.privacyMode] = next.privacyMode
+            p[Keys.tariff] = TariffCodec.encode(next.tariff)
+            p[Keys.actualFees] = ChargeFeeCodec.encode(next.actualFees)
+            p[Keys.appIcon] = AppIconManager.normalize(next.appIcon)
+        }
+        return true
     }
 }

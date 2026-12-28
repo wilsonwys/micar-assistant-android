@@ -2,7 +2,6 @@ package com.ldstudio.micarassistant.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
@@ -44,8 +43,6 @@ import com.ldstudio.micarassistant.domain.PrivacyMask
 import com.ldstudio.micarassistant.ui.components.BarChart
 import com.ldstudio.micarassistant.ui.components.EmptyBox
 import com.ldstudio.micarassistant.ui.components.ErrorBanner
-import com.ldstudio.micarassistant.ui.components.InfoCard
-import com.ldstudio.micarassistant.ui.components.InfoTone
 import com.ldstudio.micarassistant.ui.components.ListCard
 import com.ldstudio.micarassistant.ui.components.ListMaxHeight
 import com.ldstudio.micarassistant.ui.components.LoadingBox
@@ -290,69 +287,117 @@ private fun MonthCard(m: MonthStats) {
             )
         }
         Spacer(Modifier.height(8.dp))
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            val columnWidth = (maxWidth - 16.dp) / 3
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    MonthStatCard(
-                        label = "活跃天数",
-                        value = fmtNum(m.availDays, 0),
-                        unit = "天",
-                        modifier = Modifier.weight(1f).fillMaxHeight()
-                    )
-                    MonthStatCard(
-                        label = "总耗电",
-                        value = fmtNum(m.totalEnergyConsumption, 1),
-                        unit = "kWh",
-                        modifier = Modifier.weight(1f).fillMaxHeight()
-                    )
-                    MonthStatCard(
-                        label = "单次最远",
-                        value = fmtNum(m.maxTripMileage, 1),
-                        unit = "km",
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        alignEnd = true
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    MonthStatCard(
-                        label = "平均能耗",
-                        value = fmtNum(m.avgEnergyConsumption, 1),
-                        unit = "kWh/100km",
-                        modifier = Modifier.width(columnWidth).fillMaxHeight()
-                    )
-                    MonthStatCard(
-                        label = "最佳能耗",
-                        value = fmtNum(m.bestEnergyConsumption, 1),
-                        unit = "kWh/100km",
-                        modifier = Modifier.weight(1f).fillMaxHeight()
-                    )
-                }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                MonthStatCard(
+                    label = "活跃天数",
+                    value = fmtNum(m.availDays, 0),
+                    unit = "天",
+                    modifier = Modifier.weight(1f).fillMaxHeight()
+                )
+                MonthStatCard(
+                    label = "总耗电",
+                    value = fmtNum(m.totalEnergyConsumption, 1),
+                    unit = "kWh",
+                    modifier = Modifier.weight(1f).fillMaxHeight()
+                )
+                MonthStatCard(
+                    label = "单次最远",
+                    value = fmtNum(m.maxTripMileage, 1),
+                    unit = "km",
+                    modifier = Modifier.weight(1f).fillMaxHeight()
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                MonthStatCard(
+                    label = "平均能耗",
+                    value = fmtNum(m.avgEnergyConsumption, 1),
+                    unit = "kWh/100km",
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    stackUnit = true
+                )
+                MonthStatCard(
+                    label = "最佳能耗",
+                    value = fmtNum(m.bestEnergyConsumption, 1),
+                    unit = "kWh/100km",
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    stackUnit = true
+                )
+                Spacer(Modifier.weight(1f))
             }
         }
     }
 }
 
+/** 月度指标小卡片：严格三列网格内居中显示，长单位（kWh/100km）换行保证数值完整 */
 @Composable
 private fun MonthStatCard(
     label: String,
     value: String,
     unit: String,
     modifier: Modifier = Modifier,
-    alignEnd: Boolean = false
+    stackUnit: Boolean = false
 ) {
-    InfoCard(
-        label = label,
-        value = value,
-        unit = unit,
-        tone = InfoTone.Data,
-        modifier = modifier,
-        contentAlignment = if (alignEnd) Alignment.End else Alignment.Start
-    )
+    val c = LocalMicarColors.current
+    Column(
+        modifier = modifier
+            .clip(PanelShape)
+            .background(c.surface2)
+            .heightIn(min = 58.dp)
+            .padding(horizontal = 8.dp, vertical = 9.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = c.muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(Modifier.height(3.dp))
+        if (stackUnit) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium,
+                color = c.data,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(1.dp))
+            Text(
+                text = unit,
+                style = MaterialTheme.typography.labelSmall,
+                color = c.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        } else {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = c.data,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (unit.isNotBlank()) {
+                    Spacer(Modifier.width(2.dp))
+                    Text(
+                        text = unit,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.muted,
+                        maxLines = 1,
+                        modifier = Modifier.padding(bottom = 2.dp)
+                    )
+                }
+            }
+        }
+    }
 }

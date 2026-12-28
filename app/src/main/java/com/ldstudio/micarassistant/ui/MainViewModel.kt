@@ -705,7 +705,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
                 val app = getApplication<Application>()
-                val text = repo.exportJson()
+                val text = repo.exportJson(settingsRepo.exportBackupJson())
                 val bytes = BackupArchive.pack(text, password)
                 app.contentResolver.openOutputStream(uri)?.use { out ->
                     out.write(bytes)
@@ -740,18 +740,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val bytes = app.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                     ?: throw IllegalStateException("无法读取文件")
                 val text = BackupArchive.unpack(bytes, password)
-                repo.importJson(text)
-            }.onSuccess { res ->
+                val res = repo.importJson(text)
+                val settingsRestored = settingsRepo.importBackupJson(text)
+                Triple(res, settingsRestored, settingsRepo.current())
+            }.onSuccess { (res, settingsRestored, restoredSettings) ->
                 pendingImportUri = null
                 _state.update {
                     it.copy(
+                        settings = restoredSettings,
                         busyMessage = null,
                         importPasswordPrompt = false,
                         importPasswordError = null
                     )
                 }
-                Diag.log("BACKUP", "import done ${res.message}")
-                toast(res.message)
+                val msg = buildString {
+                    if (res.imported > 0 || res.failed > 0) append(res.message)
+                    if (settingsRestored) {
+                        if (isNotEmpty()) append("，")
+                        append("已恢复本地设置")
+                    }
+                    if (isEmpty()) append(res.message)
+                }
+                Diag.log("BACKUP", "import done ${res.message} settingsRestored=$settingsRestored")
+                toast(msg)
                 reloadAllLoaded()
                 // 若本地此前无数据但已导入，刷新离线数据状态
                 if (res.imported > 0) {

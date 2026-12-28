@@ -361,7 +361,7 @@ fun SettingsScreen(
         MicarCard(modifier = Modifier.fillMaxWidth()) {
             SectionTitle("备份与数据")
             Spacer(Modifier.height(8.dp))
-            NoteText("导出兼容网页版的 zip（可选密码加密）；导入支持 zip 与旧版 JSON，按记录去重合并。")
+            NoteText("导出 zip（可选密码加密），含全部记录与本地设置（电价、实际电费、图标等，不含登录凭据）；导入按记录去重合并并恢复设置。")
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SecondaryButton(
@@ -751,7 +751,7 @@ fun SettingsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "压缩为 zip，可设解压密码（AES-256）；留空不加密。",
+                        "压缩为 zip，含全部记录与本地设置（不含登录凭据）；可设解压密码（AES-256），留空不加密。",
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.text2
                     )

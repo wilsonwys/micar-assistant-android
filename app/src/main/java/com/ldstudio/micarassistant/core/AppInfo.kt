@@ -19,11 +19,21 @@ object AppInfo {
 
     const val FEATURE_SUMMARY = "主要功能：扫码绑定与同步、总览与里程曲线、行程轨迹与足迹地图、充电分时电价与电费估算、能效统计、实时车况、备份导入导出与脱敏调试包。"
 
-    const val PRIVACY = "数据与凭据仅存本机，凭据用 Android Keystore AES-GCM 加密，系统备份已关闭；无广告、统计 SDK 或云端账号。顶栏眼睛按钮一键脱敏车牌与地址，调试包导出前自动二次脱敏；日志仅留最近 3 天。卸载会清除数据，请先导出备份。"
+    const val PRIVACY = "数据与凭据仅存本机，凭据用 Android Keystore AES-GCM 加密，系统备份已关闭；无广告、统计 SDK 或云端账号。顶栏眼睛按钮一键脱敏车牌与地址，调试包导出前自动二次脱敏；日志仅留最近 3 天。手动备份包含本地记录与全部设置（电价、实际电费、图标等，不含登录凭据）；卸载会清除数据，请先导出备份。"
 
     const val DISCLAIMER = "非官方个人工具，与小米公司无关；接口非公开，可能变更或失效，风险自负。当前仅读取数据，不含控车操作。"
 
     val changelog: List<ChangelogEntry> = listOf(
+        ChangelogEntry(
+            version = "1.0.43",
+            commit = "PENDING",
+            date = "2026-12-28",
+            changes = listOf(
+                "月度统计卡片改为严格三列均分并居中显示，长单位换行避免数值被截断，最佳能耗与总耗电同列对齐",
+                "备份导出/导入纳入全部本地用户设置：外观、地图、同步、车辆选择、分时电价、充电实际电费、应用图标与登录设备配置（不含登录凭据）",
+                "图标1更新为车身居中三分之二版新图标"
+            )
+        ),
         ChangelogEntry(
             version = "1.0.42",
             commit = "1f02d6d",
