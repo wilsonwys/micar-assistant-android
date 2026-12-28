@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.41",
-            commit = "PENDING",
+            commit = "e9699d0",
             date = "2026-12-28",
             changes = listOf(
                 "修复点击右上角设置崩溃：设置页与图标选择改用位图资源显示新图标，避免 Compose 解析自适应图标 XML 失败",
