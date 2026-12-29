@@ -37,6 +37,7 @@ class SyncCursorRepairTest {
         assertTrue(repaired.pendingTrips.isEmpty())
         assertTrue(repaired.emptyDays.isEmpty())
         assertTrue(repaired.skippedTrips.isEmpty())
+        assertTrue(repaired.tripRetryAt.isEmpty())
         assertTrue(repaired.tripAttempts.isEmpty())
         assertEquals(120, repaired.records)
         assertEquals("v1", repaired.vid)

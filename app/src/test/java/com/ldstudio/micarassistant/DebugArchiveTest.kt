@@ -109,14 +109,15 @@ class DebugArchiveTest {
             pendingTrips = listOf("trip_1234567890", "trip_0987654321"),
             emptyDays = listOf("2026-12-01"),
             tripAttempts = mapOf("trip_1234567890" to 2),
-            skippedTrips = mapOf("trip_0987654321" to 123L),
+            tripRetryAt = mapOf("trip_0987654321" to 1_700_000_000_000L),
             lastError = "接口繁忙"
         )
         val ctext = DebugArchive.cursorText(cursor)
         assertTrue(ctext.contains("阶段: details"))
         assertTrue(ctext.contains("已归档记录: 655"))
         assertTrue(ctext.contains("待补行程: 2 条"))
-        assertTrue(ctext.contains("冷却跳过: 1 条"))
+        assertTrue(ctext.contains("退避重试: 1 条"))
+        assertFalse(ctext.contains("冷却跳过"))
         assertTrue(ctext.contains("2026-12-01"))
         assertTrue(ctext.contains("接口繁忙"))
         assertFalse(ctext.contains("trip_1234567890"))

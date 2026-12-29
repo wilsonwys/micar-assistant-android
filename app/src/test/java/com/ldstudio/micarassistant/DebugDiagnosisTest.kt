@@ -26,6 +26,7 @@ class DebugDiagnosisTest {
             pendingTrips = listOf("trip_abcdef123456"),
             detailTotal = 12,
             tripAttempts = mapOf("trip_x" to 2),
+            tripRetryAt = mapOf("trip_abcdef123456" to 1_798_000_060_000L),
             skippedTrips = mapOf("trip_y" to 1700000000000L),
             emptyDays = listOf("20261201"),
             repairVersion = CURSOR_REPAIR_VERSION,
@@ -71,7 +72,9 @@ class DebugDiagnosisTest {
         assertTrue(text.contains("批量阈值 15 次/批"))
         assertTrue(text.contains("当前文件: 2 个 / 共 20 KB"))
         assertTrue(text.contains("还有 1 条行程待补详情/轨迹"))
-        assertTrue(text.contains("有 1 条行程连续失败进入冷却"))
+        assertTrue(text.contains("最近将在"))
+        assertTrue(text.contains("有 1 条旧版冷却跳过行程"))
+        assertFalse(text.contains("24 小时"))
         assertTrue(text.contains("触发接口限流/繁忙 2 次"))
         assertTrue(text.contains("检测到上次未捕获异常"))
         assertTrue(text.contains("最近记录了 2 条功能异常"))

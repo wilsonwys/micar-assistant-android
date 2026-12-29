@@ -128,19 +128,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
+            var prevCompleted = false
             syncEngine.state.collectLatest { s ->
                 _state.update { it.copy(syncState = s) }
+                val justCompleted = s.completed && !prevCompleted
+                prevCompleted = s.completed
+                // 后台 Worker 完成同步时自动刷新已加载页面（手动同步由 syncNow 自身刷新）
+                if (justCompleted && syncJob?.isActive != true) {
+                    viewModelScope.launch(Dispatchers.IO) { reloadAllLoaded() }
+                }
             }
         }
         viewModelScope.launch(Dispatchers.IO) {
             val bound = syncEngine.hasAuth()
             val hasLocal = runCatching { repo.countAll() > 0 }.getOrDefault(false)
             _state.update { it.copy(bound = bound, hasLocalData = hasLocal, bootLoading = false) }
-            // 上次手动同步被断网/杀进程打断，或从旧版升级遗留未修复游标：挂后台任务自动续跑补全
-            val pending = bound && runCatching { syncEngine.hasPendingWork() }.getOrDefault(false)
-            if (pending) {
-                runCatching { SyncScheduler.enqueueBackfill(getApplication<Application>()) }
-                    .onFailure { Diag.error("SYNC", "自动续跑入队失败", it) }
+            if (bound) {
+                // 上次手动同步被断网/杀进程打断，或从旧版升级遗留未修复游标：挂后台任务自动续跑补全
+                val pending = runCatching { syncEngine.hasPendingWork() }.getOrDefault(false)
+                if (pending) {
+                    runCatching { SyncScheduler.enqueueBackfill(getApplication<Application>()) }
+                        .onFailure { Diag.error("SYNC", "自动续跑入队失败", it) }
+                } else {
+                    // 仍有退避中的待补行程：按最近到期时间恢复后台补拉任务
+                    runCatching {
+                        val cursor = syncEngine.loadCursor()
+                        SyncScheduler.scheduleTripRetry(getApplication<Application>(), cursor)
+                    }.onFailure { Diag.error("SYNC", "恢复行程补拉任务失败", it) }
+                }
             }
             // 未登录但有本地历史数据时同样加载，登录态失效也能继续查看
             if (bound || hasLocal) {
@@ -272,7 +287,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val res = syncEngine.runSync(maxSteps = 10000, timeBudgetMs = 0L)
                 if (res.completed) {
-                    toast("同步完成")
+                    val deferred = res.cursor.pendingTrips.size
+                    toast(if (deferred > 0) "同步完成，$deferred 条行程稍后自动补拉" else "同步完成")
+                    runCatching {
+                        SyncScheduler.scheduleTripRetry(getApplication<Application>(), res.cursor)
+                    }.onFailure { Diag.error("SYNC", "安排行程补拉任务失败", it) }
                 } else if (res.busy) {
                     toast("正在同步中")
                     return@launch

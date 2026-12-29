@@ -82,6 +82,17 @@ class RateLimitException(
 /** 可安全重试的同步异常（已保留游标与待补队列，稍后继续） */
 class SyncRetryableException(message: String) : Exception(message)
 
+/** 接口服务端临时异常（HTTP 5xx / 408），可交给重试与后台退避续跑 */
+class RetryableApiException(message: String) : XiaomiException(message)
+
+/** 将非成功 HTTP 状态映射为异常：408 与 5xx 可重试，其余按普通接口异常处理 */
+internal fun httpStatusError(path: String, code: Int): XiaomiException =
+    if (code == 408 || code in 500..599) {
+        RetryableApiException("ICCC $path HTTP $code")
+    } else {
+        XiaomiException("ICCC $path HTTP $code")
+    }
+
 /**
  * 判断是否为限流/系统繁忙信号：HTTP 429/503，业务 code 429，或文案包含限流、频繁、稍后再试、繁忙等关键词。
  * 注意：只有明确属于可等待重试的语义才判为限流，普通参数/权限错误仍按业务错误处理。

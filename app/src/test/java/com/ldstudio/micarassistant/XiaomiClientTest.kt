@@ -3,9 +3,12 @@ package com.ldstudio.micarassistant
 import com.ldstudio.micarassistant.core.Constants
 import com.ldstudio.micarassistant.data.remote.ApiBusinessException
 import com.ldstudio.micarassistant.data.remote.ApiProfile
+import com.ldstudio.micarassistant.data.remote.RetryableApiException
 import com.ldstudio.micarassistant.data.remote.XiaomiAuth
 import com.ldstudio.micarassistant.data.remote.XiaomiClient
+import com.ldstudio.micarassistant.data.remote.XiaomiException
 import com.ldstudio.micarassistant.data.remote.apiBusinessError
+import com.ldstudio.micarassistant.data.remote.httpStatusError
 import com.ldstudio.micarassistant.data.settings.pickLastUsedDeviceId
 import com.ldstudio.micarassistant.data.settings.pickPreferredDeviceId
 import kotlinx.serialization.json.Json
@@ -205,6 +208,17 @@ class XiaomiClientTest {
         assertTrue(limited.rateLimited)
         val plain = ApiBusinessException("/trip/list", 400L, "参数错误")
         assertFalse(plain.rateLimited)
+    }
+
+    @Test
+    fun classifiesRetryableHttpErrors() {
+        assertTrue(httpStatusError("/trip/list", 408) is RetryableApiException)
+        assertTrue(httpStatusError("/trip/list", 500) is RetryableApiException)
+        assertTrue(httpStatusError("/trip/list", 502) is RetryableApiException)
+        assertTrue(httpStatusError("/trip/list", 504) is RetryableApiException)
+        val badRequest = httpStatusError("/trip/list", 400)
+        assertFalse(badRequest is RetryableApiException)
+        assertTrue(badRequest is XiaomiException)
     }
 
     @Test

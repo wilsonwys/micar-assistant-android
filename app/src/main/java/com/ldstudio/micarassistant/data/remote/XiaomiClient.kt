@@ -530,7 +530,7 @@ class XiaomiClient(
                         pace.waitedMs,
                         "HTTP ${resp.code} ${Diag.sanitize(snippet)}"
                     )
-                    throw XiaomiException("ICCC $path HTTP ${resp.code}")
+                    throw httpStatusError(path, resp.code)
                 }
                 val text = resp.body?.string() ?: ""
                 val d = runCatching { parseJsonObject(text) }.getOrNull()
@@ -588,6 +588,8 @@ class XiaomiClient(
         } catch (e: AuthExpiredException) {
             throw e
         } catch (e: RateLimitException) {
+            throw e
+        } catch (e: RetryableApiException) {
             throw e
         } catch (e: ApiBusinessException) {
             throw e

@@ -25,6 +25,16 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.46",
+            commit = "PENDING",
+            date = "2026-12-30",
+            changes = listOf(
+                "修复行程漏拉：最近 2 天（含当天）每次同步无条件重拉行程列表并按 dayStr 覆盖当天记录，新出现的行程立即补拉详情与轨迹；旧版 yyyy-MM-dd 行程列表记录自动迁移清理",
+                "行程详情/轨迹失败不再丢弃、不再冷却 24 小时：保留在待补队列，按失败次数 1分→3分→10分→30分→1时→2时→4时 退避，到点由后台任务 micar-trip-retry 自动补拉；单条失败不阻塞其他行程",
+                "同步自查修复：已完成的游标重置阶段索引避免每次启动重复续跑；401 恢复使用已落盘进度；HTTP 408/5xx 归类为可重试；限流与普通重试计数互不挤占；后台补拉完成自动刷新页面"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.45",
             commit = "af67f94",
             date = "2026-12-29",

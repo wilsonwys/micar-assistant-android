@@ -5,6 +5,8 @@ import com.ldstudio.micarassistant.data.settings.UserSettings
 import com.ldstudio.micarassistant.data.sync.SYNC_PHASE_COUNT
 import com.ldstudio.micarassistant.data.sync.SyncCursor
 import com.ldstudio.micarassistant.data.sync.SyncUiState
+import com.ldstudio.micarassistant.data.sync.duePendingTripIds
+import com.ldstudio.micarassistant.data.sync.nextTripRetryAt
 import com.ldstudio.micarassistant.data.sync.syncProgressOf
 import com.ldstudio.micarassistant.domain.PrivacyMask
 import net.lingala.zip4j.io.outputstream.ZipOutputStream
@@ -81,7 +83,7 @@ object DebugArchive {
         appendLine("上次登录设备号: ${Diag.brief(s.lastLoginDeviceId)}")
     }.trimEnd()
 
-    /** 同步游标摘要：用于判断同步卡在哪个阶段、待补队列与冷却状态 */
+    /** 同步游标摘要：用于判断同步卡在哪个阶段、待补队列与退避重试状态 */
     fun cursorText(c: SyncCursor): String = buildString {
         appendLine("阶段: ${c.phase} / repairVersion=${c.repairVersion}")
         appendLine("车辆 vid: ${Diag.brief(c.vid)}")
@@ -93,7 +95,11 @@ object DebugArchive {
         appendLine("阶段进度: 第 ${progress.phaseNumber}/$SYNC_PHASE_COUNT 阶段，整体约 ${(progress.overall * 100).toInt()}%")
         appendLine("待补行程: ${c.pendingTrips.size} 条 / 详情阶段总数 ${c.detailTotal}${if (c.pendingTrips.isEmpty()) "" else "（${c.pendingTrips.take(10).joinToString(", ") { Diag.brief(it) }}${if (c.pendingTrips.size > 10) "…" else ""}）"}")
         appendLine("行程失败计数: ${c.tripAttempts.size} 条")
-        appendLine("冷却跳过: ${c.skippedTrips.size} 条")
+        val nextRetry = nextTripRetryAt(c)?.takeIf { it > 0L }
+        appendLine("退避重试: ${c.tripRetryAt.size} 条${if (nextRetry != null) "（最近 ${readableTime(nextRetry)}）" else ""}")
+        if (c.skippedTrips.isNotEmpty()) {
+            appendLine("旧版冷却跳过(待迁移): ${c.skippedTrips.size} 条")
+        }
         appendLine("空日期缓存: ${c.emptyDays.size} 天${if (c.emptyDays.isEmpty()) "" else "（${c.emptyDays.take(10).joinToString(",")}${if (c.emptyDays.size > 10) "…" else ""}）"}")
         appendLine("lastRun: ${c.lastRun?.let { readableTime(it) } ?: "无"}")
         appendLine("lastOk: ${c.lastOk?.let { readableTime(it) } ?: "无"}")
@@ -168,7 +174,7 @@ object DebugArchive {
                 "游标进度: 月份 ${c.monthIdx}/${c.months.size}，充电 ${c.chargeIdx}/${c.chargeMonths.size}，" +
                     "行程列表 ${c.dayIdx}/${c.activeDays.size}，待补详情 ${c.pendingTrips.size} 条（详情总数 ${c.detailTotal}）"
             )
-            appendLine("游标异常缓存: 失败计数 ${c.tripAttempts.size} 条 / 冷却跳过 ${c.skippedTrips.size} 条 / 空日期缓存 ${c.emptyDays.size} 天 / repairVersion=${c.repairVersion}")
+            appendLine("游标异常缓存: 失败计数 ${c.tripAttempts.size} 条 / 退避重试 ${c.tripRetryAt.size} 条 / 空日期缓存 ${c.emptyDays.size} 天 / repairVersion=${c.repairVersion}")
         }
         appendLine("接口请求: ${input.requestSummary}")
         input.pacer?.let { p ->
@@ -186,10 +192,19 @@ object DebugArchive {
         val syncError = s.lastError?.takeIf { it.isNotBlank() } ?: c?.lastError?.takeIf { it.isNotBlank() }
         if (syncError != null) hints.add("同步最近报错：$syncError")
         if (c != null && c.pendingTrips.isNotEmpty()) {
-            hints.add("还有 ${c.pendingTrips.size} 条行程待补详情/轨迹，下次同步会继续补拉")
+            val due = duePendingTripIds(c, input.now)
+            if (due.isNotEmpty()) {
+                hints.add("还有 ${c.pendingTrips.size} 条行程待补详情/轨迹，下次同步会继续补拉")
+            } else {
+                val next = nextTripRetryAt(c)?.takeIf { it > 0L }
+                hints.add(
+                    "还有 ${c.pendingTrips.size} 条行程待补详情/轨迹" +
+                        (next?.let { "，最近将在 ${readableTime(it)} 自动补拉" } ?: "")
+                )
+            }
         }
         if (c != null && c.skippedTrips.isNotEmpty()) {
-            hints.add("有 ${c.skippedTrips.size} 条行程连续失败进入冷却，约 24 小时后会再次校验")
+            hints.add("有 ${c.skippedTrips.size} 条旧版冷却跳过行程，下次同步会自动并入待补队列")
         }
         if (c != null && c.repairVersion < 1) {
             hints.add("旧版同步游标尚未修复，下次同步会自动重置为完整巡检")
@@ -223,7 +238,7 @@ object DebugArchive {
         appendLine("- debug-report.txt：登录态摘要、同步状态、最近诊断日志与异常摘要")
         appendLine("- environment.txt：应用版本、Android 与设备环境、时区")
         appendLine("- settings.txt：设置摘要（不含 token，高德 Key/设备号仅前缀与长度）")
-        appendLine("- sync-status.txt：同步游标各阶段索引、待补队列、失败/冷却与空日期缓存")
+        appendLine("- sync-status.txt：同步游标各阶段索引、待补队列、失败退避与空日期缓存")
         appendLine("- request-trace.txt：最近 120 次接口调用结果、耗时、节流等待与重试记录")
         appendLine("- data-snapshot.txt：本地字段快照（车辆状态 iid、总览统计与行程字段名）")
         appendLine("- diag-log.txt：最近内存诊断日志（最多 200 条）")

@@ -53,6 +53,9 @@ interface RawRecordDao {
     @Query("SELECT COUNT(*) FROM raw_records")
     suspend fun countAll(): Int
 
+    @Query("DELETE FROM raw_records WHERE source = :source AND biz_key = :bizKey")
+    suspend fun deleteByKey(source: String, bizKey: String)
+
     @Query("SELECT * FROM raw_records ORDER BY id ASC")
     suspend fun all(): List<RawRecordEntity>
 

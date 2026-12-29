@@ -72,9 +72,13 @@ object Constants {
     const val DEBUG_ZIP_LOG_MAX_CHARS_PER_FILE = 120_000
     /** 每次同步主动探测最近 N 天的行程列表，修复活跃日缺失造成的空档 */
     const val TRIP_PROBE_DAYS = 45
-    /** 行程详情/轨迹连续失败上限，超过后跳过并记录，避免阻塞整个同步 */
-    const val TRIP_MAX_ATTEMPTS = 3
-    /** 最近 N 天即使曾确认无行程也会重新检查（可能行程延后入库） */
+    /** 行程详情/轨迹失败后的退避间隔（按失败次数递增，封顶 4 小时，不丢弃待补项） */
+    val TRIP_RETRY_BACKOFF_MS = longArrayOf(
+        60_000L, 180_000L, 600_000L, 1_800_000L, 3_600_000L, 7_200_000L, 14_400_000L
+    )
+    /** 连续多条行程拉取失败（通常为网络/接口整体异常）时中止本轮，避免放大请求 */
+    const val TRIP_RETRY_MAX_CONSECUTIVE_FAILURES = 3
+    /** 最近 N 天（含当天）无条件重新拉取行程列表并检查空日期 */
     const val TRIP_RECENT_RECHECK_DAYS = 2
     /** 手动同步硬超时（分钟） */
     const val SYNC_HARD_TIMEOUT_MINUTES = 10
