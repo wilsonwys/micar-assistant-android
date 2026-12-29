@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.45",
-            commit = "PENDING",
+            commit = "af67f94",
             date = "2026-12-29",
             changes = listOf(
                 "新增 R2 自定义布局：顶栏编辑按钮进入所见即所得编辑模式，可新建/隐藏/排序底栏模块（内置模块不可删除），并可对模块内卡片组与卡片增删改排序，同一卡片可加入多个卡片组",
