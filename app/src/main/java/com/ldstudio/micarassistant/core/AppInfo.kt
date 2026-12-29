@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.46",
-            commit = "PENDING",
+            commit = "676dacd",
             date = "2026-12-30",
             changes = listOf(
                 "修复行程漏拉：最近 2 天（含当天）每次同步无条件重拉行程列表并按 dayStr 覆盖当天记录，新出现的行程立即补拉详情与轨迹；旧版 yyyy-MM-dd 行程列表记录自动迁移清理",
