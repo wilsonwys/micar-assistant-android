@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.47",
-            commit = "PENDING",
+            commit = "e28d5bc",
             date = "2026-12-30",
             changes = listOf(
                 "修复隔多日未打开后行程补不全：记录上次完整同步时间，同步时从该日起逐日补探至今天（保留期 365 天内）且该日起行程列表无条件重拉，覆盖退出当天稍后与多天期间新增的行程",
