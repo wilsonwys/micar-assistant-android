@@ -10,6 +10,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.ldstudio.micarassistant.core.AppIconManager
 import com.ldstudio.micarassistant.domain.ChargeFeeCodec
+import com.ldstudio.micarassistant.domain.LayoutCodec
+import com.ldstudio.micarassistant.domain.LayoutConfig
 import com.ldstudio.micarassistant.domain.TariffCodec
 import com.ldstudio.micarassistant.domain.TariffConfig
 import kotlinx.coroutines.flow.Flow
@@ -43,7 +45,9 @@ data class UserSettings(
     /** 单条充电记录的实际电费（key 见 ChargeCostCalculator.keyOf，value 为元） */
     val actualFees: Map<String, Double> = emptyMap(),
     /** 应用图标：new（图标1）/ old（图标2） */
-    val appIcon: String = AppIconManager.NEW
+    val appIcon: String = AppIconManager.NEW,
+    /** 自定义布局：底栏模块、卡片组与卡片配置 */
+    val layout: LayoutConfig = LayoutConfig.default()
 )
 
 /** 开始扫码时优先用显式配置，其次上次实际设备号，最后旧凭据（升级兼容）；全空才由客户端随机生成 */
@@ -84,6 +88,7 @@ class SettingsRepository(private val context: Context) {
         val tariff = stringPreferencesKey("tariff_config")
         val actualFees = stringPreferencesKey("charge_actual_fees")
         val appIcon = stringPreferencesKey("app_icon")
+        val layout = stringPreferencesKey("layout_config")
     }
 
     val settings: Flow<UserSettings> = context.micarDataStore.data.map { p ->
@@ -103,7 +108,8 @@ class SettingsRepository(private val context: Context) {
             privacyMode = p[Keys.privacyMode] ?: false,
             tariff = TariffCodec.decode(p[Keys.tariff]),
             actualFees = ChargeFeeCodec.decode(p[Keys.actualFees]),
-            appIcon = AppIconManager.normalize(p[Keys.appIcon])
+            appIcon = AppIconManager.normalize(p[Keys.appIcon]),
+            layout = LayoutCodec.decode(p[Keys.layout])
         )
     }
 
@@ -139,6 +145,9 @@ class SettingsRepository(private val context: Context) {
     suspend fun setAppIcon(value: String) = context.micarDataStore.edit {
         it[Keys.appIcon] = AppIconManager.normalize(value)
     }
+    suspend fun setLayout(config: LayoutConfig) = context.micarDataStore.edit {
+        it[Keys.layout] = LayoutCodec.encode(config)
+    }
 
     /** 导出全部本地用户设置为备份 JSON 的 settings 节点 */
     suspend fun exportBackupJson(): JsonObject = SettingsBackup.encode(current())
@@ -164,6 +173,7 @@ class SettingsRepository(private val context: Context) {
             p[Keys.tariff] = TariffCodec.encode(next.tariff)
             p[Keys.actualFees] = ChargeFeeCodec.encode(next.actualFees)
             p[Keys.appIcon] = AppIconManager.normalize(next.appIcon)
+            p[Keys.layout] = LayoutCodec.encode(next.layout)
         }
         return true
     }

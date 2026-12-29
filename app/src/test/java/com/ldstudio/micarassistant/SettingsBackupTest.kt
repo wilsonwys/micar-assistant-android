@@ -3,6 +3,8 @@ package com.ldstudio.micarassistant
 import com.ldstudio.micarassistant.core.AppIconManager
 import com.ldstudio.micarassistant.data.settings.SettingsBackup
 import com.ldstudio.micarassistant.data.settings.UserSettings
+import com.ldstudio.micarassistant.domain.LayoutConfig
+import com.ldstudio.micarassistant.domain.LayoutOps
 import com.ldstudio.micarassistant.domain.TariffConfig
 import com.ldstudio.micarassistant.domain.TariffSlot
 import kotlinx.serialization.json.Json
@@ -16,6 +18,10 @@ import org.junit.Test
 class SettingsBackupTest {
     @Test
     fun roundTripRestoresAllUserSettings() {
+        var customLayout = LayoutOps.addCustomModule(LayoutConfig.default(), "我的面板", "star", "custom_bak")
+        customLayout = LayoutOps.addCard(customLayout, "custom_bak", "custom_bak_g1", "dash.battery", "c1")
+        customLayout = LayoutOps.setModuleVisible(customLayout, "trips", false)
+        customLayout = LayoutOps.moveModule(customLayout, "charging", -1)
         val original = UserSettings(
             theme = "dark",
             mapEnabled = false,
@@ -35,7 +41,8 @@ class SettingsBackupTest {
                 dc = listOf(TariffSlot(0, 1440, 1.0))
             ),
             actualFees = mapOf("cid_1" to 12.34, "cid_2" to 56.78),
-            appIcon = AppIconManager.OLD
+            appIcon = AppIconManager.OLD,
+            layout = customLayout
         )
         val root = buildJsonObject { put(SettingsBackup.KEY, SettingsBackup.encode(original)) }
         assertEquals(original, SettingsBackup.decode(root, UserSettings()))
@@ -67,7 +74,8 @@ class SettingsBackupTest {
                 "syncIntervalMinutes": -5,
                 "tariff": [],
                 "actualFees": "bad",
-                "appIcon": "custom"
+                "appIcon": "custom",
+                "layout": "bad"
               }
             }"""
         ).jsonObject
@@ -79,6 +87,7 @@ class SettingsBackupTest {
         assertEquals(fallback.tariff, decoded.tariff)
         assertEquals(fallback.actualFees, decoded.actualFees)
         assertEquals(AppIconManager.NEW, decoded.appIcon)
+        assertEquals(fallback.layout, decoded.layout)
     }
 
     @Test

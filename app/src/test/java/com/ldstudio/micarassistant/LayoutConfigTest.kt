@@ -1,0 +1,146 @@
+package com.ldstudio.micarassistant
+
+import com.ldstudio.micarassistant.domain.CardCatalog
+import com.ldstudio.micarassistant.domain.LayoutCodec
+import com.ldstudio.micarassistant.domain.LayoutConfig
+import com.ldstudio.micarassistant.domain.LayoutDefaults
+import com.ldstudio.micarassistant.domain.LayoutOps
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LayoutConfigTest {
+    @Test
+    fun defaultLayoutMatchesBuiltInTabs() {
+        val cfg = LayoutConfig.default()
+        assertEquals(listOf("dashboard", "status", "trips", "efficiency", "charging"), cfg.modules.map { it.id })
+        assertEquals(listOf("总览", "车况", "行程", "统计", "充电"), cfg.modules.map { it.title })
+        assertTrue(cfg.modules.all { it.visible })
+        assertTrue(cfg.modules.first { it.id == "trips" }.groups.isEmpty())
+        assertTrue(cfg.modules.first { it.id == "charging" }.groups.isEmpty())
+
+        val dash = cfg.modules.first { it.id == "dashboard" }
+        assertEquals(6, dash.groups.size)
+        assertEquals(6, dash.groups.first().cards.size)
+        cfg.modules.flatMap { it.groups }.forEach { g ->
+            assertEquals(g.cards.size, g.cards.map { it.key }.toSet().size)
+            g.cards.forEach { assertNotNull(CardCatalog.find(it.key)) }
+        }
+        assertEquals(cfg, LayoutOps.normalize(cfg))
+    }
+
+    @Test
+    fun customModuleAddRenameAndDelete() {
+        val base = LayoutConfig.default()
+        val added = LayoutOps.addCustomModule(base, "我的面板", "star", "custom_test")
+        assertEquals(6, added.modules.size)
+        val m = added.modules.last()
+        assertEquals("custom_test", m.id)
+        assertEquals("我的面板", m.title)
+        assertTrue(m.isCustom)
+        assertTrue(m.visible)
+        assertEquals("star", m.icon)
+        assertEquals(1, m.groups.size)
+
+        val renamed = LayoutOps.renameModule(added, "custom_test", "出行")
+        assertEquals("出行", renamed.modules.last().title)
+        // 内置模块不可重命名/删除
+        assertEquals(added, LayoutOps.renameModule(added, "dashboard", "首页"))
+        assertEquals(added, LayoutOps.removeModule(added, "dashboard"))
+
+        val deleted = LayoutOps.removeModule(renamed, "custom_test")
+        assertEquals(5, deleted.modules.size)
+    }
+
+    @Test
+    fun hideModuleKeepsAtLeastOneVisibleAndDeleteRestoresVisible() {
+        var cfg = LayoutConfig.default()
+        listOf("status", "trips", "efficiency", "charging").forEach {
+            cfg = LayoutOps.setModuleVisible(cfg, it, false)
+        }
+        assertEquals(1, cfg.modules.count { it.visible })
+        // 最后一个可见模块不能被隐藏
+        assertEquals(cfg, LayoutOps.setModuleVisible(cfg, "dashboard", false))
+
+        var c2 = LayoutOps.addCustomModule(cfg, "自定义", "home", "custom_x")
+        c2 = LayoutOps.setModuleVisible(c2, "dashboard", false)
+        assertEquals("custom_x", c2.modules.single { it.visible }.id)
+        val afterDelete = LayoutOps.removeModule(c2, "custom_x")
+        assertTrue(afterDelete.modules.any { it.visible })
+        assertTrue(afterDelete.modules.none { it.id == "custom_x" })
+    }
+
+    @Test
+    fun modulesGroupsAndCardsCanReorder() {
+        val cfg = LayoutConfig.default()
+        val moved = LayoutOps.moveModule(cfg, "charging", -1)
+        assertEquals(
+            listOf("dashboard", "status", "trips", "charging", "efficiency"),
+            moved.modules.map { it.id }
+        )
+        assertEquals(moved, LayoutOps.moveModule(moved, "dashboard", -1))
+
+        val gMoved = LayoutOps.moveGroup(cfg, "dashboard", "dash_monthly", -1)
+        assertEquals("dash_monthly", gMoved.modules.first().groups[4].id)
+
+        val cMoved = LayoutOps.moveCard(cfg, "dashboard", "dash_core", "def_dash.recent_trips", -1)
+        val keys = cMoved.modules.first().groups.first().cards.map { it.key }
+        assertEquals("dash.recent_trips", keys[4])
+        assertEquals("dash.charge_count", keys[5])
+    }
+
+    @Test
+    fun sameCardCanBeAddedToDifferentGroupsButNotDuplicatedInOne() {
+        var cfg = LayoutConfig.default()
+        cfg = LayoutOps.addGroup(cfg, "dashboard", "常用", "g_fav")
+        cfg = LayoutOps.addCard(cfg, "dashboard", "g_fav", "status.battery", "c1")
+        cfg = LayoutOps.addCard(cfg, "dashboard", "g_fav", "status.battery", "c2")
+        assertEquals(listOf("status.battery"), cfg.modules.first().groups.last().cards.map { it.key })
+
+        cfg = LayoutOps.addCard(cfg, "dashboard", "dash_core", "status.battery", "c3")
+        assertEquals(7, cfg.modules.first().groups.first().cards.size)
+        assertEquals("status.battery", cfg.modules.first().groups.first().cards.last().key)
+
+        cfg = LayoutOps.removeCard(cfg, "dashboard", "dash_core", "c3")
+        assertEquals(6, cfg.modules.first().groups.first().cards.size)
+        assertEquals(1, cfg.modules.first().groups.last().cards.size)
+    }
+
+    @Test
+    fun fixedModulesRejectEditsAndUnknownCardsAreIgnored() {
+        val base = LayoutConfig.default()
+        assertEquals(base, LayoutOps.addGroup(base, "trips", "x"))
+        assertEquals(base, LayoutOps.addCard(base, "charging", "x", "dash.battery"))
+        assertEquals(base, LayoutOps.addCard(base, "dashboard", "dash_core", "unknown.key"))
+        assertEquals(base, LayoutOps.renameGroup(base, "charging", "x", "y"))
+    }
+
+    @Test
+    fun codecRoundTripAndNormalizeHandlesInvalidData() {
+        var cfg = LayoutOps.addCustomModule(LayoutConfig.default(), "我的", "star", "custom_a")
+        cfg = LayoutOps.addCard(cfg, "custom_a", "custom_a_g1", "dash.battery", "c1")
+        val encoded = LayoutCodec.encode(cfg)
+        assertEquals(cfg, LayoutCodec.decode(encoded))
+
+        val raw = """{"modules":[
+           {"id":"dashboard","title":"x","builtIn":"dashboard","visible":false,"groups":[
+              {"id":"g1","title":"G","cards":[{"id":"a","key":"dash.battery"},{"id":"b","key":"dash.battery"},{"id":"c","key":"no.such"}]}
+           ]}
+        ]}"""
+        val decoded = LayoutCodec.decode(raw)
+        assertEquals(
+            LayoutDefaults.BUILT_IN_KEYS,
+            decoded.modules.map { it.builtIn }.filter { it.isNotBlank() }
+        )
+        assertTrue(decoded.modules.any { it.visible })
+        val dash = decoded.modules.first { it.builtIn == "dashboard" }
+        assertEquals(1, dash.groups.size)
+        assertEquals(listOf("dash.battery"), dash.groups.first().cards.map { it.key })
+
+        assertEquals(LayoutConfig.default(), LayoutCodec.decode("{not-json"))
+        assertEquals(LayoutConfig.default(), LayoutCodec.decode(""))
+        assertNull(LayoutCodec.decodeOrNull("[]"))
+    }
+}

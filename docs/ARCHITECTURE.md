@@ -19,11 +19,11 @@
 | `data/remote/` | `XiaomiClient` 登录与业务接口请求、模型、异常与限流信号识别 |
 | `data/secure/` | `CredentialStore` 使用 Android Keystore AES-GCM 加密保存登录凭据 |
 | `data/local/` | Room 实体（`raw_records`、`vehicles`、`sync_state`）、DAO 与数据库 |
-| `data/settings/` | DataStore 设置：主题、隐私模式、地图、自动同步、设备配置、分时电价与实际电费等 |
+| `data/settings/` | DataStore 设置：主题、隐私模式、地图、自动同步、设备配置、分时电价与实际电费、自定义布局等 |
 | `data/sync/` | `SyncEngine` 9 阶段游标同步、`SyncProgress` 进度模型、`SyncScheduler` Worker 调度 |
 | `data/repo/` | `DataRepository` 数据读取、统计聚合、备份导入导出 |
-| `domain/` | 车况解析、累计里程曲线、行程之最、轨迹抽稀/回放、隐私脱敏纯函数、行政区划索引 `RegionIndex`、分时电价与电费估算 `Tariff` |
-| `ui/` | 登录、总览、车况、行程/足迹、统计、充电、原始记录、设置、关于，以及图表、地图与进度组件 |
+| `domain/` | 车况解析、累计里程曲线、行程之最、轨迹抽稀/回放、隐私脱敏纯函数、行政区划索引 `RegionIndex`、分时电价与电费估算 `Tariff`、自定义布局 `LayoutConfig` |
+| `ui/` | 登录、可定制模块（总览/车况/统计/自定义模块）、行程/足迹、充电、原始记录、设置、关于，以及卡片渲染、布局编辑、图表、地图与进度组件 |
 
 ## 登录与鉴权
 
@@ -73,6 +73,14 @@
 - **调试日志**：按天写入应用私有目录 `diag/logs/diag-yyyy-MM-dd.log`，仅保留最近 3 天；单日超过 512KB 轮转一份，目录总量上限 3MB，超限自动清理最旧文件；读写异常静默处理。
 - **调试 ZIP**：包含问题速览 `diagnosis.txt`、调试报告、运行环境、同步状态与进度、节流状态、请求追踪 `request-trace.txt`、设置摘要、字段快照、持久化日志、异常摘要与上次崩溃记录。导出前统一经 `DebugArchive.scrub` 二次脱敏：token/cookie 仅保留长度或前缀、长随机串折叠、车牌保留前两位、手机号/身份证号隐藏，地址、坐标、VIN、停车位、地图 Key 等替换为 `****`。ZIP 为普通 DEFLATE 压缩、未加密。
 
+## 自定义布局（R2）
+
+- **模型**：`LayoutConfig` 由底栏模块 `LayoutModule` 组成，模块内含卡片组 `LayoutGroup`，卡片组内含卡片实例 `LayoutCard`（`id` + 卡片目录 `key`）。卡片目录 `CardCatalog` 统一登记总览、车况、统计的可组件化卡片及尺寸（两列小卡片 / 整行卡片）；`LayoutDefaults` 提供与旧版一致的默认布局。
+- **模块规则**：内置模块 `dashboard / status / trips / efficiency / charging` 不可删除，可隐藏与排序；行程 `trips` 与充电 `charging` 内容固定（`isFixedContent`，不支持增删卡片组/卡片）；总览、车况、统计内容可自由编辑。自定义模块可新建（标题 + 图标）、重命名、隐藏、排序与删除。
+- **卡片规则**：同一张卡片（相同 `key`）可加入不同卡片组，各自拥有独立实例 id；同一卡片组内自动去重；未知卡片 key 与损坏数据在 `LayoutOps.normalize` 中过滤，缺失的内置模块自动补齐，且始终至少保留一个可见模块。
+- **编辑交互**：模块页顶栏编辑按钮进入全局编辑模式，页面保持真实卡片预览（所见即所得）：点击卡片弹出上移/下移/移除菜单，分组标题菜单支持重命名/排序/删除，分组底部可添加卡片（卡片选择器按来源分组展示）与新增卡片组；底栏切换为模块管理栏，支持模块切换、新建、隐藏/显示、上移/下移、重命名与删除，顶栏提供重置与完成。编辑模式下卡片自身点击交互被透明层拦截。
+- **持久化与迁移**：布局以 JSON 存入 DataStore（`layout_config`），纳入 `UserSettings.layout`；备份 `settings.layout` 节点随导出/导入一并迁移，旧备份缺失或字段非法时回退本地布局；`MainViewModel.saveLayout` 乐观更新界面并在写入失败时回滚。
+
 ## 地图
 
 - 统一入口 `ui/map/MicarMap.kt`：默认 osmdroid + 高德公开瓦片；当设置中选择高德官方 SDK、Key 非空且同意隐私合规声明时，使用高德 SDK。
@@ -84,7 +92,7 @@
 
 ## 测试
 
-单元测试位于 `app/src/test/java/com/ldstudio/micarassistant/`，覆盖时间解析、车况与胎压换算、里程曲线视口、行程之最、轨迹回放、请求配置与业务错误识别、备份 ZIP 加解密、隐私脱敏、调试包打包与脱敏、日志滚动与容量上限、自适应限流与恢复、同步进度与游标修复、行政区划解析与足迹定位、分时电价编解码与电费估算（含跨天时段、4 位小数、默认电价与重叠检测）等。
+单元测试位于 `app/src/test/java/com/ldstudio/micarassistant/`，覆盖时间解析、车况与胎压换算、里程曲线视口、行程之最、轨迹回放、请求配置与业务错误识别、备份 ZIP 加解密、隐私脱敏、调试包打包与脱敏、日志滚动与容量上限、自适应限流与恢复、同步进度与游标修复、行政区划解析与足迹定位、分时电价编解码与电费估算（含跨天时段、4 位小数、默认电价与重叠检测）、自定义布局（默认布局、模块/分组/卡片增删改排序、同卡片跨组复用、固定模块保护、编解码与异常数据归一化）等。
 
 ```bash
 ./gradlew :app:testDebugUnitTest

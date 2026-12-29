@@ -1,0 +1,576 @@
+package com.ldstudio.micarassistant.domain
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.util.UUID
+
+/** 布局中的一张卡片实例：同一张卡片（key）可以出现在不同卡片组，各自拥有独立 id */
+@Serializable
+data class LayoutCard(
+    val id: String,
+    val key: String
+)
+
+/** 模块内的卡片组：带标题，内部卡片按顺序排列 */
+@Serializable
+data class LayoutGroup(
+    val id: String,
+    val title: String,
+    val cards: List<LayoutCard> = emptyList()
+)
+
+/**
+ * 底栏模块：内置模块（dashboard / status / trips / efficiency / charging）不可删除，
+ * 自定义模块 builtIn 为空；行程与充电内容固定，不支持编辑内部卡片。
+ */
+@Serializable
+data class LayoutModule(
+    val id: String,
+    val title: String,
+    val builtIn: String = "",
+    val icon: String = "",
+    val visible: Boolean = true,
+    val groups: List<LayoutGroup> = emptyList()
+) {
+    val isCustom: Boolean get() = builtIn.isBlank()
+    val isFixedContent: Boolean get() = builtIn == LayoutDefaults.TRIPS || builtIn == LayoutDefaults.CHARGING
+    val route: String get() = if (builtIn.isNotBlank()) builtIn else "module/$id"
+}
+
+@Serializable
+data class LayoutConfig(
+    val modules: List<LayoutModule> = emptyList()
+) {
+    companion object {
+        fun default(): LayoutConfig = LayoutDefaults.default()
+    }
+}
+
+enum class CardSize { Kpi, Info, Wide }
+
+data class CardDef(
+    val key: String,
+    val title: String,
+    val category: String,
+    val size: CardSize
+)
+
+/** 可组件化卡片的统一目录（供卡片选择器、编辑标题与布局校验使用） */
+object CardCatalog {
+    val all: List<CardDef> = listOf(
+        // 总览：核心指标（小卡片）
+        CardDef("dash.battery", "剩余电量", "总览", CardSize.Kpi),
+        CardDef("dash.range", "动态续航", "总览", CardSize.Kpi),
+        CardDef("dash.total_mileage", "累计里程", "总览", CardSize.Kpi),
+        CardDef("dash.avg_energy", "平均电耗", "总览", CardSize.Kpi),
+        CardDef("dash.charge_count", "充电次数", "总览", CardSize.Kpi),
+        CardDef("dash.recent_trips", "近期行程", "总览", CardSize.Kpi),
+        // 总览：驾驶方式与图表（整行）
+        CardDef("dash.drive_mode", "驾驶方式", "总览", CardSize.Wide),
+        // 总览：行车速览
+        CardDef("dash.today_trips", "今日行程", "总览", CardSize.Info),
+        CardDef("dash.trips30", "近 30 天行程", "总览", CardSize.Info),
+        CardDef("dash.km30", "近 30 天里程", "总览", CardSize.Info),
+        CardDef("dash.latest_trip", "最近行程", "总览", CardSize.Info),
+        CardDef("dash.latest_charge", "最近充电", "总览", CardSize.Info),
+        CardDef("dash.latest_charge_energy", "最近充电电量", "总览", CardSize.Info),
+        // 总览：车辆信息
+        CardDef("dash.vehicle_name", "车辆", "总览", CardSize.Info),
+        CardDef("dash.vehicle_plate", "车型与车牌", "总览", CardSize.Info),
+        CardDef("dash.daily_km", "日均里程", "总览", CardSize.Info),
+        CardDef("dash.parking", "停车位", "总览", CardSize.Info),
+        // 总览：图表
+        CardDef("dash.mileage_curve", "累计里程增长曲线", "总览", CardSize.Wide),
+        CardDef("dash.monthly_mileage", "月度里程趋势", "总览", CardSize.Wide),
+        // 车况：电量、续航与充电
+        CardDef("status.battery", "剩余电量", "车况", CardSize.Info),
+        CardDef("status.cltc_range", "续航(CLTC)", "车况", CardSize.Info),
+        CardDef("status.wltc_range", "续航(WLTC)", "车况", CardSize.Info),
+        CardDef("status.charge_port", "充电口", "车况", CardSize.Info),
+        CardDef("status.total_mileage", "累计里程", "车况", CardSize.Info),
+        CardDef("status.speed", "当前车速", "车况", CardSize.Info),
+        CardDef("status.gear", "档位", "车况", CardSize.Info),
+        CardDef("status.timestamp", "数据时间", "车况", CardSize.Info),
+        // 车况：门舱与锁闭
+        CardDef("status.lock", "车锁", "车况", CardSize.Info),
+        CardDef("status.frunk", "前备箱", "车况", CardSize.Info),
+        CardDef("status.trunk", "后备箱", "车况", CardSize.Info),
+        CardDef("status.window_fl", "主驾车窗", "车况", CardSize.Info),
+        CardDef("status.window_fr", "副驾车窗", "车况", CardSize.Info),
+        CardDef("status.window_rl", "左后车窗", "车况", CardSize.Info),
+        CardDef("status.window_rr", "右后车窗", "车况", CardSize.Info),
+        // 车况：空调与座舱
+        CardDef("status.ac", "空调", "车况", CardSize.Info),
+        CardDef("status.target_temp", "空调温度", "车况", CardSize.Info),
+        CardDef("status.in_temp", "车内温度", "车况", CardSize.Info),
+        CardDef("status.defrost", "前挡除雾", "车况", CardSize.Info),
+        CardDef("status.rear_defrost", "后档加热", "车况", CardSize.Info),
+        CardDef("status.max_cool", "极速制冷", "车况", CardSize.Info),
+        CardDef("status.max_heat", "极速制热", "车况", CardSize.Info),
+        // 车况：胎压
+        CardDef("status.tire_fl", "主驾胎压", "车况", CardSize.Info),
+        CardDef("status.tire_fr", "副驾胎压", "车况", CardSize.Info),
+        CardDef("status.tire_rl", "左后胎压", "车况", CardSize.Info),
+        CardDef("status.tire_rr", "右后胎压", "车况", CardSize.Info),
+        // 车况：远程与定时
+        CardDef("status.sentry", "哨兵模式", "车况", CardSize.Info),
+        CardDef("status.remote_start", "远程启动", "车况", CardSize.Info),
+        CardDef("status.remote_start_time", "远程启动时间", "车况", CardSize.Info),
+        CardDef("status.scheduled_charge", "定时充电", "车况", CardSize.Info),
+        CardDef("status.scheduled_start", "定时充电开始", "车况", CardSize.Info),
+        CardDef("status.scheduled_end", "定时充电结束", "车况", CardSize.Info),
+        // 统计
+        CardDef("eff.monthly_mileage", "月度里程趋势", "统计", CardSize.Wide),
+        CardDef("eff.month_list", "月度统计列表", "统计", CardSize.Wide),
+        CardDef("eff.extreme_duration", "行程之最 · 里程与时长", "统计", CardSize.Wide),
+        CardDef("eff.extreme_time", "行程之最 · 出发与抵达", "统计", CardSize.Wide),
+        CardDef("eff.extreme_energy", "行程之最 · 速度与能耗", "统计", CardSize.Wide),
+        CardDef("eff.extreme_score", "行程之最 · 驾驶评分", "统计", CardSize.Wide)
+    )
+
+    private val index: Map<String, CardDef> = all.associateBy { it.key }
+
+    fun find(key: String): CardDef? = index[key]
+
+    fun title(key: String): String = index[key]?.title ?: key
+
+    /** 按出现顺序分组的卡片目录（总览 / 车况 / 统计） */
+    fun grouped(): List<Pair<String, List<CardDef>>> =
+        all.groupBy { it.category }.map { (category, defs) -> category to defs }
+}
+
+/** 自定义模块可选图标 key */
+object ModuleIcons {
+    const val DEFAULT = "widgets"
+    val KEYS: List<String> = listOf(
+        "dashboard", "status", "car", "bolt", "insights", "star",
+        "favorite", "home", "place", "receipt", "widgets", "flag"
+    )
+
+    fun normalize(key: String?): String = key?.takeIf { it in KEYS } ?: DEFAULT
+}
+
+object LayoutDefaults {
+    const val DASHBOARD = "dashboard"
+    const val STATUS = "status"
+    const val TRIPS = "trips"
+    const val EFFICIENCY = "efficiency"
+    const val CHARGING = "charging"
+
+    val BUILT_IN_KEYS: List<String> = listOf(DASHBOARD, STATUS, TRIPS, EFFICIENCY, CHARGING)
+
+    fun titleOf(builtIn: String): String = when (builtIn) {
+        DASHBOARD -> "总览"
+        STATUS -> "车况"
+        TRIPS -> "行程"
+        EFFICIENCY -> "统计"
+        CHARGING -> "充电"
+        else -> "模块"
+    }
+
+    fun iconOf(builtIn: String): String = when (builtIn) {
+        DASHBOARD -> "dashboard"
+        STATUS -> "status"
+        TRIPS -> "car"
+        EFFICIENCY -> "insights"
+        CHARGING -> "bolt"
+        else -> ModuleIcons.DEFAULT
+    }
+
+    fun default(): LayoutConfig = LayoutConfig(
+        modules = listOf(
+            defaultDashboard(),
+            defaultStatus(),
+            defaultFixed(TRIPS),
+            defaultEfficiency(),
+            defaultFixed(CHARGING)
+        )
+    )
+
+    fun builtInModule(key: String): LayoutModule = when (key) {
+        DASHBOARD -> defaultDashboard()
+        STATUS -> defaultStatus()
+        TRIPS -> defaultFixed(TRIPS)
+        EFFICIENCY -> defaultEfficiency()
+        CHARGING -> defaultFixed(CHARGING)
+        else -> defaultFixed(key)
+    }
+
+    private fun card(key: String) = LayoutCard(id = "def_$key", key = key)
+
+    private fun group(id: String, title: String, keys: List<String>) =
+        LayoutGroup(id = id, title = title, cards = keys.map(::card))
+
+    private fun defaultFixed(key: String) = LayoutModule(
+        id = key,
+        title = titleOf(key),
+        builtIn = key,
+        icon = iconOf(key),
+        visible = true,
+        groups = emptyList()
+    )
+
+    private fun defaultDashboard() = LayoutModule(
+        id = DASHBOARD,
+        title = titleOf(DASHBOARD),
+        builtIn = DASHBOARD,
+        icon = iconOf(DASHBOARD),
+        groups = listOf(
+            group(
+                "dash_core", "核心指标",
+                listOf(
+                    "dash.battery", "dash.range", "dash.total_mileage",
+                    "dash.avg_energy", "dash.charge_count", "dash.recent_trips"
+                )
+            ),
+            group("dash_drive", "驾驶方式", listOf("dash.drive_mode")),
+            group(
+                "dash_brief", "行车速览",
+                listOf(
+                    "dash.today_trips", "dash.trips30", "dash.km30",
+                    "dash.latest_trip", "dash.latest_charge", "dash.latest_charge_energy"
+                )
+            ),
+            group(
+                "dash_vehicle", "车辆信息",
+                listOf(
+                    "dash.vehicle_name", "dash.vehicle_plate",
+                    "dash.daily_km", "dash.parking"
+                )
+            ),
+            group("dash_curve", "累计里程增长曲线", listOf("dash.mileage_curve")),
+            group("dash_monthly", "月度里程趋势", listOf("dash.monthly_mileage"))
+        )
+    )
+
+    private fun defaultStatus() = LayoutModule(
+        id = STATUS,
+        title = titleOf(STATUS),
+        builtIn = STATUS,
+        icon = iconOf(STATUS),
+        groups = listOf(
+            group(
+                "status_energy", "电量、续航与充电",
+                listOf(
+                    "status.battery", "status.cltc_range", "status.wltc_range",
+                    "status.charge_port", "status.total_mileage", "status.speed",
+                    "status.gear", "status.timestamp"
+                )
+            ),
+            group(
+                "status_doors", "门舱与锁闭",
+                listOf(
+                    "status.lock", "status.frunk", "status.trunk",
+                    "status.window_fl", "status.window_fr",
+                    "status.window_rl", "status.window_rr"
+                )
+            ),
+            group(
+                "status_cabin", "空调与座舱",
+                listOf(
+                    "status.ac", "status.target_temp", "status.in_temp",
+                    "status.defrost", "status.rear_defrost",
+                    "status.max_cool", "status.max_heat"
+                )
+            ),
+            group(
+                "status_tire", "胎压",
+                listOf(
+                    "status.tire_fl", "status.tire_fr",
+                    "status.tire_rl", "status.tire_rr"
+                )
+            ),
+            group(
+                "status_remote", "远程与定时",
+                listOf(
+                    "status.sentry", "status.remote_start", "status.remote_start_time",
+                    "status.scheduled_charge", "status.scheduled_start", "status.scheduled_end"
+                )
+            )
+        )
+    )
+
+    private fun defaultEfficiency() = LayoutModule(
+        id = EFFICIENCY,
+        title = titleOf(EFFICIENCY),
+        builtIn = EFFICIENCY,
+        icon = iconOf(EFFICIENCY),
+        groups = listOf(
+            group("eff_monthly", "月度里程趋势", listOf("eff.monthly_mileage")),
+            group("eff_month_list", "月度统计列表", listOf("eff.month_list")),
+            group(
+                "eff_extremes", "行程之最",
+                listOf(
+                    "eff.extreme_duration", "eff.extreme_time",
+                    "eff.extreme_energy", "eff.extreme_score"
+                )
+            )
+        )
+    )
+}
+
+/** 布局配置的纯函数操作：所有增删改排序均返回新配置，不修改入参 */
+object LayoutOps {
+    private val builtInSet = LayoutDefaults.BUILT_IN_KEYS.toSet()
+
+    fun normalize(config: LayoutConfig): LayoutConfig {
+        val out = mutableListOf<LayoutModule>()
+        val seenModuleIds = mutableSetOf<String>()
+        val usedCardIds = mutableSetOf<String>()
+        var customCounter = 0
+
+        config.modules.forEach { raw ->
+            val builtIn = raw.builtIn.takeIf { it in builtInSet }
+            if (builtIn != null) {
+                if (!seenModuleIds.add(builtIn)) return@forEach
+                val def = LayoutDefaults.builtInModule(builtIn)
+                val groups = if (def.isFixedContent) emptyList() else normalizeGroups(raw.groups, usedCardIds)
+                out += def.copy(visible = raw.visible, groups = groups)
+            } else {
+                var id = raw.id.trim().filter { it.isLetterOrDigit() || it == '_' || it == '-' }
+                if (id.isBlank() || id in seenModuleIds || id in builtInSet) {
+                    do {
+                        customCounter += 1
+                        id = "custom_$customCounter"
+                    } while (id in seenModuleIds || id in builtInSet)
+                }
+                seenModuleIds += id
+                out += raw.copy(
+                    id = id,
+                    title = raw.title.trim().ifBlank { "自定义模块" },
+                    builtIn = "",
+                    icon = ModuleIcons.normalize(raw.icon),
+                    groups = normalizeGroups(raw.groups, usedCardIds)
+                )
+            }
+        }
+
+        // 补齐缺失的内置模块（升级/旧备份兼容）
+        LayoutDefaults.BUILT_IN_KEYS.forEach { key ->
+            if (key !in seenModuleIds) {
+                val def = LayoutDefaults.builtInModule(key)
+                out += def.copy(groups = if (def.isFixedContent) emptyList() else normalizeGroups(def.groups, usedCardIds))
+                seenModuleIds += key
+            }
+        }
+
+        // 至少保留一个可见模块
+        val fixed = if (out.isNotEmpty() && out.none { it.visible }) {
+            out.mapIndexed { i, m -> if (i == 0) m.copy(visible = true) else m }
+        } else out
+        return LayoutConfig(fixed)
+    }
+
+    private fun normalizeGroups(rawGroups: List<LayoutGroup>, usedCardIds: MutableSet<String>): List<LayoutGroup> {
+        val out = mutableListOf<LayoutGroup>()
+        val seenGroupIds = mutableSetOf<String>()
+        var groupCounter = 0
+        rawGroups.forEachIndexed { gi, g ->
+            var gid = g.id.trim()
+            if (gid.isBlank() || gid in seenGroupIds) {
+                do {
+                    groupCounter += 1
+                    gid = "group_${gi}_$groupCounter"
+                } while (gid in seenGroupIds)
+            }
+            seenGroupIds += gid
+            val seenKeys = mutableSetOf<String>()
+            val cards = mutableListOf<LayoutCard>()
+            g.cards.forEachIndexed { ci, c ->
+                if (CardCatalog.find(c.key) == null) return@forEachIndexed
+                if (!seenKeys.add(c.key)) return@forEachIndexed
+                var cid = c.id.trim()
+                if (cid.isBlank() || !usedCardIds.add(cid)) {
+                    var n = ci
+                    do {
+                        n += 1
+                        cid = "${gid}_card_$n"
+                    } while (!usedCardIds.add(cid))
+                }
+                cards += LayoutCard(cid, c.key)
+            }
+            out += LayoutGroup(gid, g.title.trim().ifBlank { "未命名卡片组" }, cards)
+        }
+        return out
+    }
+
+    fun newCustomModuleId(config: LayoutConfig): String {
+        val ids = config.modules.map { it.id }.toSet()
+        var id: String
+        do {
+            id = "custom_" + UUID.randomUUID().toString().replace("-", "").take(8)
+        } while (id in ids || id in builtInSet)
+        return id
+    }
+
+    private fun newGroupId(module: LayoutModule): String {
+        val ids = module.groups.map { it.id }.toSet()
+        var id: String
+        do {
+            id = "group_" + UUID.randomUUID().toString().replace("-", "").take(8)
+        } while (id in ids)
+        return id
+    }
+
+    private fun newCardId(): String = "card_" + UUID.randomUUID().toString().replace("-", "").take(8)
+
+    fun replaceModule(config: LayoutConfig, moduleId: String, transform: (LayoutModule) -> LayoutModule): LayoutConfig =
+        config.copy(modules = config.modules.map { if (it.id == moduleId) transform(it) else it })
+
+    fun findModuleByRoute(config: LayoutConfig, route: String): LayoutModule? =
+        config.modules.firstOrNull { it.route == route }
+
+    fun moveModule(config: LayoutConfig, moduleId: String, delta: Int): LayoutConfig {
+        val list = config.modules.toMutableList()
+        val i = list.indexOfFirst { it.id == moduleId }
+        val j = i + delta
+        if (i < 0 || j !in list.indices) return config
+        val tmp = list[i]
+        list[i] = list[j]
+        list[j] = tmp
+        return config.copy(modules = list)
+    }
+
+    fun setModuleVisible(config: LayoutConfig, moduleId: String, visible: Boolean): LayoutConfig {
+        val target = config.modules.firstOrNull { it.id == moduleId } ?: return config
+        if (target.visible == visible) return config
+        if (!visible && config.modules.count { it.visible } <= 1) return config
+        return replaceModule(config, moduleId) { it.copy(visible = visible) }
+    }
+
+    fun addCustomModule(config: LayoutConfig, title: String, icon: String, id: String = ""): LayoutConfig {
+        val existingIds = config.modules.map { it.id }.toSet()
+        var mid = id.trim()
+        if (mid.isBlank() || mid in existingIds || mid in builtInSet) mid = newCustomModuleId(config)
+        val module = LayoutModule(
+            id = mid,
+            title = title.trim().ifBlank { "自定义模块" },
+            builtIn = "",
+            icon = ModuleIcons.normalize(icon),
+            visible = true,
+            groups = listOf(LayoutGroup(id = "${mid}_g1", title = "卡片组 1", cards = emptyList()))
+        )
+        return config.copy(modules = config.modules + module)
+    }
+
+    fun renameModule(config: LayoutConfig, moduleId: String, title: String): LayoutConfig {
+        val t = title.trim().ifBlank { return config }
+        return replaceModule(config, moduleId) { m -> if (m.isCustom) m.copy(title = t) else m }
+    }
+
+    /** 删除自定义模块；内置模块不可删除。若删除后无可见模块，自动显示第一个剩余模块 */
+    fun removeModule(config: LayoutConfig, moduleId: String): LayoutConfig {
+        val target = config.modules.firstOrNull { it.id == moduleId } ?: return config
+        if (!target.isCustom) return config
+        val remaining = config.modules.filterNot { it.id == moduleId }
+        if (remaining.isEmpty()) return LayoutConfig.default()
+        val fixed = if (remaining.none { it.visible }) {
+            remaining.mapIndexed { i, m -> if (i == 0) m.copy(visible = true) else m }
+        } else remaining
+        return LayoutConfig(fixed)
+    }
+
+    fun addGroup(config: LayoutConfig, moduleId: String, title: String, groupId: String = ""): LayoutConfig {
+        val module = config.modules.firstOrNull { it.id == moduleId } ?: return config
+        if (module.isFixedContent) return config
+        var gid = groupId.trim()
+        if (gid.isBlank() || module.groups.any { it.id == gid }) gid = newGroupId(module)
+        val group = LayoutGroup(gid, title.trim().ifBlank { "未命名卡片组" }, emptyList())
+        return replaceModule(config, moduleId) { it.copy(groups = it.groups + group) }
+    }
+
+    fun renameGroup(config: LayoutConfig, moduleId: String, groupId: String, title: String): LayoutConfig {
+        val module = config.modules.firstOrNull { it.id == moduleId } ?: return config
+        if (module.isFixedContent) return config
+        val t = title.trim().ifBlank { return config }
+        return replaceModule(config, moduleId) { m ->
+            m.copy(groups = m.groups.map { if (it.id == groupId) it.copy(title = t) else it })
+        }
+    }
+
+    fun removeGroup(config: LayoutConfig, moduleId: String, groupId: String): LayoutConfig {
+        val module = config.modules.firstOrNull { it.id == moduleId } ?: return config
+        if (module.isFixedContent) return config
+        return replaceModule(config, moduleId) { m -> m.copy(groups = m.groups.filterNot { it.id == groupId }) }
+    }
+
+    fun moveGroup(config: LayoutConfig, moduleId: String, groupId: String, delta: Int): LayoutConfig {
+        val module = config.modules.firstOrNull { it.id == moduleId } ?: return config
+        if (module.isFixedContent) return config
+        val list = module.groups.toMutableList()
+        val i = list.indexOfFirst { it.id == groupId }
+        val j = i + delta
+        if (i < 0 || j !in list.indices) return config
+        val tmp = list[i]
+        list[i] = list[j]
+        list[j] = tmp
+        return replaceModule(config, moduleId) { it.copy(groups = list) }
+    }
+
+    /** 向卡片组添加卡片：同一卡片可加入不同卡片组，但同一卡片组内不重复 */
+    fun addCard(
+        config: LayoutConfig,
+        moduleId: String,
+        groupId: String,
+        cardKey: String,
+        cardId: String = ""
+    ): LayoutConfig {
+        val module = config.modules.firstOrNull { it.id == moduleId } ?: return config
+        if (module.isFixedContent) return config
+        if (CardCatalog.find(cardKey) == null) return config
+        val group = module.groups.firstOrNull { it.id == groupId } ?: return config
+        if (group.cards.any { it.key == cardKey }) return config
+        val existingIds = config.modules.flatMap { it.groups }.flatMap { it.cards }.map { it.id }.toSet()
+        var cid = cardId.trim()
+        if (cid.isBlank() || cid in existingIds) cid = newCardId()
+        val card = LayoutCard(cid, cardKey)
+        return replaceModule(config, moduleId) { m ->
+            m.copy(groups = m.groups.map { if (it.id == groupId) it.copy(cards = it.cards + card) else it })
+        }
+    }
+
+    fun removeCard(config: LayoutConfig, moduleId: String, groupId: String, cardId: String): LayoutConfig {
+        val module = config.modules.firstOrNull { it.id == moduleId } ?: return config
+        if (module.isFixedContent) return config
+        return replaceModule(config, moduleId) { m ->
+            m.copy(groups = m.groups.map { g ->
+                if (g.id == groupId) g.copy(cards = g.cards.filterNot { it.id == cardId }) else g
+            })
+        }
+    }
+
+    fun moveCard(config: LayoutConfig, moduleId: String, groupId: String, cardId: String, delta: Int): LayoutConfig {
+        val module = config.modules.firstOrNull { it.id == moduleId } ?: return config
+        if (module.isFixedContent) return config
+        val group = module.groups.firstOrNull { it.id == groupId } ?: return config
+        val list = group.cards.toMutableList()
+        val i = list.indexOfFirst { it.id == cardId }
+        val j = i + delta
+        if (i < 0 || j !in list.indices) return config
+        val tmp = list[i]
+        list[i] = list[j]
+        list[j] = tmp
+        return replaceModule(config, moduleId) { m ->
+            m.copy(groups = m.groups.map { if (it.id == groupId) it.copy(cards = list) else it })
+        }
+    }
+}
+
+object LayoutCodec {
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    fun encode(config: LayoutConfig): String = json.encodeToString(LayoutOps.normalize(config))
+
+    fun decodeOrNull(raw: String?): LayoutConfig? {
+        if (raw.isNullOrBlank()) return null
+        return runCatching { json.decodeFromString<LayoutConfig>(raw) }
+            .getOrNull()
+            ?.let { LayoutOps.normalize(it) }
+    }
+
+    fun decode(raw: String?): LayoutConfig = decodeOrNull(raw) ?: LayoutConfig.default()
+}

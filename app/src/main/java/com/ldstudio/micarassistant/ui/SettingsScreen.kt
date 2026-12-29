@@ -361,7 +361,7 @@ fun SettingsScreen(
         MicarCard(modifier = Modifier.fillMaxWidth()) {
             SectionTitle("备份与数据")
             Spacer(Modifier.height(8.dp))
-            NoteText("导出 zip（可选密码加密），含全部记录与本地设置（电价、实际电费、图标等，不含登录凭据）；导入按记录去重合并并恢复设置。")
+            NoteText("导出 zip（可选密码加密），含全部记录与本地设置（电价、实际电费、图标、布局等，不含登录凭据）；导入按记录去重合并并恢复设置。")
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SecondaryButton(

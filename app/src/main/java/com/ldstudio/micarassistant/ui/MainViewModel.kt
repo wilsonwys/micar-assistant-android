@@ -36,6 +36,8 @@ import com.ldstudio.micarassistant.data.sync.SyncUiState
 import com.ldstudio.micarassistant.domain.ChargingData
 import com.ldstudio.micarassistant.domain.DashboardData
 import com.ldstudio.micarassistant.domain.EfficiencyData
+import com.ldstudio.micarassistant.domain.LayoutConfig
+import com.ldstudio.micarassistant.domain.LayoutOps
 import com.ldstudio.micarassistant.domain.StatusInfo
 import com.ldstudio.micarassistant.domain.TariffConfig
 import com.ldstudio.micarassistant.domain.TripDetailData
@@ -63,6 +65,8 @@ data class AppUiState(
     val bound: Boolean = false,
     val hasLocalData: Boolean = false,
     val bootLoading: Boolean = true,
+    /** 本地设置（含自定义布局）是否已完成首次读取 */
+    val settingsLoaded: Boolean = false,
     val settings: UserSettings = UserSettings(),
     val syncState: SyncUiState = SyncUiState(),
     val dashboard: DashboardData? = null,
@@ -114,7 +118,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch {
             settingsRepo.settings.collectLatest { s ->
-                _state.update { it.copy(settings = s) }
+                _state.update { it.copy(settings = s, settingsLoaded = true) }
             }
         }
         // 扫码会话在 Application 级控制器中运行，界面重建后也能恢复二维码/待选设备状态
@@ -621,6 +625,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         settingsRepo.setTariff(config)
         toast("电价设置已保存")
     }
+
+    /** 保存自定义布局（模块 / 卡片组 / 卡片）；先乐观更新界面，写入失败回滚 */
+    fun saveLayout(config: LayoutConfig) {
+        val previous = _state.value.settings.layout
+        val next = LayoutOps.normalize(config)
+        _state.update { it.copy(settings = it.settings.copy(layout = next)) }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { settingsRepo.setLayout(next) }
+                .onFailure { e ->
+                    Diag.error("SETTINGS", "保存布局失败", e)
+                    _state.update { it.copy(settings = it.settings.copy(layout = previous)) }
+                    toast("保存布局失败：${e.message ?: "未知错误"}")
+                }
+        }
+    }
+
+    /** 恢复默认布局 */
+    fun resetLayout() {
+        saveLayout(LayoutConfig.default())
+        toast("已恢复默认布局")
+    }
+
+    /** 界面提示 */
+    fun notify(message: String) = toast(message)
 
     /** 设置/清除单条充电记录的实际电费（null 表示清除，回退估算） */
     fun setActualFee(key: String, amount: Double?) {

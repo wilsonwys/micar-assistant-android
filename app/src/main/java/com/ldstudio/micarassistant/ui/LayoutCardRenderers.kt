@@ -1,0 +1,686 @@
+package com.ldstudio.micarassistant.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.ldstudio.micarassistant.core.TimeUtil
+import com.ldstudio.micarassistant.domain.CardCatalog
+import com.ldstudio.micarassistant.domain.DashboardData
+import com.ldstudio.micarassistant.domain.EfficiencyData
+import com.ldstudio.micarassistant.domain.ExtremeItem
+import com.ldstudio.micarassistant.domain.ExtremeResult
+import com.ldstudio.micarassistant.domain.MonthStats
+import com.ldstudio.micarassistant.domain.PrivacyMask
+import com.ldstudio.micarassistant.domain.StatusCalculator
+import com.ldstudio.micarassistant.domain.StatusInfo
+import com.ldstudio.micarassistant.ui.components.BarChart
+import com.ldstudio.micarassistant.ui.components.EmptyBox
+import com.ldstudio.micarassistant.ui.components.InfoCard
+import com.ldstudio.micarassistant.ui.components.InfoGrid
+import com.ldstudio.micarassistant.ui.components.InfoItem
+import com.ldstudio.micarassistant.ui.components.InfoTone
+import com.ldstudio.micarassistant.ui.components.KpiCard
+import com.ldstudio.micarassistant.ui.components.ListMaxHeight
+import com.ldstudio.micarassistant.ui.components.MicarCard
+import com.ldstudio.micarassistant.ui.components.MileageChart
+import com.ldstudio.micarassistant.ui.components.NoteText
+import com.ldstudio.micarassistant.ui.components.PanelShape
+import com.ldstudio.micarassistant.ui.theme.LocalMicarColors
+
+/** 卡片渲染上下文：所有可组件化卡片共享同一份界面状态与跳转回调 */
+data class LayoutCardEnv(
+    val state: AppUiState,
+    val privacyMode: Boolean,
+    val onOpenTrip: (String, String) -> Unit
+)
+
+/** 按卡片 key 渲染具体内容；小卡片填满所在网格单元，整行卡片填满宽度 */
+@Composable
+fun LayoutCardContent(key: String, env: LayoutCardEnv, modifier: Modifier = Modifier) {
+    val title = CardCatalog.title(key)
+    when (key) {
+        // ---------- 总览：核心指标 ----------
+        "dash.battery" -> {
+            val d = env.state.dashboard
+            KpiCard(
+                label = title,
+                value = d?.status?.batteryLevel?.let { fmtNum(it, 0) } ?: "—",
+                unit = "%",
+                sub = "实时车况",
+                modifier = modifier.fillMaxWidth(),
+                dataAccent = true
+            )
+        }
+        "dash.range" -> {
+            val d = env.state.dashboard
+            KpiCard(
+                label = title,
+                value = d?.status?.remainingRange?.let { fmtNum(it, 0) } ?: "—",
+                unit = "km",
+                sub = "预估可行驶里程",
+                modifier = modifier.fillMaxWidth(),
+                dataAccent = true
+            )
+        }
+        "dash.total_mileage" -> {
+            val d = env.state.dashboard
+            val bindDays = d?.summary?.carBindDays?.takeIf { it > 0 }
+            val totalMileage = d?.let { it.status.totalMileage ?: it.summary.totalMileage }
+            KpiCard(
+                label = title,
+                value = totalMileage?.let { fmtNum(it, 0) } ?: "—",
+                unit = "km",
+                sub = if (bindDays != null) "绑定 ${fmtNum(bindDays, 0)} 天" else "当前总里程",
+                modifier = modifier.fillMaxWidth(),
+                dataAccent = true
+            )
+        }
+        "dash.avg_energy" -> {
+            val d = env.state.dashboard
+            val sum = d?.summary
+            val sub = buildList {
+                if (!sum?.energyTitle.isNullOrBlank()) add(sum?.energyTitle.orEmpty())
+                if (!sum?.energyRank.isNullOrBlank()) add("排名 ${sum?.energyRank.orEmpty()}")
+            }.joinToString(" · ")
+            KpiCard(
+                label = title,
+                value = sum?.avgEnergyConsumption?.let { fmtNum(it, 1) } ?: "—",
+                unit = "kWh/100km",
+                sub = sub,
+                modifier = modifier.fillMaxWidth(),
+                dataAccent = true
+            )
+        }
+        "dash.charge_count" -> {
+            val d = env.state.dashboard
+            val energy = d?.charges?.sumOf { it.energy } ?: 0.0
+            KpiCard(
+                label = title,
+                value = d?.charges?.size?.toString() ?: "—",
+                unit = "次",
+                sub = "累计 ${fmtNum(energy, 1)} kWh",
+                modifier = modifier.fillMaxWidth(),
+                dataAccent = true
+            )
+        }
+        "dash.recent_trips" -> {
+            val d = env.state.dashboard
+            val latestTrip = d?.trips?.firstOrNull()
+            KpiCard(
+                label = title,
+                value = d?.trips?.size?.toString() ?: "—",
+                unit = "条",
+                sub = latestTrip?.let { fmtShortDateTime(it.tripStartTime) } ?: "按活跃日逐日补拉",
+                modifier = modifier.fillMaxWidth(),
+                dataAccent = true
+            )
+        }
+        // ---------- 总览：驾驶方式 ----------
+        "dash.drive_mode" -> {
+            val d = env.state.dashboard
+            if (d == null) {
+                WidePlaceholder("暂无驾驶方式数据", modifier)
+            } else {
+                DashDriveMode(d, modifier)
+            }
+        }
+        // ---------- 总览：行车速览 ----------
+        "dash.today_trips" -> {
+            val d = env.state.dashboard
+            InfoCard(title, if (d != null) "${dashTodayTrips(d)} 次" else "—", tone = InfoTone.Data, modifier = modifier.fillMaxWidth())
+        }
+        "dash.trips30" -> {
+            val d = env.state.dashboard
+            InfoCard(title, if (d != null) "${dashTrips30(d).size} 次" else "—", tone = InfoTone.Data, modifier = modifier.fillMaxWidth())
+        }
+        "dash.km30" -> {
+            val d = env.state.dashboard
+            InfoCard(
+                title,
+                if (d != null) fmtNum(dashTrips30(d).sumOf { it.km }, 1) else "—",
+                unit = "km",
+                tone = InfoTone.Data,
+                modifier = modifier.fillMaxWidth()
+            )
+        }
+        "dash.latest_trip" -> {
+            val d = env.state.dashboard
+            InfoCard(title, d?.trips?.firstOrNull()?.let { fmtShortDateTime(it.tripStartTime) } ?: "—", modifier = modifier.fillMaxWidth())
+        }
+        "dash.latest_charge" -> {
+            val d = env.state.dashboard
+            InfoCard(title, d?.charges?.firstOrNull()?.let { fmtShortDateTime(it.startTime) } ?: "—", modifier = modifier.fillMaxWidth())
+        }
+        "dash.latest_charge_energy" -> {
+            val d = env.state.dashboard
+            InfoCard(
+                title,
+                d?.charges?.firstOrNull()?.let { fmtNum(it.energy, 1) } ?: "—",
+                unit = "kWh",
+                tone = InfoTone.Data,
+                modifier = modifier.fillMaxWidth()
+            )
+        }
+        // ---------- 总览：车辆信息 ----------
+        "dash.vehicle_name" -> {
+            val d = env.state.dashboard
+            val name = d?.vehicle?.let { v -> v.carName.ifBlank { v.carModel } }?.ifBlank { "未绑定" } ?: "未绑定"
+            InfoCard(title, name, modifier = modifier.fillMaxWidth())
+        }
+        "dash.vehicle_plate" -> {
+            val d = env.state.dashboard
+            val carModel = d?.vehicle?.carModel?.ifBlank { "—" } ?: "—"
+            val rawPlate = d?.vehicle?.carPlate.orEmpty()
+            val carPlate = when {
+                rawPlate.isBlank() -> "—"
+                env.privacyMode -> PrivacyMask.plate(rawPlate)
+                else -> rawPlate
+            }
+            InfoCard(title, "$carModel\n$carPlate", maxLines = 2, modifier = modifier.fillMaxWidth())
+        }
+        "dash.daily_km" -> {
+            val d = env.state.dashboard
+            val totalMileage = d?.let { it.status.totalMileage ?: it.summary.totalMileage }
+            val bindDays = d?.summary?.carBindDays?.takeIf { it > 0 }
+            val dailyKm = if (totalMileage != null && bindDays != null) totalMileage / bindDays else null
+            InfoCard(title, dailyKm?.let { fmtNum(it, 1) } ?: "—", unit = "km", tone = InfoTone.Data, modifier = modifier.fillMaxWidth())
+        }
+        "dash.parking" -> {
+            val d = env.state.dashboard
+            val parkingText = when {
+                d == null || d.parking.isBlank() -> "—"
+                env.privacyMode -> PrivacyMask.spot(d.parking)
+                else -> d.parking
+            }
+            InfoCard(title, parkingText, modifier = modifier.fillMaxWidth())
+        }
+        // ---------- 总览：图表 ----------
+        "dash.mileage_curve" -> {
+            val d = env.state.dashboard
+            if (d == null) {
+                WidePlaceholder("正在加载里程曲线…", modifier)
+            } else {
+                Column(modifier = modifier.fillMaxWidth()) {
+                    MileageChart(d.mileage)
+                    Spacer(Modifier.height(6.dp))
+                    val points = d.mileage.points
+                    val note = if (points.isNotEmpty()) {
+                        buildString {
+                            append("双指缩放、拖动查看每日累计")
+                            if (d.mileage.tail != null && d.mileage.current != null) {
+                                append("；当月未汇总，末段按实时里程 ${fmtNum(d.mileage.current, 0)} km 衔接")
+                            }
+                        }
+                    } else "同步月度统计后生成累计里程曲线"
+                    NoteText(note)
+                }
+            }
+        }
+        "dash.monthly_mileage" -> {
+            val d = env.state.dashboard
+            if (d == null) {
+                WidePlaceholder("暂无月度里程数据", modifier)
+            } else {
+                BarChart(items = dashMonthlyBars(d), unit = " km", modifier = modifier.fillMaxWidth())
+            }
+        }
+        // ---------- 车况：逐项状态卡片 ----------
+        else -> if (key.startsWith("status.")) {
+            val spec = statusSpec(key, env.state.status)
+            InfoCard(
+                label = title,
+                value = spec.value,
+                unit = spec.unit,
+                tone = spec.tone,
+                maxLines = spec.maxLines,
+                modifier = modifier.fillMaxWidth()
+            )
+        } else if (key.startsWith("eff.")) {
+            EfficiencyCard(key, env, title, modifier)
+        } else {
+            WidePlaceholder("未知卡片", modifier)
+        }
+    }
+}
+
+@Composable
+private fun DashDriveMode(d: DashboardData, modifier: Modifier = Modifier) {
+    val c = LocalMicarColors.current
+    val totalMileage = d.status.totalMileage ?: d.summary.totalMileage
+    val adKm = d.summary.adMileage?.takeIf { it > 0 }
+    val adPct = d.summary.adMileagePercent.trim().trimEnd('%').toDoubleOrNull()
+    val manualKm = if (adKm != null && totalMileage != null && totalMileage >= adKm) totalMileage - adKm else null
+    val adRatio = adPct ?: if (adKm != null && totalMileage != null && totalMileage > 0) adKm / totalMileage * 100.0 else null
+    val manualRatio = adRatio?.let { (100.0 - it).coerceIn(0.0, 100.0) }
+    if (adKm == null && adRatio == null) {
+        WidePlaceholder("暂无辅助驾驶数据", modifier)
+        return
+    }
+    Column(modifier = modifier.fillMaxWidth()) {
+        InfoGrid(
+            listOf(
+                InfoItem(
+                    "辅助驾驶",
+                    if (adRatio != null) "${fmtNum(adRatio, 0)}%" else "—",
+                    unit = adKm?.let { "${fmtNum(it, 0)} km" } ?: "",
+                    tone = InfoTone.Data
+                ),
+                InfoItem(
+                    "人驾",
+                    if (manualRatio != null) "${fmtNum(manualRatio, 0)}%" else "—",
+                    unit = manualKm?.let { "${fmtNum(it, 0)} km" } ?: "",
+                    tone = InfoTone.Data
+                )
+            )
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text("辅助驾驶", style = MaterialTheme.typography.labelSmall, color = c.text2)
+            Text("人驾", style = MaterialTheme.typography.labelSmall, color = c.text2)
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(c.surface3)
+        ) {
+            if (adRatio != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(adRatio.coerceIn(0.0, 100.0).toFloat() / 100f)
+                        .height(8.dp)
+                        .background(c.data)
+                )
+            }
+        }
+    }
+}
+
+private fun dashTrips30(d: DashboardData): List<com.ldstudio.micarassistant.domain.TripSummary> {
+    val since30 = System.currentTimeMillis() - 30L * 86400000L
+    return d.trips.filter { (it.tripStartTime ?: 0L) > since30 }
+}
+
+private fun dashTodayTrips(d: DashboardData): Int {
+    val todayStart = TimeUtil.parseTime(TimeUtil.todayCst() + " 00:00:00") ?: 0L
+    return d.trips.count { (it.tripStartTime ?: 0L) > todayStart }
+}
+
+private fun dashMonthlyBars(d: DashboardData): List<Pair<String, Double>> = d.months.map { m ->
+    val label = if (m.month.length >= 6) "${m.month.substring(2, 4)}/${m.month.substring(4, 6)}" else m.month
+    label to (m.monthMileage ?: 0.0)
+}
+
+private data class StatusSpec(
+    val value: String,
+    val unit: String = "",
+    val tone: InfoTone = InfoTone.Normal,
+    val maxLines: Int = 1
+)
+
+private fun statusSpec(key: String, st: StatusInfo?): StatusSpec {
+    if (st == null || !st.hasData) return StatusSpec("—")
+    fun closedTone(v: Int?): InfoTone = when (v) {
+        1 -> InfoTone.Warn
+        0, 2 -> InfoTone.Ok
+        else -> InfoTone.Normal
+    }
+    fun winTone(v: Double?): InfoTone = when {
+        v == null -> InfoTone.Normal
+        v > 0 -> InfoTone.Warn
+        else -> InfoTone.Ok
+    }
+    fun onTone(v: Int?): InfoTone = when (v) {
+        null -> InfoTone.Normal
+        0 -> InfoTone.Ok
+        else -> InfoTone.Warn
+    }
+    fun sentryTone(v: Int?): InfoTone = when (v) {
+        null -> InfoTone.Normal
+        0 -> InfoTone.Ok
+        else -> InfoTone.Warn
+    }
+    fun tireTone(v: Int?): InfoTone = if (StatusCalculator.tireWarn(v)) InfoTone.Warn else InfoTone.Data
+    val lockTone = when (st.lock) {
+        2 -> InfoTone.Ok
+        1 -> InfoTone.Warn
+        else -> InfoTone.Normal
+    }
+    return when (key) {
+        "status.battery" -> StatusSpec(fmtNum(st.batteryLevel, 0), "%", InfoTone.Data)
+        "status.cltc_range" -> StatusSpec(fmtNum(st.cltcRange, 0), "km", InfoTone.Data)
+        "status.wltc_range" -> StatusSpec(fmtNum(st.wltcRange, 0), "km", InfoTone.Data)
+        "status.charge_port" -> StatusSpec(StatusCalculator.openCloseText(st.chargePort), tone = closedTone(st.chargePort))
+        "status.total_mileage" -> StatusSpec(fmtNum(st.totalMileage, 0), "km", InfoTone.Data)
+        "status.speed" -> StatusSpec(fmtNum(st.speed, 0), "km/h", InfoTone.Data)
+        "status.gear" -> StatusSpec(st.gearText)
+        "status.timestamp" -> StatusSpec(st.timestamp?.let { TimeUtil.formatDateTime(it) } ?: "—")
+        "status.lock" -> StatusSpec(StatusCalculator.lockText(st.lock), tone = lockTone)
+        "status.frunk" -> StatusSpec(StatusCalculator.openCloseText(st.frunk), tone = closedTone(st.frunk))
+        "status.trunk" -> StatusSpec(StatusCalculator.trunkText(st.trunk), tone = closedTone(st.trunk))
+        "status.window_fl" -> StatusSpec(StatusCalculator.windowText(st.windowFl), tone = winTone(st.windowFl))
+        "status.window_fr" -> StatusSpec(StatusCalculator.windowText(st.windowFr), tone = winTone(st.windowFr))
+        "status.window_rl" -> StatusSpec(StatusCalculator.windowText(st.windowRl), tone = winTone(st.windowRl))
+        "status.window_rr" -> StatusSpec(StatusCalculator.windowText(st.windowRr), tone = winTone(st.windowRr))
+        "status.ac" -> StatusSpec(StatusCalculator.onOff(st.acOn), tone = onTone(st.acOn))
+        "status.target_temp" -> StatusSpec(fmtNum(st.targetTemp, 0), "°C", InfoTone.Data)
+        "status.in_temp" -> StatusSpec(fmtNum(st.inTemp, 0), "°C", InfoTone.Data)
+        "status.defrost" -> StatusSpec(StatusCalculator.onOff(st.defrost), tone = onTone(st.defrost))
+        "status.rear_defrost" -> StatusSpec(StatusCalculator.onOff(st.rearDefrost), tone = onTone(st.rearDefrost))
+        "status.max_cool" -> StatusSpec(StatusCalculator.onOff(st.maxCool), tone = onTone(st.maxCool))
+        "status.max_heat" -> StatusSpec(StatusCalculator.onOff(st.maxHeat), tone = onTone(st.maxHeat))
+        "status.tire_fl" -> StatusSpec(fmtInt(st.tireFl), "kPa", tireTone(st.tireFl))
+        "status.tire_fr" -> StatusSpec(fmtInt(st.tireFr), "kPa", tireTone(st.tireFr))
+        "status.tire_rl" -> StatusSpec(fmtInt(st.tireRl), "kPa", tireTone(st.tireRl))
+        "status.tire_rr" -> StatusSpec(fmtInt(st.tireRr), "kPa", tireTone(st.tireRr))
+        "status.sentry" -> StatusSpec(StatusCalculator.sentryText(st.sentry), tone = sentryTone(st.sentry))
+        "status.remote_start" -> StatusSpec(StatusCalculator.onOff(st.remoteStart), tone = onTone(st.remoteStart))
+        "status.remote_start_time" -> StatusSpec(st.lastRemoteStart?.let { TimeUtil.formatSync(it) } ?: "—")
+        "status.scheduled_charge" -> StatusSpec(StatusCalculator.onOff(st.scheduledCharge), tone = onTone(st.scheduledCharge))
+        "status.scheduled_start" -> StatusSpec(st.scheduledStart ?: "—")
+        "status.scheduled_end" -> StatusSpec(st.scheduledEnd ?: "—")
+        else -> StatusSpec("—")
+    }
+}
+
+@Composable
+private fun EfficiencyCard(key: String, env: LayoutCardEnv, title: String, modifier: Modifier = Modifier) {
+    val data = env.state.efficiency
+    when (key) {
+        "eff.monthly_mileage" -> {
+            if (data == null) {
+                WidePlaceholder("暂无月度统计，请先同步", modifier)
+            } else {
+                val monthsAsc = data.months.sortedBy { it.month }
+                val bars = monthsAsc.map { m ->
+                    val label = if (m.month.length >= 6) "${m.month.substring(2, 4)}/${m.month.substring(4, 6)}" else m.month
+                    label to (m.monthMileage ?: 0.0)
+                }
+                BarChart(items = bars, unit = " km", modifier = modifier.fillMaxWidth())
+            }
+        }
+        "eff.month_list" -> {
+            if (data == null) {
+                WidePlaceholder("暂无月度统计，请先同步", modifier)
+            } else if (data.months.isEmpty()) {
+                EmptyBox("暂无月度统计，请先同步", modifier)
+            } else {
+                val monthsDesc = data.months.sortedByDescending { it.month }
+                val meta = "共 ${monthsDesc.size} 个月" + if (monthsDesc.size > 3) "，上下滑动查看" else ""
+                Column(modifier = modifier.fillMaxWidth()) {
+                    NoteText(meta)
+                    Spacer(Modifier.height(8.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = ListMaxHeight)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        monthsDesc.forEach { m -> MonthCard(m) }
+                    }
+                }
+            }
+        }
+        "eff.extreme_duration" -> ExtremeGroupCard(title, listOf("longest", "shortest", "longestTime", "shortestTime"), data, env, modifier)
+        "eff.extreme_time" -> ExtremeGroupCard(title, listOf("earliestStart", "latestStart", "earliestEnd", "latestEnd"), data, env, modifier)
+        "eff.extreme_energy" -> ExtremeGroupCard(
+            title,
+            listOf("topSpeed", "fastestAvg", "maxEnergy", "minEnergy", "bestEfficiency", "worstEfficiency"),
+            data, env, modifier
+        )
+        "eff.extreme_score" -> ExtremeGroupCard(title, listOf("bestSafety", "bestEcoScore", "bestSmart"), data, env, modifier)
+        else -> WidePlaceholder("未知卡片", modifier)
+    }
+}
+
+@Composable
+private fun ExtremeGroupCard(
+    title: String,
+    keys: List<String>,
+    data: EfficiencyData?,
+    env: LayoutCardEnv,
+    modifier: Modifier = Modifier
+) {
+    if (data == null) {
+        WidePlaceholder("暂无可统计的行程之最，请先同步", modifier)
+        return
+    }
+    val ex = data.extremes
+    if (ex.items.isEmpty()) {
+        WidePlaceholder("暂无可统计的行程之最，请先同步", modifier)
+        return
+    }
+    val list = keys.mapNotNull { k -> ex.items.find { it.key == k } }
+    if (list.isEmpty()) {
+        WidePlaceholder("暂无该类数据", modifier)
+        return
+    }
+    val c = LocalMicarColors.current
+    val groupTitle = title.substringAfter("·").trim()
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(groupTitle, style = MaterialTheme.typography.labelMedium, color = c.muted)
+        list.chunked(2).forEach { row ->
+            Row(
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                row.forEach { item ->
+                    ExtremeCard(
+                        item = item,
+                        privacyMode = env.privacyMode,
+                        onClick = { env.onOpenTrip(item.tripId, item.date) },
+                        modifier = Modifier.weight(1f).fillMaxHeight()
+                    )
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExtremeCard(item: ExtremeItem, privacyMode: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val c = LocalMicarColors.current
+    val from = if (privacyMode) PrivacyMask.address(item.from) else item.from
+    val to = if (privacyMode) PrivacyMask.address(item.to) else item.to
+    val valueText = if (item.textValue != null) {
+        item.textValue
+    } else {
+        fmtNum(item.numericValue, item.digits)
+    }
+    MicarCard(modifier = modifier.heightIn(min = 104.dp), padding = 12.dp, onClick = onClick) {
+        Text(item.label, style = MaterialTheme.typography.labelSmall, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(3.dp))
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                valueText,
+                style = MaterialTheme.typography.titleLarge,
+                color = c.data,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            if (item.unit.isNotBlank()) {
+                Spacer(Modifier.height(1.dp))
+                Text(
+                    " ${item.unit}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.muted,
+                    maxLines = 1
+                )
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(item.date, style = MaterialTheme.typography.labelSmall, color = c.muted, maxLines = 1)
+        Spacer(Modifier.height(2.dp))
+        Text(
+            "${from.ifBlank { "—" }} → ${to.ifBlank { "—" }}",
+            style = MaterialTheme.typography.labelSmall,
+            color = c.muted,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun MonthCard(m: MonthStats) {
+    val c = LocalMicarColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(PanelShape)
+            .background(c.surface2)
+            .padding(12.dp)
+    ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("月度统计", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                Text(
+                    TimeUtil.monthLabel(m.month),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = c.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.height(1.dp))
+            Text(
+                "${fmtNum(m.monthMileage, 1)} km",
+                style = MaterialTheme.typography.titleLarge,
+                color = c.data,
+                maxLines = 1
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                MonthStatCard("活跃天数", fmtNum(m.availDays, 0), "天", Modifier.weight(1f).fillMaxHeight())
+                MonthStatCard("总耗电", fmtNum(m.totalEnergyConsumption, 1), "kWh", Modifier.weight(1f).fillMaxHeight())
+                MonthStatCard("单次最远", fmtNum(m.maxTripMileage, 1), "km", Modifier.weight(1f).fillMaxHeight())
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                MonthStatCard("平均能耗", fmtNum(m.avgEnergyConsumption, 1), "kWh/100km", Modifier.weight(1f).fillMaxHeight(), stackUnit = true)
+                MonthStatCard("最佳能耗", fmtNum(m.bestEnergyConsumption, 1), "kWh/100km", Modifier.weight(1f).fillMaxHeight(), stackUnit = true)
+                Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+/** 月度指标小卡片：严格三列网格内居中显示，长单位（kWh/100km）换行保证数值完整 */
+@Composable
+private fun MonthStatCard(
+    label: String,
+    value: String,
+    unit: String,
+    modifier: Modifier = Modifier,
+    stackUnit: Boolean = false
+) {
+    val c = LocalMicarColors.current
+    Column(
+        modifier = modifier
+            .clip(PanelShape)
+            .background(c.surface2)
+            .heightIn(min = 58.dp)
+            .padding(horizontal = 8.dp, vertical = 9.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = c.muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(Modifier.height(3.dp))
+        if (stackUnit) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium,
+                color = c.data,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(1.dp))
+            Text(
+                text = unit,
+                style = MaterialTheme.typography.labelSmall,
+                color = c.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        } else {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = c.data,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (unit.isNotBlank()) {
+                    Spacer(Modifier.width(2.dp))
+                    Text(
+                        text = unit,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.muted,
+                        maxLines = 1,
+                        modifier = Modifier.padding(bottom = 2.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WidePlaceholder(text: String, modifier: Modifier = Modifier) {
+    val c = LocalMicarColors.current
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(PanelShape)
+            .background(c.surface2)
+            .padding(vertical = 20.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(text, style = MaterialTheme.typography.bodySmall, color = c.muted)
+    }
+}

@@ -2,6 +2,7 @@ package com.ldstudio.micarassistant.data.settings
 
 import com.ldstudio.micarassistant.core.AppIconManager
 import com.ldstudio.micarassistant.domain.ChargeFeeCodec
+import com.ldstudio.micarassistant.domain.LayoutCodec
 import com.ldstudio.micarassistant.domain.TariffCodec
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
@@ -17,7 +18,7 @@ import kotlinx.serialization.json.put
  * 用户设置与备份 JSON 的编解码。
  *
  * 备份中的 settings 节点覆盖全部本地用户设置：外观、地图、同步、车辆选择、
- * 隐私模式、分时电价、单条充电实际电费、应用图标与登录设备配置。
+ * 隐私模式、分时电价、单条充电实际电费、应用图标、自定义布局与登录设备配置。
  * 登录凭据始终仅保存在本机 Keystore，不进入备份。
  */
 object SettingsBackup {
@@ -42,6 +43,7 @@ object SettingsBackup {
         put("tariff", Json.parseToJsonElement(TariffCodec.encode(s.tariff)))
         put("actualFees", Json.parseToJsonElement(ChargeFeeCodec.encode(s.actualFees).ifBlank { "{}" }))
         put("appIcon", AppIconManager.normalize(s.appIcon))
+        put("layout", Json.parseToJsonElement(LayoutCodec.encode(s.layout)))
     }
 
     /** 从备份根对象恢复设置；旧版或网页版备份没有 settings 节点时返回 null，不改动本地设置 */
@@ -53,6 +55,9 @@ object SettingsBackup {
         val fees = (o["actualFees"] as? JsonObject)?.let {
             runCatching { ChargeFeeCodec.decode(it.toString()) }.getOrNull()
         } ?: fallback.actualFees
+        val layout = (o["layout"] as? JsonObject)?.let {
+            LayoutCodec.decodeOrNull(it.toString())
+        } ?: fallback.layout
         return fallback.copy(
             theme = o.string("theme")?.takeIf { it in THEMES } ?: fallback.theme,
             mapEnabled = o.bool("mapEnabled") ?: fallback.mapEnabled,
@@ -69,7 +74,8 @@ object SettingsBackup {
             privacyMode = o.bool("privacyMode") ?: fallback.privacyMode,
             tariff = tariff,
             actualFees = fees,
-            appIcon = o.string("appIcon")?.let { AppIconManager.normalize(it) } ?: fallback.appIcon
+            appIcon = o.string("appIcon")?.let { AppIconManager.normalize(it) } ?: fallback.appIcon,
+            layout = layout
         )
     }
 
