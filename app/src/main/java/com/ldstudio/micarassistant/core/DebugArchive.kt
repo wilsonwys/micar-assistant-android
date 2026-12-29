@@ -103,6 +103,7 @@ object DebugArchive {
         appendLine("空日期缓存: ${c.emptyDays.size} 天${if (c.emptyDays.isEmpty()) "" else "（${c.emptyDays.take(10).joinToString(",")}${if (c.emptyDays.size > 10) "…" else ""}）"}")
         appendLine("lastRun: ${c.lastRun?.let { readableTime(it) } ?: "无"}")
         appendLine("lastOk: ${c.lastOk?.let { readableTime(it) } ?: "无"}")
+        appendLine("lastDone: ${c.lastDone?.let { readableTime(it) } ?: "无"}")
         appendLine("lastError: ${c.lastError ?: "无"}")
     }.trimEnd()
 

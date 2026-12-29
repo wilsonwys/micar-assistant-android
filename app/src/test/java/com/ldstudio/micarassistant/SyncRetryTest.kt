@@ -10,6 +10,7 @@ import com.ldstudio.micarassistant.data.sync.nextTripRetryAt
 import com.ldstudio.micarassistant.data.sync.nextTripRetryDelayMs
 import com.ldstudio.micarassistant.data.sync.normalizeCursor
 import com.ldstudio.micarassistant.data.sync.shouldFetchTripList
+import com.ldstudio.micarassistant.data.sync.shouldSyncOnLaunch
 import com.ldstudio.micarassistant.data.sync.tripRetryDelayMs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -65,6 +66,33 @@ class SyncRetryTest {
         assertTrue(shouldFetchTripList("20261225", recheckFrom, exists = false, emptyDays = emptySet(), expired = false))
         assertFalse(shouldFetchTripList("20261225", recheckFrom, exists = false, emptyDays = setOf("20261225"), expired = false))
         assertFalse(shouldFetchTripList("20261225", recheckFrom, exists = false, emptyDays = emptySet(), expired = true))
+    }
+
+    @Test
+    fun launchSyncOnlyWhenAutoSyncEnabledAndIntervalElapsed() {
+        val now = 10_000_000_000L
+        val minute = 60_000L
+        assertFalse(shouldSyncOnLaunch(autoSyncEnabled = false, intervalMinutes = 60, lastRun = null, now = now))
+        assertTrue(shouldSyncOnLaunch(autoSyncEnabled = true, intervalMinutes = 60, lastRun = null, now = now))
+        assertFalse(
+            shouldSyncOnLaunch(autoSyncEnabled = true, intervalMinutes = 60, lastRun = now - 30 * minute, now = now)
+        )
+        assertTrue(
+            shouldSyncOnLaunch(autoSyncEnabled = true, intervalMinutes = 60, lastRun = now - 61 * minute, now = now)
+        )
+        // 间隔下限 15 分钟：即使配置 5 分钟也不会过于频繁触发
+        assertFalse(
+            shouldSyncOnLaunch(autoSyncEnabled = true, intervalMinutes = 5, lastRun = now - 10 * minute, now = now)
+        )
+        // 间隔上限 24 小时
+        assertTrue(
+            shouldSyncOnLaunch(
+                autoSyncEnabled = true,
+                intervalMinutes = 60 * 48,
+                lastRun = now - 24 * 60 * minute,
+                now = now
+            )
+        )
     }
 
     @Test

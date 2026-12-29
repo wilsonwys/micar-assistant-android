@@ -92,6 +92,23 @@ class SyncWorker(
     }
 }
 
+/**
+ * 打开应用时是否需要立即补一次同步：
+ * 仅在开启自动同步、且距上次同步尝试已超过设定间隔（或从未同步过）时触发，
+ * 以便长时间未打开 App 后能立即补全期间新增的行程等数据。
+ */
+internal fun shouldSyncOnLaunch(
+    autoSyncEnabled: Boolean,
+    intervalMinutes: Long,
+    lastRun: Long?,
+    now: Long = System.currentTimeMillis()
+): Boolean {
+    if (!autoSyncEnabled) return false
+    if (lastRun == null) return true
+    val interval = intervalMinutes.coerceIn(15L, 24L * 60L) * 60_000L
+    return now - lastRun >= interval
+}
+
 object SyncScheduler {
     const val PERIODIC_WORK = "micar-periodic-sync"
     const val BACKFILL_WORK = "micar-backfill-sync"

@@ -33,6 +33,7 @@ import com.ldstudio.micarassistant.data.settings.pickLastUsedDeviceId
 import com.ldstudio.micarassistant.data.settings.pickPreferredDeviceId
 import com.ldstudio.micarassistant.data.sync.SyncScheduler
 import com.ldstudio.micarassistant.data.sync.SyncUiState
+import com.ldstudio.micarassistant.data.sync.shouldSyncOnLaunch
 import com.ldstudio.micarassistant.domain.ChargingData
 import com.ldstudio.micarassistant.domain.DashboardData
 import com.ldstudio.micarassistant.domain.EfficiencyData
@@ -150,11 +151,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     runCatching { SyncScheduler.enqueueBackfill(getApplication<Application>()) }
                         .onFailure { Diag.error("SYNC", "自动续跑入队失败", it) }
                 } else {
-                    // 仍有退避中的待补行程：按最近到期时间恢复后台补拉任务
-                    runCatching {
-                        val cursor = syncEngine.loadCursor()
-                        SyncScheduler.scheduleTripRetry(getApplication<Application>(), cursor)
-                    }.onFailure { Diag.error("SYNC", "恢复行程补拉任务失败", it) }
+                    val cursor = runCatching { syncEngine.loadCursor() }.getOrNull()
+                    if (cursor != null) {
+                        // 仍有退避中的待补行程：按最近到期时间恢复后台补拉任务
+                        runCatching {
+                            SyncScheduler.scheduleTripRetry(getApplication<Application>(), cursor)
+                        }.onFailure { Diag.error("SYNC", "恢复行程补拉任务失败", it) }
+                        // 距上次同步已超过自动同步间隔（如多天未打开 App）：打开时立即后台补一次
+                        val settings = runCatching { settingsRepo.current() }.getOrNull()
+                        if (settings != null && shouldSyncOnLaunch(
+                                settings.autoSyncEnabled,
+                                settings.syncIntervalMinutes,
+                                cursor.lastRun
+                            )
+                        ) {
+                            runCatching { SyncScheduler.enqueueBackfill(getApplication<Application>()) }
+                                .onFailure { Diag.error("SYNC", "启动自动同步入队失败", it) }
+                        }
+                    }
                 }
             }
             // 未登录但有本地历史数据时同样加载，登录态失效也能继续查看

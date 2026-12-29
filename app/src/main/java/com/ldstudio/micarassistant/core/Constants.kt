@@ -80,6 +80,8 @@ object Constants {
     const val TRIP_RETRY_MAX_CONSECUTIVE_FAILURES = 3
     /** 最近 N 天（含当天）无条件重新拉取行程列表并检查空日期 */
     const val TRIP_RECENT_RECHECK_DAYS = 2
+    /** 空日期缓存有效期（天）：超过后重新探测一次，避免行程延后入库被长期跳过 */
+    const val TRIP_EMPTY_CACHE_DAYS = 14
     /** 手动同步硬超时（分钟） */
     const val SYNC_HARD_TIMEOUT_MINUTES = 10
     const val FOOTPRINT_TRACK_STEP = 4

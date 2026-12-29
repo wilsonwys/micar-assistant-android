@@ -40,6 +40,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import java.time.Instant
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.UUID
 
 @Serializable
@@ -65,6 +68,8 @@ data class SyncCursor(
     val skippedTrips: Map<String, Long> = emptyMap(),
     val lastRun: Long? = null,
     val lastOk: Long? = null,
+    /** 最近一次完整同步流程结束的时间（阶段提交不更新；用于补全上次同步后新增的数据） */
+    val lastDone: Long? = null,
     val lastError: String? = null,
     val records: Int = 0,
     /** 游标修复版本：低于当前值的旧版游标会在下次同步前重置为完整巡检，修复历史缺失与陈旧缓存 */
@@ -159,6 +164,35 @@ internal fun clearActiveFromEmptyDays(emptyDays: List<String>, activeDays: List<
     if (emptyDays.isEmpty() || activeDays.isEmpty()) return emptyDays
     val active = activeDays.toSet()
     return emptyDays.filter { it !in active }
+}
+
+/**
+ * 行程列表无条件重拉的起始日（紧凑 8 位日期）：
+ * - 有上次完整同步时间时，从该日（含）起全部重拉，覆盖退出当天稍后新增的行程；
+ * - 没有时退化为最近 TRIP_RECENT_RECHECK_DAYS 天（含今天）。
+ */
+internal fun tripRecheckFrom(
+    lastDone: Long?,
+    now: Long = System.currentTimeMillis()
+): String {
+    val zone = TimeUtil.zone
+    if (lastDone != null) {
+        return Instant.ofEpochMilli(lastDone).atZone(zone).format(DateTimeFormatter.ofPattern("yyyyMMdd", Locale.CHINA))
+    }
+    val offset = -(Constants.TRIP_RECENT_RECHECK_DAYS - 1).coerceAtLeast(0)
+    return Instant.ofEpochMilli(now).atZone(zone).plusDays(offset.toLong())
+        .format(DateTimeFormatter.ofPattern("yyyyMMdd", Locale.CHINA))
+}
+
+/** 清理超过有效期的空日期缓存：到期后重新探测一次，保证延后入库的行程能被补回 */
+internal fun trimEmptyDays(
+    emptyDays: List<String>,
+    now: Long = System.currentTimeMillis()
+): List<String> {
+    val floor = Instant.ofEpochMilli(now).atZone(TimeUtil.zone)
+        .minusDays(Constants.TRIP_EMPTY_CACHE_DAYS.toLong())
+        .format(DateTimeFormatter.ofPattern("yyyyMMdd", Locale.CHINA))
+    return emptyDays.filter { it >= floor }
 }
 
 /** 是否存在未完成的同步进度、到期的待补行程或待修复的旧版游标（用于进程被杀后自动续跑） */
@@ -372,18 +406,6 @@ class SyncEngine(
         return out
     }
 
-    /**
-     * 行程候选日 = 月度统计活跃日 + 最近 7 天 + 最近 TRIP_PROBE_DAYS 天。
-     * 月度统计只覆盖已驱动的日期，若某天当时没同步过就会漏掉；主动探测最近若干天可把空档补回来。
-     * 按日期倒序，优先修复最近的数据。
-     */
-    internal fun buildTripDays(active: List<String>): List<String> {
-        val recent = TimeUtil.recentCompactDays(7)
-        val probe = (1..Constants.TRIP_PROBE_DAYS).map { TimeUtil.compactDay(-it) }
-        val cutoff = TimeUtil.compactDay(-Constants.TRIP_RETENTION_DAYS)
-        return mergeTripDays(active, recent, probe, cutoff)
-    }
-
     private suspend fun tripListExists(day: String): Boolean {
         if (exists(Sources.TRIP_LIST, day)) return true
         if (day.length == 8) {
@@ -594,7 +616,7 @@ class SyncEngine(
                         runCatching { client.parseElement(it.rawJson) as? JsonObject }.getOrNull()
                     }
                     val active = activeDaysFromStats(rows)
-                    val days = buildTripDays(active)
+                    val days = buildTripDays(active, cursor.lastDone ?: cursor.lastOk, now)
                     Diag.log("SYNC", "行程候选日：活跃日 ${active.size} 个，合并探测后 ${days.size} 个")
                     next = next.copy(
                         activeDays = days,
@@ -672,14 +694,15 @@ class SyncEngine(
             SyncPhases.TRIP_DAYS -> {
                 val vid = cursor.vid
                 var idx = cursor.dayIdx
-                val activeDays = cursor.activeDays.ifEmpty { buildTripDays(emptyList()) }
-                val emptyDays = cursor.emptyDays.toMutableList()
+                val activeDays = cursor.activeDays.ifEmpty {
+                    buildTripDays(emptyList(), cursor.lastDone ?: cursor.lastOk, now)
+                }
+                val emptyDays = trimEmptyDays(cursor.emptyDays, now).toMutableList()
                 val pending = cursor.pendingTrips.toMutableList()
                 val cutoff = TimeUtil.compactDay(-Constants.TRIP_RETENTION_DAYS)
-                // 最近 N 天（含当天）：今天与昨天；该范围内无条件重拉行程列表
-                val recheckFrom = TimeUtil.compactDay(
-                    -(Constants.TRIP_RECENT_RECHECK_DAYS - 1).coerceAtLeast(0)
-                )
+                // 上次完整同步当天（含）起无条件重拉：覆盖退出当天稍后新增的行程；
+                // 旧游标无完整同步时间时按最近 N 天处理
+                val recheckFrom = tripRecheckFrom(cursor.lastDone ?: cursor.lastOk, now)
                 while (budget() && idx < activeDays.size) {
                     val day = activeDays[idx++]
                     val expired = day < cutoff
@@ -867,7 +890,7 @@ class SyncEngine(
                     doneChargeMonths = emptyList(),
                     activeDays = emptyList(),
                     dayIdx = 0
-                ).copy(lastError = null, lastOk = now, lastRun = now)
+                ).copy(lastError = null, lastOk = now, lastDone = now, lastRun = now)
                 if (deferred == 0) {
                     Diag.log("SYNC", "同步完成：记录 $records 条")
                 } else {
@@ -888,6 +911,7 @@ class SyncEngine(
                     phase = SyncPhases.CARS,
                     lastError = null,
                     lastOk = now,
+                    lastDone = now,
                     lastRun = now,
                     monthIdx = 0,
                     chargeIdx = 0,
@@ -1144,3 +1168,33 @@ internal fun mergeTripDays(
     .filter { Regex("^\\d{8}$").matches(it) && it >= cutoff }
     .distinct()
     .sortedDescending()
+
+/**
+ * 行程候选日 = 月度统计活跃日 + 最近 7 天 + 最近 TRIP_PROBE_DAYS 天
+ * + 上次完整同步日（含）至今的每一天。
+ * 最后一段用于补全长时间未打开 App 期间新增的日期；超过保留期（365 天）的日期会被过滤。
+ * 按日期倒序，优先修复最近的数据。
+ */
+internal fun buildTripDays(
+    active: List<String>,
+    lastDone: Long? = null,
+    now: Long = System.currentTimeMillis()
+): List<String> {
+    val today = Instant.ofEpochMilli(now).atZone(TimeUtil.zone).toLocalDate()
+    val dayFmt = DateTimeFormatter.ofPattern("yyyyMMdd", Locale.CHINA)
+    fun compact(offsetDays: Long): String = today.plusDays(offsetDays).format(dayFmt)
+    val recent = (0 until 7).map { compact(-it.toLong()) }
+    val probe = (1..Constants.TRIP_PROBE_DAYS).map { compact(-it.toLong()) }.toMutableList()
+    if (lastDone != null) {
+        val lastDay = Instant.ofEpochMilli(lastDone).atZone(TimeUtil.zone).toLocalDate()
+        val earliest = today.minusDays(Constants.TRIP_RETENTION_DAYS.toLong())
+        var d = if (lastDay < earliest) earliest else lastDay
+        // 上次完整同步当天及之后逐日探测：覆盖退出当天稍后新增与多天未打开期间的全部日期
+        while (!d.isAfter(today)) {
+            probe.add(d.format(dayFmt))
+            d = d.plusDays(1)
+        }
+    }
+    val cutoff = compact(-Constants.TRIP_RETENTION_DAYS.toLong())
+    return mergeTripDays(active, recent, probe, cutoff)
+}
