@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.51",
-            commit = "PENDING",
+            commit = "84e79ed",
             date = "2026-12-30",
             changes = listOf(
                 "新增「停车时间」卡片：显示最近一次行程结束时间（即停车时间）",
