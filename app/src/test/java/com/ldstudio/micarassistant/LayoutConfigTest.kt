@@ -21,15 +21,15 @@ class LayoutConfigTest {
     @Test
     fun defaultLayoutMatchesBuiltInTabs() {
         val cfg = LayoutConfig.default()
-        assertEquals(listOf("dashboard", "status", "efficiency", "trips", "charging"), cfg.modules.map { it.id })
-        assertEquals(listOf("总览", "车况", "统计", "行程", "充电"), cfg.modules.map { it.title })
+        assertEquals(listOf("dashboard", "status", "trips", "charging", "efficiency"), cfg.modules.map { it.id })
+        assertEquals(listOf("总览", "车况", "行程", "充电", "统计"), cfg.modules.map { it.title })
         assertTrue(cfg.modules.all { it.visible })
         assertTrue(cfg.modules.first { it.id == "trips" }.groups.isEmpty())
         assertTrue(cfg.modules.first { it.id == "charging" }.groups.isEmpty())
 
         val dash = cfg.modules.first { it.id == "dashboard" }
         assertEquals(5, dash.groups.size)
-        assertEquals(8, dash.groups.first().cards.size)
+        assertEquals(11, dash.groups.first().cards.size)
         cfg.modules.flatMap { it.groups }.forEach { g ->
             assertEquals(g.cards.size, g.cards.map { it.key }.toSet().size)
             g.cards.forEach { assertNotNull(CardCatalog.find(it.key)) }
@@ -83,7 +83,7 @@ class LayoutConfigTest {
         val cfg = LayoutConfig.default()
         val moved = LayoutOps.moveModule(cfg, "charging", -1)
         assertEquals(
-            listOf("dashboard", "status", "efficiency", "charging", "trips"),
+            listOf("dashboard", "status", "charging", "trips", "efficiency"),
             moved.modules.map { it.id }
         )
         assertEquals(moved, LayoutOps.moveModule(moved, "dashboard", -1))
@@ -94,7 +94,7 @@ class LayoutConfigTest {
         val cMoved = LayoutOps.moveCard(cfg, "dashboard", "dash_core", "def_dash.charge_count", -1)
         val keys = cMoved.modules.first().groups[1].cards.map { it.key }
         assertEquals("dash.charge_count", keys[4])
-        assertEquals("dash.total_mileage", keys[5])
+        assertEquals("dash.avg_energy", keys[5])
     }
 
 
@@ -128,22 +128,22 @@ class LayoutConfigTest {
         val base = LayoutConfig.default()
         val movedModule = LayoutOps.reorderModule(base, "charging", 0)
         assertEquals(
-            listOf("charging", "dashboard", "status", "efficiency", "trips"),
+            listOf("charging", "dashboard", "status", "trips", "efficiency"),
             movedModule.modules.map { it.id }
         )
         assertEquals(movedModule, LayoutOps.reorderModule(movedModule, "charging", 0))
         assertEquals(
-            listOf("dashboard", "status", "efficiency", "trips", "charging"),
+            listOf("dashboard", "status", "trips", "efficiency", "charging"),
             LayoutOps.reorderModule(movedModule, "charging", 99).modules.map { it.id }
         )
 
-        val movedCard = LayoutOps.reorderCard(base, "dashboard", "dash_core", "def_dash.battery", 2)
+        val movedCard = LayoutOps.reorderCard(base, "dashboard", "dash_core", "def_dash.battery", 3)
         val keys = movedCard.modules.first().groups[1].cards.map { it.key }
         assertEquals(
-            listOf("status.wltc_range", "status.cltc_range", "dash.battery", "dash.avg_energy", "dash.total_mileage", "dash.charge_count"),
+            listOf("status.wltc_range", "status.cltc_range", "dash.total_mileage", "dash.battery", "dash.avg_energy", "dash.charge_count"),
             keys
         )
-        assertEquals(movedCard, LayoutOps.reorderCard(movedCard, "dashboard", "dash_core", "def_dash.battery", 2))
+        assertEquals(movedCard, LayoutOps.reorderCard(movedCard, "dashboard", "dash_core", "def_dash.battery", 3))
     }
 
     @Test
@@ -324,11 +324,83 @@ class LayoutConfigTest {
             .groups.first { it.id == "dash_vehicle" }
         assertEquals(
             listOf(
-                "dash.vehicle_name", "dash.vehicle_plate", "dash.vehicle_model",
-                "status.gear", "dash.latest_trip", "dash.parking_time", "dash.parking", "dash.parking_map"
+                "status.speed", "status.gear", "status.lock", "status.ac",
+                "dash.vehicle_name", "dash.vehicle_model", "dash.vehicle_plate",
+                "dash.latest_trip", "dash.parking_time", "dash.parking", "dash.parking_map"
             ),
             vehicleGroup.cards.map { it.key }
         )
+    }
+
+    @Test
+    fun defaultLayoutMatchesCurrentLayoutBackup() {
+        val cfg = LayoutConfig.default()
+        val structure = cfg.modules.map { m ->
+            m.id to m.groups.map { g -> g.id to g.cards.map { it.key } }
+        }
+        assertEquals(
+            listOf(
+                "dashboard" to listOf(
+                    "dash_vehicle" to listOf(
+                        "status.speed", "status.gear", "status.lock", "status.ac",
+                        "dash.vehicle_name", "dash.vehicle_model", "dash.vehicle_plate",
+                        "dash.latest_trip", "dash.parking_time", "dash.parking", "dash.parking_map"
+                    ),
+                    "dash_core" to listOf(
+                        "status.wltc_range", "status.cltc_range", "dash.battery",
+                        "dash.total_mileage", "dash.avg_energy", "dash.charge_count"
+                    ),
+                    "dash_drive" to listOf("dash.drive_mode"),
+                    "dash_brief" to listOf(
+                        "dash.today_trips", "dash.today_km", "dash.week_trips", "dash.week_km",
+                        "dash.month_trips", "dash.month_km", "dash.trips30", "dash.km30",
+                        "dash.latest_trip", "dash.latest_charge"
+                    ),
+                    "dash_curve" to listOf("dash.mileage_curve")
+                ),
+                "status" to listOf(
+                    "status_doors" to listOf(
+                        "status.lock", "status.charge_port", "status.frunk", "status.trunk",
+                        "status.window_fl", "status.window_fr", "status.window_rl", "status.window_rr"
+                    ),
+                    "status_cabin" to listOf(
+                        "status.target_temp", "status.in_temp", "status.ac", "status.charge_port",
+                        "status.defrost", "status.rear_defrost", "status.max_cool", "status.max_heat"
+                    ),
+                    "status_tire" to listOf(
+                        "status.tire_fl", "status.tire_fr", "status.tire_rl", "status.tire_rr"
+                    ),
+                    "status_remote" to listOf(
+                        "status.sentry", "status.scheduled_charge", "status.scheduled_start",
+                        "status.scheduled_end", "status.remote_start", "status.remote_start_time"
+                    )
+                ),
+                "trips" to emptyList(),
+                "charging" to emptyList(),
+                "efficiency" to listOf(
+                    "eff_monthly" to listOf("dash.monthly_mileage"),
+                    "eff_month_list" to listOf("eff.month_list"),
+                    "eff_extremes" to listOf(
+                        "eff.extreme_duration", "eff.extreme_time",
+                        "eff.extreme_energy", "eff.extreme_score"
+                    )
+                )
+            ),
+            structure
+        )
+        // 卡片自定义名称与实例 id 与备份保持一致
+        val cards = cfg.modules.flatMap { it.groups }.flatMap { it.cards }
+        assertEquals(61, cards.size)
+        assertEquals(61, cards.map { it.id }.toSet().size)
+        val parking = cards.first { it.key == "dash.parking" && it.title.isNotBlank() }
+        assertEquals("车位号", parking.title)
+        val remoteTime = cards.first { it.id == "def_status.remote_start_time" }
+        assertEquals("上次远程启动时间", remoteTime.title)
+        assertEquals("card_c34d9b67", cards.first { it.key == "status.speed" }.id)
+        assertEquals("card_988baf0c", cards.first { it.key == "status.wltc_range" }.id)
+        // 归一化与编解码后保持备份布局
+        assertEquals(cfg, LayoutOps.normalize(cfg))
+        assertEquals(cfg, LayoutCodec.decode(LayoutCodec.encode(cfg)))
     }
 
     @Test
@@ -392,8 +464,10 @@ class LayoutConfigTest {
         assertTrue(!CardCatalog.supportsResize(wideDef))
         assertTrue(CardCatalog.supportsResize(parkingDef))
 
+        val parkingId = cfg.modules.first { it.id == "dashboard" }.groups.first { it.id == "dash_vehicle" }
+            .cards.first { it.key == CardCatalog.PARKING_MAP_KEY }.id
         cfg = LayoutOps.setCardSize(cfg, "dashboard", "dash_core", "def_dash.battery", CardWidth.Full, CardHeight.Low)
-        cfg = LayoutOps.setCardSize(cfg, "dashboard", "dash_vehicle", "def_dash.parking_map", CardWidth.Full, CardHeight.Tall)
+        cfg = LayoutOps.setCardSize(cfg, "dashboard", "dash_vehicle", parkingId, CardWidth.Full, CardHeight.Tall)
         val encoded = LayoutCodec.encode(cfg)
         val decoded = LayoutCodec.decode(encoded)
         val b2 = decoded.modules.first { it.id == "dashboard" }.groups.first { it.id == "dash_core" }
@@ -406,7 +480,7 @@ class LayoutConfigTest {
         assertEquals(CardHeight.Tall, p2.height)
 
         // 停车地图不支持低档位、整行卡片不支持调整尺寸
-        assertEquals(cfg, LayoutOps.setCardSize(cfg, "dashboard", "dash_vehicle", "def_dash.parking_map", CardWidth.Full, CardHeight.Low))
+        assertEquals(cfg, LayoutOps.setCardSize(cfg, "dashboard", "dash_vehicle", parkingId, CardWidth.Full, CardHeight.Low))
         assertEquals(cfg, LayoutOps.setCardSize(cfg, "dashboard", "dash_curve", "def_dash.mileage_curve", CardWidth.Half, CardHeight.Low))
 
         // 异常数据归一化：停车地图非法高度回退自适应
