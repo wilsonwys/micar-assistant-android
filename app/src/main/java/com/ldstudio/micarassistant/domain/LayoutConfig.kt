@@ -223,8 +223,8 @@ object LayoutDefaults {
         modules = listOf(
             defaultDashboard(),
             defaultStatus(),
-            defaultFixed(TRIPS),
             defaultEfficiency(),
+            defaultFixed(TRIPS),
             defaultFixed(CHARGING)
         ),
         schema = LayoutConfig.SCHEMA_VERSION
@@ -239,10 +239,11 @@ object LayoutDefaults {
         else -> defaultFixed(key)
     }
 
-    private fun card(key: String) = LayoutCard(id = "def_$key", key = key)
+    private fun card(key: String, id: String = "def_$key", title: String = "") =
+        LayoutCard(id = id, key = key, title = title)
 
-    private fun group(id: String, title: String, keys: List<String>) =
-        LayoutGroup(id = id, title = title, cards = keys.map(::card))
+    private fun group(id: String, title: String, cards: List<LayoutCard>) =
+        LayoutGroup(id = id, title = title, cards = cards)
 
     private fun defaultFixed(key: String) = LayoutModule(
         id = key,
@@ -260,29 +261,38 @@ object LayoutDefaults {
         icon = iconOf(DASHBOARD),
         groups = listOf(
             group(
-                "dash_core", "核心指标",
+                "dash_vehicle", "车辆信息",
                 listOf(
-                    "dash.battery", "dash.range", "dash.total_mileage",
-                    "dash.avg_energy", "dash.charge_count", "dash.recent_trips"
+                    card("dash.vehicle_name"),
+                    card("dash.vehicle_plate"),
+                    card("dash.vehicle_model", id = "def_dash.vehicle_plate_model"),
+                    card("status.gear"),
+                    card("dash.latest_trip", id = "def_dash.latest_trip_vehicle"),
+                    card("dash.parking_time"),
+                    card("dash.parking", title = "车位号"),
+                    card("dash.parking_map")
                 )
             ),
-            group("dash_drive", "驾驶方式", listOf("dash.drive_mode")),
+            group(
+                "dash_core", "核心指标",
+                listOf(
+                    card("status.wltc_range"), card("status.cltc_range"),
+                    card("dash.avg_energy"), card("dash.battery"),
+                    card("dash.total_mileage"), card("dash.charge_count")
+                )
+            ),
+            group("dash_drive", "驾驶方式", listOf(card("dash.drive_mode"))),
             group(
                 "dash_brief", "行车速览",
                 listOf(
-                    "dash.today_trips", "dash.today_km", "dash.trips30", "dash.km30",
-                    "dash.latest_trip", "dash.latest_charge", "dash.latest_charge_energy"
+                    card("dash.today_trips"), card("dash.today_km"),
+                    card("dash.week_trips"), card("dash.week_km"),
+                    card("dash.month_trips"), card("dash.month_km"),
+                    card("dash.trips30"), card("dash.km30"),
+                    card("dash.latest_trip"), card("dash.latest_charge")
                 )
             ),
-            group(
-                "dash_vehicle", "车辆信息",
-                listOf(
-                    "dash.vehicle_name", "dash.vehicle_model", "dash.vehicle_plate",
-                    "dash.daily_km", "dash.parking", "dash.parking_time", "dash.parking_map"
-                )
-            ),
-            group("dash_curve", "累计里程增长曲线", listOf("dash.mileage_curve")),
-            group("dash_monthly", "月度里程趋势", listOf("dash.monthly_mileage"))
+            group("dash_curve", "累计里程增长曲线", listOf(card("dash.mileage_curve")))
         )
     )
 
@@ -293,41 +303,37 @@ object LayoutDefaults {
         icon = iconOf(STATUS),
         groups = listOf(
             group(
-                "status_energy", "电量、续航与充电",
-                listOf(
-                    "status.battery", "status.cltc_range", "status.wltc_range",
-                    "status.charge_port", "status.total_mileage", "status.speed",
-                    "status.gear", "status.timestamp"
-                )
-            ),
-            group(
                 "status_doors", "门舱与锁闭",
                 listOf(
-                    "status.lock", "status.frunk", "status.trunk",
-                    "status.window_fl", "status.window_fr",
-                    "status.window_rl", "status.window_rr"
+                    card("status.lock"), card("status.charge_port"),
+                    card("status.frunk"), card("status.trunk"),
+                    card("status.window_fl"), card("status.window_fr"),
+                    card("status.window_rl"), card("status.window_rr")
                 )
             ),
             group(
                 "status_cabin", "空调与座舱",
                 listOf(
-                    "status.ac", "status.target_temp", "status.in_temp",
-                    "status.defrost", "status.rear_defrost",
-                    "status.max_cool", "status.max_heat"
+                    card("status.target_temp"), card("status.in_temp"), card("status.ac"),
+                    card("status.charge_port", id = "def_status.charge_port_cabin"),
+                    card("status.defrost"), card("status.rear_defrost"),
+                    card("status.max_cool"), card("status.max_heat")
                 )
             ),
             group(
                 "status_tire", "胎压",
                 listOf(
-                    "status.tire_fl", "status.tire_fr",
-                    "status.tire_rl", "status.tire_rr"
+                    card("status.tire_fl"), card("status.tire_fr"),
+                    card("status.tire_rl"), card("status.tire_rr")
                 )
             ),
             group(
                 "status_remote", "远程与定时",
                 listOf(
-                    "status.sentry", "status.remote_start", "status.remote_start_time",
-                    "status.scheduled_charge", "status.scheduled_start", "status.scheduled_end"
+                    card("status.sentry"), card("status.scheduled_charge"),
+                    card("status.scheduled_start"), card("status.scheduled_end"),
+                    card("status.remote_start"),
+                    card("status.remote_start_time", title = "上次远程启动时间")
                 )
             )
         )
@@ -339,13 +345,13 @@ object LayoutDefaults {
         builtIn = EFFICIENCY,
         icon = iconOf(EFFICIENCY),
         groups = listOf(
-            group("eff_monthly", "月度里程趋势", listOf("eff.monthly_mileage")),
-            group("eff_month_list", "月度统计列表", listOf("eff.month_list")),
+            group("eff_monthly", "月度里程趋势", listOf(card("eff.monthly_mileage"))),
+            group("eff_month_list", "月度统计列表", listOf(card("eff.month_list"))),
             group(
                 "eff_extremes", "行程之最",
                 listOf(
-                    "eff.extreme_duration", "eff.extreme_time",
-                    "eff.extreme_energy", "eff.extreme_score"
+                    card("eff.extreme_duration"), card("eff.extreme_time"),
+                    card("eff.extreme_energy"), card("eff.extreme_score")
                 )
             )
         )

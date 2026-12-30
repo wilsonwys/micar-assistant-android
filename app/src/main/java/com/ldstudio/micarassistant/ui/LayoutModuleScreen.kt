@@ -7,8 +7,10 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -60,9 +62,12 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.ldstudio.micarassistant.core.TimeUtil
 import com.ldstudio.micarassistant.domain.CardCatalog
+import com.ldstudio.micarassistant.domain.CardDef
 import com.ldstudio.micarassistant.domain.CardSize
 import com.ldstudio.micarassistant.domain.DashboardInsights
+import com.ldstudio.micarassistant.domain.LayoutConfig
 import com.ldstudio.micarassistant.domain.LayoutGroup
+import com.ldstudio.micarassistant.domain.LayoutModule
 import com.ldstudio.micarassistant.domain.LayoutOps
 import com.ldstudio.micarassistant.ui.components.EmptyBox
 import com.ldstudio.micarassistant.ui.components.ErrorBanner
@@ -475,6 +480,9 @@ fun LayoutModuleScreen(
     if (pickerGroup != null) {
         CardPickerDialog(
             group = pickerGroup,
+            module = module,
+            layout = layout,
+            env = env,
             onDismiss = { pickerGroupId = null },
             onPick = { key -> vm.saveLayout(LayoutOps.addCard(layout, module.id, pickerGroup.id, key)) }
         )
@@ -750,11 +758,36 @@ private fun SelectTargetDialog(
     )
 }
 
-/** 卡片选择器：按来源分组列出全部可组件化卡片；同一卡片加入其他卡片组后仍可选择 */
+/** 卡片在添加选择器中的归属状态：卡组内 / 本模块其他卡组 / 其他模块（全局） */
+private enum class PickerCardStatus(val label: String) {
+    NONE("未添加"),
+    IN_GROUP("卡组已添加"),
+    IN_MODULE("模块已有"),
+    IN_GLOBAL("全局已有")
+}
+
+/** 卡片选择器：按来源分组，以真实卡片外观展示；标注卡组/模块/全局添加状态，同一卡片可继续加入其他卡片组 */
 @Composable
-private fun CardPickerDialog(group: LayoutGroup, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+private fun CardPickerDialog(
+    group: LayoutGroup,
+    module: LayoutModule,
+    layout: LayoutConfig,
+    env: LayoutCardEnv,
+    onDismiss: () -> Unit,
+    onPick: (String) -> Unit
+) {
     val c = LocalMicarColors.current
-    val existing = group.cards.map { it.key }.toSet()
+    val groupKeys = remember(group.cards) { group.cards.map { it.key }.toSet() }
+    val moduleKeys = remember(module.groups) { module.groups.flatMap { it.cards }.map { it.key }.toSet() }
+    val globalKeys = remember(layout.modules) {
+        layout.modules.flatMap { it.groups }.flatMap { it.cards }.map { it.key }.toSet()
+    }
+    fun statusOf(key: String): PickerCardStatus = when {
+        key in groupKeys -> PickerCardStatus.IN_GROUP
+        key in moduleKeys -> PickerCardStatus.IN_MODULE
+        key in globalKeys -> PickerCardStatus.IN_GLOBAL
+        else -> PickerCardStatus.NONE
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = c.surface,
@@ -767,8 +800,8 @@ private fun CardPickerDialog(group: LayoutGroup, onDismiss: () -> Unit, onPick: 
         },
         text = {
             LazyColumn(
-                modifier = Modifier.heightIn(max = 420.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                modifier = Modifier.heightIn(max = 500.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 CardCatalog.grouped().forEach { (category, defs) ->
                     item(key = "header_$category") {
@@ -776,34 +809,46 @@ private fun CardPickerDialog(group: LayoutGroup, onDismiss: () -> Unit, onPick: 
                             category,
                             style = MaterialTheme.typography.labelMedium,
                             color = c.muted,
-                            modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
+                            modifier = Modifier.padding(top = 6.dp, bottom = 2.dp)
                         )
                     }
-                    items(defs, key = { it.key }) { def ->
-                        val added = def.key in existing
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable(enabled = !added) { onPick(def.key) }
-                                .padding(horizontal = 8.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                def.title,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (added) c.muted else c.text,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                text = if (added) "已添加" else when (def.size) {
-                                    CardSize.Kpi, CardSize.Info -> "小卡片"
-                                    CardSize.Wide -> "整行"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (added) c.muted else c.accent,
-                                fontWeight = if (added) FontWeight.Normal else FontWeight.Medium
-                            )
+                    var i = 0
+                    while (i < defs.size) {
+                        val def = defs[i]
+                        if (def.size == CardSize.Wide) {
+                            item(key = "card_${def.key}") {
+                                PickerCardPreview(
+                                    def = def,
+                                    env = env,
+                                    status = statusOf(def.key),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = { onPick(def.key) }
+                                )
+                            }
+                            i += 1
+                        } else {
+                            val rowDefs = mutableListOf<CardDef>()
+                            while (i < defs.size && rowDefs.size < 2 && defs[i].size != CardSize.Wide) {
+                                rowDefs += defs[i]
+                                i += 1
+                            }
+                            item(key = "row_${rowDefs.joinToString("_") { it.key }}") {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    rowDefs.forEach { d ->
+                                        PickerCardPreview(
+                                            def = d,
+                                            env = env,
+                                            status = statusOf(d.key),
+                                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                                            onClick = { onPick(d.key) }
+                                        )
+                                    }
+                                    if (rowDefs.size == 1) Spacer(Modifier.weight(1f))
+                                }
+                            }
                         }
                     }
                 }
@@ -813,4 +858,58 @@ private fun CardPickerDialog(group: LayoutGroup, onDismiss: () -> Unit, onPick: 
             TextButton(onClick = onDismiss) { Text("完成", fontWeight = FontWeight.SemiBold) }
         }
     )
+}
+
+/** 选择器中的单张卡片：按真实布局样式渲染，右上角显示添加状态，整卡点击添加 */
+@Composable
+private fun PickerCardPreview(
+    def: CardDef,
+    env: LayoutCardEnv,
+    status: PickerCardStatus,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val c = LocalMicarColors.current
+    val enabled = status != PickerCardStatus.IN_GROUP
+    val shape = RoundedCornerShape(16.dp)
+    val contentModifier = if (def.size == CardSize.Wide) Modifier.fillMaxWidth() else Modifier.fillMaxSize()
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .border(1.dp, if (enabled) c.accent.copy(alpha = 0.28f) else c.border, shape)
+    ) {
+        Box(modifier = Modifier.graphicsLayer { alpha = if (enabled) 1f else 0.5f }) {
+            LayoutCardContent(
+                key = def.key,
+                env = env,
+                modifier = contentModifier,
+                titleOverride = def.title
+            )
+        }
+        // 透明点击层覆盖在卡片上方，拦截卡片内部交互（图表、地图等），点击整卡即添加
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .clip(shape)
+                .clickable { if (enabled) onClick() }
+        )
+        val badgeColor = when (status) {
+            PickerCardStatus.NONE -> c.accent
+            PickerCardStatus.IN_GROUP -> c.muted
+            PickerCardStatus.IN_MODULE, PickerCardStatus.IN_GLOBAL -> c.data
+        }
+        Text(
+            status.label,
+            style = MaterialTheme.typography.labelSmall,
+            color = badgeColor,
+            maxLines = 1,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(6.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(c.surface.copy(alpha = 0.92f))
+                .border(1.dp, c.border, RoundedCornerShape(999.dp))
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+        )
+    }
 }

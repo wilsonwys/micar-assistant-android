@@ -15,15 +15,15 @@ class LayoutConfigTest {
     @Test
     fun defaultLayoutMatchesBuiltInTabs() {
         val cfg = LayoutConfig.default()
-        assertEquals(listOf("dashboard", "status", "trips", "efficiency", "charging"), cfg.modules.map { it.id })
-        assertEquals(listOf("总览", "车况", "行程", "统计", "充电"), cfg.modules.map { it.title })
+        assertEquals(listOf("dashboard", "status", "efficiency", "trips", "charging"), cfg.modules.map { it.id })
+        assertEquals(listOf("总览", "车况", "统计", "行程", "充电"), cfg.modules.map { it.title })
         assertTrue(cfg.modules.all { it.visible })
         assertTrue(cfg.modules.first { it.id == "trips" }.groups.isEmpty())
         assertTrue(cfg.modules.first { it.id == "charging" }.groups.isEmpty())
 
         val dash = cfg.modules.first { it.id == "dashboard" }
-        assertEquals(6, dash.groups.size)
-        assertEquals(6, dash.groups.first().cards.size)
+        assertEquals(5, dash.groups.size)
+        assertEquals(8, dash.groups.first().cards.size)
         cfg.modules.flatMap { it.groups }.forEach { g ->
             assertEquals(g.cards.size, g.cards.map { it.key }.toSet().size)
             g.cards.forEach { assertNotNull(CardCatalog.find(it.key)) }
@@ -77,18 +77,18 @@ class LayoutConfigTest {
         val cfg = LayoutConfig.default()
         val moved = LayoutOps.moveModule(cfg, "charging", -1)
         assertEquals(
-            listOf("dashboard", "status", "trips", "charging", "efficiency"),
+            listOf("dashboard", "status", "efficiency", "charging", "trips"),
             moved.modules.map { it.id }
         )
         assertEquals(moved, LayoutOps.moveModule(moved, "dashboard", -1))
 
-        val gMoved = LayoutOps.moveGroup(cfg, "dashboard", "dash_monthly", -1)
-        assertEquals("dash_monthly", gMoved.modules.first().groups[4].id)
+        val gMoved = LayoutOps.moveGroup(cfg, "dashboard", "dash_curve", -1)
+        assertEquals("dash_curve", gMoved.modules.first().groups[3].id)
 
-        val cMoved = LayoutOps.moveCard(cfg, "dashboard", "dash_core", "def_dash.recent_trips", -1)
-        val keys = cMoved.modules.first().groups.first().cards.map { it.key }
-        assertEquals("dash.recent_trips", keys[4])
-        assertEquals("dash.charge_count", keys[5])
+        val cMoved = LayoutOps.moveCard(cfg, "dashboard", "dash_core", "def_dash.charge_count", -1)
+        val keys = cMoved.modules.first().groups[1].cards.map { it.key }
+        assertEquals("dash.charge_count", keys[4])
+        assertEquals("dash.total_mileage", keys[5])
     }
 
 
@@ -113,7 +113,7 @@ class LayoutConfigTest {
 
         val encoded = LayoutCodec.encode(cfg)
         val decoded = LayoutCodec.decode(encoded)
-        assertEquals("总里程", decoded.modules.first().groups.first().cards.first { it.id == "def_dash.total_mileage" }.title)
+        assertEquals("总里程", decoded.modules.first().groups.first { it.id == "dash_core" }.cards.first { it.id == "def_dash.total_mileage" }.title)
         assertTrue(encoded.contains("总里程"))
     }
 
@@ -122,19 +122,19 @@ class LayoutConfigTest {
         val base = LayoutConfig.default()
         val movedModule = LayoutOps.reorderModule(base, "charging", 0)
         assertEquals(
-            listOf("charging", "dashboard", "status", "trips", "efficiency"),
+            listOf("charging", "dashboard", "status", "efficiency", "trips"),
             movedModule.modules.map { it.id }
         )
         assertEquals(movedModule, LayoutOps.reorderModule(movedModule, "charging", 0))
         assertEquals(
-            listOf("dashboard", "status", "trips", "efficiency", "charging"),
+            listOf("dashboard", "status", "efficiency", "trips", "charging"),
             LayoutOps.reorderModule(movedModule, "charging", 99).modules.map { it.id }
         )
 
         val movedCard = LayoutOps.reorderCard(base, "dashboard", "dash_core", "def_dash.battery", 2)
-        val keys = movedCard.modules.first().groups.first().cards.map { it.key }
+        val keys = movedCard.modules.first().groups[1].cards.map { it.key }
         assertEquals(
-            listOf("dash.range", "dash.total_mileage", "dash.battery", "dash.avg_energy", "dash.charge_count", "dash.recent_trips"),
+            listOf("status.wltc_range", "status.cltc_range", "dash.battery", "dash.avg_energy", "dash.total_mileage", "dash.charge_count"),
             keys
         )
         assertEquals(movedCard, LayoutOps.reorderCard(movedCard, "dashboard", "dash_core", "def_dash.battery", 2))
@@ -149,11 +149,12 @@ class LayoutConfigTest {
         assertEquals(listOf("status.battery"), cfg.modules.first().groups.last().cards.map { it.key })
 
         cfg = LayoutOps.addCard(cfg, "dashboard", "dash_core", "status.battery", "c3")
-        assertEquals(7, cfg.modules.first().groups.first().cards.size)
-        assertEquals("status.battery", cfg.modules.first().groups.first().cards.last().key)
+        val core = cfg.modules.first().groups.first { it.id == "dash_core" }
+        assertEquals(7, core.cards.size)
+        assertEquals("status.battery", core.cards.last().key)
 
         cfg = LayoutOps.removeCard(cfg, "dashboard", "dash_core", "c3")
-        assertEquals(6, cfg.modules.first().groups.first().cards.size)
+        assertEquals(6, cfg.modules.first().groups.first { it.id == "dash_core" }.cards.size)
         assertEquals(1, cfg.modules.first().groups.last().cards.size)
     }
 
@@ -182,8 +183,9 @@ class LayoutConfigTest {
             .groups.first { it.id == "dash_brief" }
         assertEquals(
             listOf(
-                "dash.today_trips", "dash.today_km", "dash.trips30", "dash.km30",
-                "dash.latest_trip", "dash.latest_charge", "dash.latest_charge_energy"
+                "dash.today_trips", "dash.today_km", "dash.week_trips", "dash.week_km",
+                "dash.month_trips", "dash.month_km", "dash.trips30", "dash.km30",
+                "dash.latest_trip", "dash.latest_charge"
             ),
             brief.cards.map { it.key }
         )
@@ -201,7 +203,7 @@ class LayoutConfigTest {
         val core = dash.groups.first { it.id == "dash_core" }
         val brief = dash.groups.first { it.id == "dash_brief" }
         assertEquals(5, core.cards.size)
-        assertEquals(listOf("dash.today_trips", "dash.today_km", "dash.battery", "dash.trips30"),
+        assertEquals(listOf("dash.today_trips", "dash.today_km", "dash.battery", "dash.week_trips"),
             brief.cards.take(4).map { it.key })
         // 实例 id 保持不变
         assertEquals("def_dash.battery", brief.cards[2].id)
@@ -209,20 +211,20 @@ class LayoutConfigTest {
         cfg = LayoutOps.moveCardToGroup(cfg, "dashboard", "dash_brief", "def_dash.battery", "dashboard", "dash_brief", 0)
         assertEquals("dash.battery", cfg.modules.first { it.id == "dashboard" }.groups.first { it.id == "dash_brief" }.cards.first().key)
 
-        // 跨模块：把「剩余电量」从 dashboard 另一处移到车况电量组
-        cfg = LayoutOps.moveCardToGroup(cfg, "dashboard", "dash_brief", "def_dash.battery", "status", "status_energy", 0)
+        // 跨模块：把「剩余电量」从 dashboard 另一处移到车况空调与座舱组
+        cfg = LayoutOps.moveCardToGroup(cfg, "dashboard", "dash_brief", "def_dash.battery", "status", "status_cabin", 0)
         assertEquals(0, cfg.modules.first { it.id == "dashboard" }.groups.first { it.id == "dash_brief" }.cards.count { it.key == "dash.battery" })
-        val statusEnergy = cfg.modules.first { it.id == "status" }.groups.first { it.id == "status_energy" }
-        assertEquals("def_dash.battery", statusEnergy.cards.first().id)
-        assertEquals("dash.battery", statusEnergy.cards.first().key)
+        val statusCabin = cfg.modules.first { it.id == "status" }.groups.first { it.id == "status_cabin" }
+        assertEquals("def_dash.battery", statusCabin.cards.first().id)
+        assertEquals("dash.battery", statusCabin.cards.first().key)
 
         // 目标组已有同 key 卡片时拒绝，配置不变
         val before = cfg
         val withDup = LayoutOps.addCard(before, "status", "status_doors", "dash.battery", "c_dup")
-        val rejected = LayoutOps.moveCardToGroup(withDup, "status", "status_energy", "def_dash.battery", "status", "status_doors", 0)
+        val rejected = LayoutOps.moveCardToGroup(withDup, "status", "status_cabin", "def_dash.battery", "status", "status_doors", 0)
         assertEquals(withDup, rejected)
         // 固定内容模块拒绝
-        assertEquals(before, LayoutOps.moveCardToGroup(before, "status", "status_energy", "def_dash.battery", "trips", "x", 0))
+        assertEquals(before, LayoutOps.moveCardToGroup(before, "status", "status_cabin", "def_dash.battery", "trips", "x", 0))
     }
 
     @Test
@@ -240,10 +242,10 @@ class LayoutConfigTest {
         var cfg = LayoutConfig.default()
         // 模块内拖动排序：把行车速览移到核心指标之前
         val briefIndex = cfg.modules.first { it.id == "dashboard" }.groups.indexOfFirst { it.id == "dash_brief" }
-        assertEquals(2, briefIndex)
+        assertEquals(3, briefIndex)
         cfg = LayoutOps.reorderGroup(cfg, "dashboard", "dash_brief", 0)
         assertEquals("dash_brief", cfg.modules.first { it.id == "dashboard" }.groups.first().id)
-        assertEquals(1, cfg.modules.first { it.id == "dashboard" }.groups.indexOfFirst { it.id == "dash_core" })
+        assertEquals(2, cfg.modules.first { it.id == "dashboard" }.groups.indexOfFirst { it.id == "dash_core" })
         // 跨模块：把行车速览从总览移到车况，追加到末尾
         val movedGroup = cfg.modules.first { it.id == "dashboard" }.groups.first { it.id == "dash_brief" }
         cfg = LayoutOps.moveGroupToModule(cfg, "dashboard", "dash_brief", "status")
@@ -313,8 +315,8 @@ class LayoutConfigTest {
             .groups.first { it.id == "dash_vehicle" }
         assertEquals(
             listOf(
-                "dash.vehicle_name", "dash.vehicle_model", "dash.vehicle_plate",
-                "dash.daily_km", "dash.parking", "dash.parking_time", "dash.parking_map"
+                "dash.vehicle_name", "dash.vehicle_plate", "dash.vehicle_model",
+                "status.gear", "dash.latest_trip", "dash.parking_time", "dash.parking", "dash.parking_map"
             ),
             vehicleGroup.cards.map { it.key }
         )

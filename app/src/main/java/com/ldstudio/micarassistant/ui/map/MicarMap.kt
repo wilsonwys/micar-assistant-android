@@ -8,6 +8,9 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Color as AndroidColor
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
 import android.view.MotionEvent
 import android.view.View
@@ -34,9 +37,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.FullscreenExit
+import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material.icons.outlined.ZoomOut
 import androidx.compose.material3.Icon
@@ -247,6 +251,78 @@ private fun dotBitmap(context: Context, colorHex: String, sizeDp: Int): Bitmap {
     return bmp
 }
 
+/** 车辆位置图标：蓝底白边导航箭头（与我的位置图标风格统一） */
+private fun carMarkerBitmap(context: Context, sizeDp: Int = 30): Bitmap {
+    val density = context.resources.displayMetrics.density
+    val size = (sizeDp * density).roundToInt().coerceAtLeast(16)
+    val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bmp)
+    val c = size / 2f
+    val path = Path().apply {
+        val top = size * 0.10f
+        val bottom = size * 0.90f
+        val halfW = size * 0.33f
+        val notch = size * 0.18f
+        moveTo(c, top)
+        lineTo(c + halfW, bottom)
+        lineTo(c, bottom - notch)
+        lineTo(c - halfW, bottom)
+        close()
+    }
+    val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = AndroidColor.argb(70, 0, 0, 0)
+        style = Paint.Style.FILL
+    }
+    canvas.save()
+    canvas.translate(0f, size * 0.04f)
+    canvas.drawPath(path, shadow)
+    canvas.restore()
+    val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = AndroidColor.parseColor("#2F7CF6")
+        style = Paint.Style.FILL
+    }
+    canvas.drawPath(path, fill)
+    val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = AndroidColor.WHITE
+        style = Paint.Style.STROKE
+        strokeWidth = size * 0.085f
+        strokeJoin = Paint.Join.ROUND
+    }
+    canvas.drawPath(path, stroke)
+    return bmp
+}
+
+/** 我的位置图标：蓝底白边圆点加柔和蓝色光晕，与车辆箭头大小相近 */
+private fun myLocationBitmap(context: Context, sizeDp: Int = 36): Bitmap {
+    val density = context.resources.displayMetrics.density
+    val size = (sizeDp * density).roundToInt().coerceAtLeast(16)
+    val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bmp)
+    val c = size / 2f
+    val haloRadius = size * 0.46f
+    val halo = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = RadialGradient(
+            c, c, haloRadius,
+            intArrayOf(AndroidColor.argb(120, 47, 124, 246), AndroidColor.argb(0, 47, 124, 246)),
+            floatArrayOf(0.35f, 1f),
+            Shader.TileMode.CLAMP
+        )
+    }
+    canvas.drawCircle(c, c, haloRadius, halo)
+    val dotRadius = size * 0.22f
+    val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.argb(70, 0, 0, 0) }
+    canvas.drawCircle(c, c + size * 0.02f, dotRadius, shadow)
+    val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.parseColor("#2F7CF6") }
+    canvas.drawCircle(c, c, dotRadius, fill)
+    val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = AndroidColor.WHITE
+        style = Paint.Style.STROKE
+        strokeWidth = size * 0.07f
+    }
+    canvas.drawCircle(c, c, dotRadius, ring)
+    return bmp
+}
+
 private fun linesKey(lines: List<TrackLine>): String {
     if (lines.isEmpty()) return ""
     return lines.joinToString("|") { line ->
@@ -265,6 +341,8 @@ private class OsmOverlayHolder {
     val geometryOverlays = mutableListOf<Overlay>()
     var replayMarker: Marker? = null
     var lastReplay: TrackPoint? = null
+    var myLocationMarker: Marker? = null
+    var lastMyLocation: TrackPoint? = null
     var pendingFit: List<TrackPoint>? = null
     var mapView: OsmMapView? = null
     var tilesOverlay: TintedTilesOverlay? = null
@@ -280,6 +358,8 @@ private class AMapOverlayHolder {
     var geometryKey: String? = null
     var replayMarker: AMapMarker? = null
     var lastReplay: TrackPoint? = null
+    var myLocationMarker: AMapMarker? = null
+    var lastMyLocation: TrackPoint? = null
     var pendingFit: List<TrackPoint>? = null
     var mapView: AMapView? = null
     var map: AMap? = null
@@ -332,6 +412,7 @@ private fun regionOverlayKey(footprint: RegionFootprint?): String =
 private interface MapControlActions {
     fun zoomIn()
     fun zoomOut()
+    fun locateMyLocation()
     fun resetView()
 }
 
@@ -367,6 +448,16 @@ fun MicarMap(
     var fullscreen by remember { mutableStateOf(false) }
     val embeddedControls = remember { mutableStateOf<MapControlActions?>(null) }
     val fullscreenControls = remember { mutableStateOf<MapControlActions?>(null) }
+    val locationTracker = rememberMyLocationTracker()
+    val myLocation = locationTracker.point.value
+    var pendingLocate by remember { mutableStateOf(false) }
+    LaunchedEffect(myLocation) {
+        if (myLocation != null && pendingLocate) {
+            pendingLocate = false
+            if (fullscreen) fullscreenControls.value?.locateMyLocation()
+            else embeddedControls.value?.locateMyLocation()
+        }
+    }
     // 点击地图起点/终点后在页面内显示地点气泡，几秒后自动消失
     var markerInfo by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(markerInfo) {
@@ -417,7 +508,8 @@ fun MicarMap(
             onMarkerClick = handleMarkerClick,
             controls = embeddedControls,
             modifier = interactiveModifier,
-            markerPrefix = markerPrefix
+            markerPrefix = markerPrefix,
+            myLocation = myLocation
         )
         val emptyText = when {
             regionFootprint != null -> if (regionFootprint.allRegions.isEmpty()) "暂无足迹区域" else null
@@ -437,6 +529,13 @@ fun MicarMap(
             allowFullscreen = allowFullscreen,
             isFullscreen = false,
             resetLabel = if (regionFootprint != null) "重置视图，适配已点亮区域" else "重置视图，适配全部轨迹",
+            onLocate = {
+                if (locationTracker.point.value != null) embeddedControls.value?.locateMyLocation()
+                else {
+                    pendingLocate = true
+                    locationTracker.request()
+                }
+            },
             onToggleFullscreen = { fullscreen = true },
             modifier = Modifier.align(Alignment.BottomEnd)
         )
@@ -464,7 +563,8 @@ fun MicarMap(
                     onMarkerClick = handleMarkerClick,
                     controls = fullscreenControls,
                     modifier = Modifier.fillMaxSize(),
-                    markerPrefix = markerPrefix
+                    markerPrefix = markerPrefix,
+                    myLocation = myLocation
                 )
                 val fullEmptyText = when {
                     regionFootprint != null -> if (regionFootprint.allRegions.isEmpty()) "暂无足迹区域" else null
@@ -484,6 +584,13 @@ fun MicarMap(
                     allowFullscreen = true,
                     isFullscreen = true,
                     resetLabel = if (regionFootprint != null) "重置视图，适配已点亮区域" else "重置视图，适配全部轨迹",
+                    onLocate = {
+                        if (locationTracker.point.value != null) fullscreenControls.value?.locateMyLocation()
+                        else {
+                            pendingLocate = true
+                            locationTracker.request()
+                        }
+                    },
                     onToggleFullscreen = { fullscreen = false },
                     modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
                 )
@@ -551,13 +658,14 @@ private fun MapMarkerBubble(
     }
 }
 
-/** 地图右下角统一控制条：放大（ZoomIn）、缩小（ZoomOut）、重置视图（RestartAlt，适配全部轨迹）、全屏/退出全屏 */
+/** 地图右下角统一控制条：放大、缩小、定位到我的位置、重置视图（车辆图标，回到车辆位置/适配全部轨迹）、全屏/退出全屏 */
 @Composable
 private fun MapControlBar(
     controls: MutableState<MapControlActions?>,
     allowFullscreen: Boolean,
     isFullscreen: Boolean,
     resetLabel: String,
+    onLocate: () -> Unit,
     onToggleFullscreen: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -572,7 +680,8 @@ private fun MapControlBar(
     ) {
         MapControlButton(Icons.Outlined.ZoomIn, "放大") { runAction { zoomIn() } }
         MapControlButton(Icons.Outlined.ZoomOut, "缩小") { runAction { zoomOut() } }
-        MapControlButton(Icons.Outlined.RestartAlt, resetLabel) { runAction { resetView() } }
+        MapControlButton(Icons.Outlined.MyLocation, "定位到我的位置", onClick = onLocate)
+        MapControlButton(Icons.Outlined.DirectionsCar, resetLabel) { runAction { resetView() } }
         if (allowFullscreen) {
             MapControlButton(
                 icon = if (isFullscreen) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,
@@ -618,7 +727,8 @@ private fun MicarMapCanvas(
     onMarkerClick: (String) -> Unit,
     controls: MutableState<MapControlActions?>,
     modifier: Modifier,
-    markerPrefix: Boolean = true
+    markerPrefix: Boolean = true,
+    myLocation: TrackPoint? = null
 ) {
     val useAmap = mapProvider == "amap" && amapKey.isNotBlank() && amapPrivacyAgreed
     if (useAmap) {
@@ -630,7 +740,8 @@ private fun MicarMapCanvas(
             onMarkerClick = onMarkerClick,
             controls = controls,
             modifier = modifier,
-            markerPrefix = markerPrefix
+            markerPrefix = markerPrefix,
+            myLocation = myLocation
         )
     } else {
         OSMDroidComposable(
@@ -640,7 +751,8 @@ private fun MicarMapCanvas(
             onMarkerClick = onMarkerClick,
             controls = controls,
             modifier = modifier,
-            markerPrefix = markerPrefix
+            markerPrefix = markerPrefix,
+            myLocation = myLocation
         )
     }
 }
@@ -653,7 +765,8 @@ private fun OSMDroidComposable(
     onMarkerClick: (String) -> Unit,
     controls: MutableState<MapControlActions?>,
     modifier: Modifier,
-    markerPrefix: Boolean = true
+    markerPrefix: Boolean = true,
+    myLocation: TrackPoint? = null
 ) {
     val context = LocalContext.current
     val colors = LocalMicarColors.current
@@ -662,6 +775,7 @@ private fun OSMDroidComposable(
     val density = context.resources.displayMetrics.density
     val holder = remember { OsmOverlayHolder() }
     val markerClick = rememberUpdatedState(onMarkerClick)
+    val latestMyLocation by rememberUpdatedState(myLocation)
 
     AndroidView(
         modifier = modifier,
@@ -709,6 +823,14 @@ private fun OSMDroidComposable(
             controls.value = object : MapControlActions {
                 override fun zoomIn() { runCatching { map.controller.zoomIn() } }
                 override fun zoomOut() { runCatching { map.controller.zoomOut() } }
+                override fun locateMyLocation() {
+                    val p = latestMyLocation ?: return
+                    runCatching {
+                        map.controller.setCenter(GeoPoint(p.lat, p.lng))
+                        if (map.zoomLevelDouble < 16.0) map.controller.setZoom(16.0)
+                        map.invalidate()
+                    }
+                }
                 override fun resetView() {
                     val pts = if (regionFootprint != null) {
                         regionFootprint.fitPoints()
@@ -842,6 +964,38 @@ private fun OSMDroidComposable(
                     holder.lastReplay = null
                     map.invalidate()
                 }
+
+                // 我的当前位置：实时跟随定位更新，蓝点加光晕与车辆箭头风格统一
+                val loc = myLocation
+                if (loc != null) {
+                    if (holder.lastMyLocation != loc) {
+                        val existing = holder.myLocationMarker
+                        if (existing == null) {
+                            val m = Marker(map)
+                            m.position = GeoPoint(loc.lat, loc.lng)
+                            m.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                            m.icon = BitmapDrawable(map.resources, myLocationBitmap(map.context)).apply {
+                                setBounds(0, 0, intrinsicWidth, intrinsicHeight)
+                            }
+                            m.title = "我的位置"
+                            m.setOnMarkerClickListener { mm, _ ->
+                                mm.title?.takeIf { it.isNotBlank() }?.let { markerClick.value(it) }
+                                true
+                            }
+                            map.overlays.add(m)
+                            holder.myLocationMarker = m
+                        } else {
+                            existing.position = GeoPoint(loc.lat, loc.lng)
+                        }
+                        holder.lastMyLocation = loc
+                        map.invalidate()
+                    }
+                } else if (holder.myLocationMarker != null) {
+                    holder.myLocationMarker?.let { map.overlays.remove(it) }
+                    holder.myLocationMarker = null
+                    holder.lastMyLocation = null
+                    map.invalidate()
+                }
             }
         },
         onRelease = { map ->
@@ -920,13 +1074,15 @@ private fun AMapComposable(
     onMarkerClick: (String) -> Unit,
     controls: MutableState<MapControlActions?>,
     modifier: Modifier,
-    markerPrefix: Boolean = true
+    markerPrefix: Boolean = true,
+    myLocation: TrackPoint? = null
 ) {
     val context = LocalContext.current
     val dark = LocalMicarColors.current.isDark
     val density = context.resources.displayMetrics.density
     val holder = remember { AMapOverlayHolder() }
     val markerClick = rememberUpdatedState(onMarkerClick)
+    val latestMyLocation by rememberUpdatedState(myLocation)
     val lifecycleOwner = LocalLifecycleOwner.current
     val lifecycle = lifecycleOwner.lifecycle
 
@@ -988,6 +1144,13 @@ private fun AMapComposable(
             controls.value = object : MapControlActions {
                 override fun zoomIn() { runCatching { map.animateCamera(CameraUpdateFactory.zoomIn()) } }
                 override fun zoomOut() { runCatching { map.animateCamera(CameraUpdateFactory.zoomOut()) } }
+                override fun locateMyLocation() {
+                    val p = latestMyLocation ?: return
+                    runCatching {
+                        val zoom = maxOf(runCatching { map.cameraPosition.zoom }.getOrDefault(16f), 16f)
+                        map.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(p.lat, p.lng), zoom))
+                    }
+                }
                 override fun resetView() {
                     val pts = if (regionFootprint != null) {
                         regionFootprint.fitPoints()
@@ -1034,6 +1197,8 @@ private fun AMapComposable(
                     map.clear()
                     holder.replayMarker = null
                     holder.lastReplay = null
+                    holder.myLocationMarker = null
+                    holder.lastMyLocation = null
                     if (!regionMode) {
                         for (line in lines) {
                             val pts = line.points.map { LatLng(it.lat, it.lng) }
@@ -1134,6 +1299,32 @@ private fun AMapComposable(
                     holder.replayMarker?.remove()
                     holder.replayMarker = null
                     holder.lastReplay = null
+                }
+
+                // 我的当前位置：实时跟随定位更新
+                val loc = myLocation
+                if (loc != null) {
+                    if (holder.lastMyLocation != loc) {
+                        val pos = LatLng(loc.lat, loc.lng)
+                        val marker = holder.myLocationMarker
+                        if (marker == null) {
+                            holder.myLocationMarker = map.addMarker(
+                                MarkerOptions()
+                                    .position(pos)
+                                    .title("我的位置")
+                                    .icon(BitmapDescriptorFactory.fromBitmap(myLocationBitmap(context)))
+                                    .anchor(0.5f, 0.5f)
+                                    .zIndex(210f)
+                            )
+                        } else {
+                            marker.position = pos
+                        }
+                        holder.lastMyLocation = loc
+                    }
+                } else if (holder.myLocationMarker != null) {
+                    holder.myLocationMarker?.remove()
+                    holder.myLocationMarker = null
+                    holder.lastMyLocation = null
                 }
             }
         },
@@ -1358,7 +1549,9 @@ private fun ParkingPreviewMap(point: TrackPoint, modifier: Modifier = Modifier) 
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
             holder.mapView = map
-            holder.geometryOverlays.add(newParkingMarker(map, latestPoint))
+            val marker = newParkingMarker(map, latestPoint)
+            map.overlays.add(marker)
+            holder.geometryOverlays.add(marker)
             map.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
                 if (v.width > 0 && v.height > 0) {
                     map.controller.setCenter(GeoPoint(latestPoint.lat, latestPoint.lng))
@@ -1402,7 +1595,7 @@ private fun newParkingMarker(map: OsmMapView, point: TrackPoint): Marker {
     val marker = Marker(map)
     marker.position = GeoPoint(point.lat, point.lng)
     marker.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-    marker.icon = BitmapDrawable(map.resources, dotBitmap(map.context, "#2F7CF6", 12)).apply {
+    marker.icon = BitmapDrawable(map.resources, carMarkerBitmap(map.context, 28)).apply {
         setBounds(0, 0, intrinsicWidth, intrinsicHeight)
     }
     return marker
@@ -1425,6 +1618,15 @@ fun MicarParkingMapDialog(
     ) {
         val controls = remember { mutableStateOf<MapControlActions?>(null) }
         var markerInfo by remember { mutableStateOf<String?>(null) }
+        val locationTracker = rememberMyLocationTracker(autoStart = true)
+        val myLocation = locationTracker.point.value
+        var pendingLocate by remember { mutableStateOf(false) }
+        LaunchedEffect(myLocation) {
+            if (myLocation != null && pendingLocate) {
+                pendingLocate = false
+                controls.value?.locateMyLocation()
+            }
+        }
         val line = remember(point.lat, point.lng, markerLabel) {
             TrackLine(
                 tripId = "parking",
@@ -1446,13 +1648,21 @@ fun MicarParkingMapDialog(
                 onMarkerClick = { markerInfo = it },
                 controls = controls,
                 modifier = Modifier.fillMaxSize(),
-                markerPrefix = false
+                markerPrefix = false,
+                myLocation = myLocation
             )
             MapControlBar(
                 controls = controls,
                 allowFullscreen = true,
                 isFullscreen = true,
-                resetLabel = "重置视图，定位停车位置",
+                resetLabel = "重置视图，回到车辆位置",
+                onLocate = {
+                    if (locationTracker.point.value != null) controls.value?.locateMyLocation()
+                    else {
+                        pendingLocate = true
+                        locationTracker.request()
+                    }
+                },
                 onToggleFullscreen = onDismiss,
                 modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
             )
