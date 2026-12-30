@@ -30,6 +30,23 @@ class RealtimeFeaturesTest {
     }
 
     @Test
+    fun backgroundPollingUsesMaxOfSettingAnd60Seconds() {
+        // 前台保持设置值（含归一化）
+        assertEquals(1L, RealtimePolicy.effectiveIntervalSeconds(1L, false))
+        assertEquals(30L, RealtimePolicy.effectiveIntervalSeconds(30L, false))
+        assertEquals(60L, RealtimePolicy.effectiveIntervalSeconds(60L, false))
+        assertEquals(300L, RealtimePolicy.effectiveIntervalSeconds(300L, false))
+        assertEquals(1L, RealtimePolicy.effectiveIntervalSeconds(0L, false))
+
+        // 后台取设置值与 60 秒的较大值
+        assertEquals(RealtimePolicy.BACKGROUND_MIN_INTERVAL_SECONDS, RealtimePolicy.effectiveIntervalSeconds(1L, true))
+        assertEquals(60L, RealtimePolicy.effectiveIntervalSeconds(30L, true))
+        assertEquals(60L, RealtimePolicy.effectiveIntervalSeconds(60L, true))
+        assertEquals(300L, RealtimePolicy.effectiveIntervalSeconds(300L, true))
+        assertEquals(3600L, RealtimePolicy.effectiveIntervalSeconds(99999L, true))
+    }
+
+    @Test
     fun gearAndChargePortChangesTriggerLinkage() {
         val d = StatusInfo(gear = 3, chargePort = 1, hasData = true)
         val p = StatusInfo(gear = 0, chargePort = 2, hasData = true)

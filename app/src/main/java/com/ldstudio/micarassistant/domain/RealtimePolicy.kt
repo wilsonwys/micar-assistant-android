@@ -9,9 +9,17 @@ object RealtimePolicy {
     const val MAX_INTERVAL_SECONDS: Long = 60L * 60L
     const val SYNC_MIN_INTERVAL_MINUTES: Long = 15L
     const val SYNC_MAX_INTERVAL_MINUTES: Long = 24L * 60L
+    /** 切到后台后的轮询间隔下限，降低后台耗电与接口请求 */
+    const val BACKGROUND_MIN_INTERVAL_SECONDS: Long = 60L
 
     fun normalizeIntervalSeconds(value: Long): Long =
         value.coerceIn(MIN_INTERVAL_SECONDS, MAX_INTERVAL_SECONDS)
+
+    /** 前台保持设置值；后台取设置值与 60 秒的较大值 */
+    fun effectiveIntervalSeconds(settingSeconds: Long, inBackground: Boolean): Long {
+        val normalized = normalizeIntervalSeconds(settingSeconds)
+        return if (inBackground) maxOf(normalized, BACKGROUND_MIN_INTERVAL_SECONDS) else normalized
+    }
 
     fun normalizeSyncIntervalMinutes(value: Long): Long =
         value.coerceIn(SYNC_MIN_INTERVAL_MINUTES, SYNC_MAX_INTERVAL_MINUTES)

@@ -25,6 +25,16 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.4.0",
+            commit = "PENDING",
+            date = "2026-12-31",
+            changes = listOf(
+                "实时状态轮询按前后台动态调整间隔：前台保持设置值，切到后台后按设置值与 60 秒取较大值，降低后台耗电与接口请求",
+                "基于 ProcessLifecycleOwner 检测前后台，设置或前后台变化时立即重启轮询循环，回到前台恢复设置值",
+                "设置页「实时状态」新增「生效周期」展示，后台限频时标注「后台」并补充说明"
+            )
+        ),
+        ChangelogEntry(
             version = "1.3.0",
             commit = "9a67279",
             date = "2026-12-31",

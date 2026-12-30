@@ -31,6 +31,9 @@ import kotlinx.serialization.json.JsonObject
 data class RealtimeUiState(
     val enabled: Boolean = false,
     val intervalSeconds: Long = 60L,
+    /** 当前实际生效的轮询间隔：后台为设置值与 60 秒的较大值，前台等于设置值 */
+    val effectiveIntervalSeconds: Long = 60L,
+    val inBackground: Boolean = false,
     val polling: Boolean = false,
     val status: StatusInfo? = null,
     val lastAttemptAt: Long? = null,
@@ -45,7 +48,9 @@ data class RealtimeUiState(
  *   周期任务解耦，周期可低至 1 秒；
  * - 返回的 iid 按 code 合并进已有 STATUS 记录，保留接口偶发未返回的旧字段；
  * - 每次成功后交给 [AbnormalMonitor] 判断异常并发送通知；
- * - 检测到 D→P（行程结束）或充电口由开→关时，联动入队一次后台全量补同步。
+ * - 检测到 D→P（行程结束）或充电口由开→关时，联动入队一次后台全量补同步；
+ * - 切到后台后按 [RealtimePolicy.effectiveIntervalSeconds] 将轮询间隔放宽到设置值与 60 秒的较大值，
+ *   回到前台恢复设置值。
  */
 class RealtimeStatusPoller(
     private val context: Context,
@@ -63,13 +68,16 @@ class RealtimeStatusPoller(
     private var lastErrorLogged: String? = null
     private var lastErrorLogAt: Long = 0L
 
-    /** 跟随设置启停：enabled=false 时立即退出循环；设置变化由调用方 collectLatest 取消重启 */
-    suspend fun runLoop(enabled: Boolean, intervalSeconds: Long) {
+    /** 跟随设置与前后台状态启停：enabled=false 时立即退出循环；设置或前后台变化由调用方 collectLatest 取消重启 */
+    suspend fun runLoop(enabled: Boolean, intervalSeconds: Long, inBackground: Boolean = false) {
         val interval = RealtimePolicy.normalizeIntervalSeconds(intervalSeconds)
+        val effective = RealtimePolicy.effectiveIntervalSeconds(interval, inBackground)
         _state.update {
             it.copy(
                 enabled = enabled,
                 intervalSeconds = interval,
+                effectiveIntervalSeconds = effective,
+                inBackground = inBackground,
                 polling = false,
                 lastError = if (enabled) it.lastError else null
             )
@@ -82,9 +90,9 @@ class RealtimeStatusPoller(
             }
             val ok = pollOnce()
             val waitMs = if (ok) {
-                interval * 1_000L
+                effective * 1_000L
             } else {
-                maxOf(interval * 1_000L, 5_000L)
+                maxOf(effective * 1_000L, 5_000L)
             }
             delay(waitMs)
         }
