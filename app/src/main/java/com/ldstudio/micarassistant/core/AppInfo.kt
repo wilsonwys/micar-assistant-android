@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.60",
-            commit = "PENDING",
+            commit = "be008cf",
             date = "2026-12-30",
             changes = listOf(
                 "布局编辑支持取消：顶栏新增「取消」按钮，恢复进入编辑模式时的布局快照、丢弃本次全部改动；返回键同样按取消处理",
