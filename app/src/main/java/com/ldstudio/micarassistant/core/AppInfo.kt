@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.64",
-            commit = "PENDING",
+            commit = "d0b5ea6",
             date = "2026-12-30",
             changes = listOf(
                 "修复全宽 KPI 卡片（如平均电耗）第二、三行合并后的对齐：数值、单位与右侧说明按文字基线对齐，不再出现高度错位",
