@@ -82,6 +82,7 @@ import com.ldstudio.micarassistant.ui.components.LoadingBox
 import com.ldstudio.micarassistant.ui.components.MicarCard
 import com.ldstudio.micarassistant.ui.components.NoteText
 import com.ldstudio.micarassistant.ui.components.SecondaryButton
+import com.ldstudio.micarassistant.ui.map.ReplayControls
 import kotlin.math.roundToInt
 import com.ldstudio.micarassistant.ui.components.SegmentItem
 import com.ldstudio.micarassistant.ui.components.SegmentedTabs
@@ -634,6 +635,9 @@ private fun TripMapCard(
         progress = 0f
         ended = false
     }
+    LaunchedEffect(state.settings.mapEnabled, state.settings.replayEnabled) {
+        if (!state.settings.mapEnabled || !state.settings.replayEnabled) playing = false
+    }
     LaunchedEffect(playing, replayNonce) {
         if (!playing) return@LaunchedEffect
         val path = replayPath
@@ -658,15 +662,34 @@ private fun TripMapCard(
         }
     }
     val canReplay = replayPath != null && replayPath.size >= 2
-    val showMarker = canReplay && (playing || progress > 0f)
+    val replayEnabled = state.settings.mapEnabled && state.settings.replayEnabled && canReplay
+    val showMarker = replayEnabled && (playing || progress > 0f)
     val replayPoint = if (showMarker) replayPath?.pointAt(progress) else null
     val replaySpeed = if (showMarker) replayPath?.speedAt(progress) else null
-    val statusText = when {
-        playing -> "回放中 ${(progress * 100).toInt()}%"
-        ended || progress >= 1f -> "回放结束"
-        progress > 0f -> "已暂停 ${(progress * 100).toInt()}%"
-        else -> "点击播放"
-    }
+    // 回放控制（播放/暂停、重播）放入地图控制栏左侧，嵌入与全屏地图均可操作
+    val replayControls = if (replayEnabled) {
+        ReplayControls(
+            playing = playing,
+            onToggle = {
+                if (playing) {
+                    playing = false
+                } else {
+                    if (ended || progress >= 1f) {
+                        progress = 0f
+                        ended = false
+                    }
+                    replayNonce++
+                    playing = true
+                }
+            },
+            onRestart = {
+                progress = 0f
+                ended = false
+                replayNonce++
+                playing = true
+            }
+        )
+    } else null
 
     MicarCard(modifier = Modifier.fillMaxWidth()) {
         SectionTitle(
@@ -685,6 +708,7 @@ private fun TripMapCard(
             privacyMode = state.settings.privacyMode,
             replayPoint = replayPoint,
             replaySpeed = replaySpeed,
+            replayControls = replayControls,
             height = 240,
             onTouchActive = onTouchActive
         )
@@ -697,75 +721,6 @@ private fun TripMapCard(
         if (state.settings.mapEnabled && speedTrack != null) {
             Spacer(Modifier.height(6.dp))
             SpeedLegend(maxKmh = speedTrack.maxKmh)
-        }
-        if (state.settings.mapEnabled && state.settings.replayEnabled && canReplay) {
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    "轨迹回放",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = c.muted,
-                    maxLines = 1
-                )
-                SecondaryButton(
-                    text = when {
-                        playing -> "暂停"
-                        progress > 0f && !ended && progress < 1f -> "继续"
-                        else -> "播放"
-                    },
-                    onClick = {
-                        if (playing) {
-                            playing = false
-                        } else {
-                            if (ended || progress >= 1f) {
-                                progress = 0f
-                                ended = false
-                            }
-                            replayNonce++
-                            playing = true
-                        }
-                    }
-                )
-                SecondaryButton(
-                    text = "重播",
-                    onClick = {
-                        progress = 0f
-                        ended = false
-                        replayNonce++
-                        playing = true
-                    }
-                )
-                Text(
-                    statusText,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (playing) c.data else c.muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            Spacer(Modifier.height(6.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(c.surface3)
-            ) {
-                if (progress > 0f) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(progress.coerceIn(0f, 1f))
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(if (playing) c.accent else c.data)
-                    )
-                }
-            }
         }
     }
 }

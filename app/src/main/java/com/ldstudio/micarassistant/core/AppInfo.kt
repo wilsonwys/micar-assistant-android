@@ -25,6 +25,16 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.59",
+            commit = "PENDING",
+            date = "2026-12-30",
+            changes = listOf(
+                "修复速度着色轨迹线过细：修正着色绘制时线宽被 Paint 默认值覆盖的问题，恢复为原来的轨迹粗细（选中 3dp、未选中 2dp）",
+                "行程轨迹回放控制简化为图标按钮（播放/暂停、重播）并移入地图控制栏左侧，移除地图下方原有的回放按钮行与进度条；其他地图控制栏不显示回放按钮",
+                "全屏轨迹地图的控制栏同步提供播放/暂停与重播按钮，可在全屏下直接控制回放；移除全屏底部「轨迹回放中」提示标签"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.58",
             commit = "ce845f9",
             date = "2026-12-30",

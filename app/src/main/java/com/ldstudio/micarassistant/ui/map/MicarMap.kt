@@ -46,6 +46,9 @@ import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.FullscreenExit
 import androidx.compose.material.icons.outlined.MyLocation
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material.icons.outlined.ZoomOut
 import androidx.compose.material3.Icon
@@ -570,6 +573,13 @@ private interface MapControlActions {
     fun resetView()
 }
 
+/** 地图控制栏左侧的轨迹回放控制（仅行程轨迹地图传入；其他地图不显示） */
+data class ReplayControls(
+    val playing: Boolean,
+    val onToggle: () -> Unit,
+    val onRestart: () -> Unit
+)
+
 @Composable
 fun MicarMap(
     lines: List<TrackLine>,
@@ -585,6 +595,8 @@ fun MicarMap(
     replayPoint: TrackPoint? = null,
     /** 回放当前位置的速度（km/h），非 null 时在回放标记上方显示速度气泡 */
     replaySpeed: Float? = null,
+    /** 轨迹回放控制按钮（播放/暂停、重播），非 null 时显示在地图控制栏左侧（嵌入与全屏均显示） */
+    replayControls: ReplayControls? = null,
     height: Int = 260,
     allowFullscreen: Boolean = true,
     /** 起终点标记气泡是否加「起点：/终点：」前缀；停车地图等单点场景传 false 直接显示原名 */
@@ -688,6 +700,7 @@ fun MicarMap(
             allowFullscreen = allowFullscreen,
             isFullscreen = false,
             resetLabel = if (regionFootprint != null) "重置视图，适配已点亮区域" else "重置视图，适配全部轨迹",
+            replayControls = replayControls,
             onLocate = {
                 if (locationTracker.point.value != null) embeddedControls.value?.locateMyLocation()
                 else {
@@ -745,6 +758,7 @@ fun MicarMap(
                     allowFullscreen = true,
                     isFullscreen = true,
                     resetLabel = if (regionFootprint != null) "重置视图，适配已点亮区域" else "重置视图，适配全部轨迹",
+                    replayControls = replayControls,
                     onLocate = {
                         if (locationTracker.point.value != null) fullscreenControls.value?.locateMyLocation()
                         else {
@@ -755,21 +769,6 @@ fun MicarMap(
                     onToggleFullscreen = { fullscreen = false },
                     modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
                 )
-                if (replayPoint != null && markerInfo == null) {
-                    Text(
-                        text = "轨迹回放中",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = c.accentInk,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .navigationBarsPadding()
-                            .padding(16.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(c.accent)
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
-                }
                 markerInfo?.let { info ->
                     MapMarkerBubble(
                         text = info,
@@ -828,7 +827,8 @@ private fun MapControlBar(
     resetLabel: String,
     onLocate: () -> Unit,
     onToggleFullscreen: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    replayControls: ReplayControls? = null
 ) {
     val ctx = LocalContext.current
     fun runAction(block: MapControlActions.() -> Unit) {
@@ -839,6 +839,13 @@ private fun MapControlBar(
         modifier = modifier.padding(8.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        if (replayControls != null) {
+            MapControlButton(
+                icon = if (replayControls.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                label = if (replayControls.playing) "暂停轨迹回放" else "播放轨迹回放"
+            ) { replayControls.onToggle() }
+            MapControlButton(Icons.Outlined.Replay, "重播轨迹回放") { replayControls.onRestart() }
+        }
         MapControlButton(Icons.Outlined.ZoomIn, "放大") { runAction { zoomIn() } }
         MapControlButton(Icons.Outlined.ZoomOut, "缩小") { runAction { zoomOut() } }
         MapControlButton(Icons.Outlined.MyLocation, "定位到我的位置", onClick = onLocate)
@@ -1098,7 +1105,7 @@ private fun OSMDroidComposable(
                                 if (speedTrack != null) {
                                     val overlay = SpeedTrackOverlay(
                                         track = speedTrack,
-                                        strokeWidth = line.weight * density,
+                                        lineWidth = line.weight * density,
                                         alpha = (line.opacity * 255).toInt().coerceIn(0, 255)
                                     )
                                     map.overlays.add(overlay)
@@ -1427,7 +1434,7 @@ private fun applyAmapReplayMarker(
 /** osmdroid 速度着色轨迹：逐小段按速度取色绘制，相邻段共享端点形成渐变 */
 private class SpeedTrackOverlay(
     private val track: TrackSpeed.SpeedTrack,
-    private val strokeWidth: Float,
+    private val lineWidth: Float,
     private val alpha: Int
 ) : Overlay() {
     private val colors: List<Int> = track.pointColors()
@@ -1435,7 +1442,7 @@ private class SpeedTrackOverlay(
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
-        this.strokeWidth = strokeWidth
+        strokeWidth = lineWidth
     }
     private val p1 = Point()
     private val p2 = Point()
