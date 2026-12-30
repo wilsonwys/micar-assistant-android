@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.58",
-            commit = "PENDING",
+            commit = "ce845f9",
             date = "2026-12-30",
             changes = listOf(
                 "修复地图双击缩放：触发双击的第二次按下事件由手势控制器消费，不再触发地图库自带的双击放大；双击后手指未离开不放大，抬手才放大一级，按住上滑放大、下滑缩小",
