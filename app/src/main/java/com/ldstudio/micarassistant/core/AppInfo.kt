@@ -25,6 +25,17 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.3.0",
+            commit = "PENDING",
+            date = "2026-12-31",
+            changes = listOf(
+                "行程轨迹速度着色改为按本次行程最高速度归一化：最快路段深绿（通畅）、最慢路段深红（拥堵），修复慢速行程最快段被误显示为绿色的问题",
+                "归一化基准最高速度取 95 分位并封顶 120 km/h，超过 120 km/h 按 120 计算",
+                "核实高德 Android SDK key 仅用于底图渲染，无法提供历史轨迹点的道路等级与真实速度；高德 Web 服务也无法直接获取，因此统一按速度归一化着色",
+                "地图下方图例保留通畅→拥堵六色色带并标注归一化最高速度（封顶时显示「最高 120 km/h（封顶）」），补充着色说明"
+            )
+        ),
+        ChangelogEntry(
             version = "1.2.0",
             commit = "8ab0577",
             date = "2026-12-31",
