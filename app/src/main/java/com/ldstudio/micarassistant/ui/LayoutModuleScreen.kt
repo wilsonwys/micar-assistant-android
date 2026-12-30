@@ -46,8 +46,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.ldstudio.micarassistant.core.TimeUtil
 import com.ldstudio.micarassistant.domain.CardCatalog
 import com.ldstudio.micarassistant.domain.CardSize
+import com.ldstudio.micarassistant.domain.DashboardInsights
 import com.ldstudio.micarassistant.domain.LayoutGroup
 import com.ldstudio.micarassistant.domain.LayoutOps
 import com.ldstudio.micarassistant.ui.components.EmptyBox
@@ -84,10 +86,15 @@ fun LayoutModuleScreen(
         }
         return
     }
+    val todayKey = TimeUtil.todayCst()
+    val insights = remember(state.dashboard, todayKey) {
+        DashboardInsights.of(state.dashboard, todayKey)
+    }
     val env = LayoutCardEnv(
         state = state,
         privacyMode = state.settings.privacyMode,
-        onOpenTrip = onOpenTrip
+        onOpenTrip = onOpenTrip,
+        insights = insights
     )
     var renameGroupId by remember { mutableStateOf<String?>(null) }
     var pickerGroupId by remember { mutableStateOf<String?>(null) }

@@ -167,6 +167,29 @@ class LayoutConfigTest {
     }
 
     @Test
+    fun derivedInsightCardsExistInCatalogAndDefaultBriefIncludesTodayKm() {
+        val categories = CardCatalog.grouped().map { it.first }
+        assertTrue(categories.containsAll(listOf("总览", "行车", "充电", "月度")))
+        listOf(
+            "dash.today_km", "dash.today_duration", "dash.yesterday_km",
+            "dash.week_km", "dash.km7", "dash.month_km", "dash.avg_trip_km",
+            "dash.longest_trip", "dash.max_speed", "dash.ad_km", "dash.ad_percent",
+            "dash.today_charge_energy", "dash.month_charge_energy", "dash.avg_charge_energy",
+            "dash.total_charge_energy", "dash.dc_charge_count", "dash.latest_charge_duration",
+            "dash.month_avail_days", "dash.month_energy", "dash.month_avg_energy", "dash.month_max_trip"
+        ).forEach { assertNotNull(CardCatalog.find(it)) }
+        val brief = LayoutConfig.default().modules.first { it.id == "dashboard" }
+            .groups.first { it.id == "dash_brief" }
+        assertEquals(
+            listOf(
+                "dash.today_trips", "dash.today_km", "dash.trips30", "dash.km30",
+                "dash.latest_trip", "dash.latest_charge", "dash.latest_charge_energy"
+            ),
+            brief.cards.map { it.key }
+        )
+    }
+
+    @Test
     fun codecRoundTripAndNormalizeHandlesInvalidData() {
         var cfg = LayoutOps.addCustomModule(LayoutConfig.default(), "我的", "star", "custom_a")
         cfg = LayoutOps.addCard(cfg, "custom_a", "custom_a_g1", "dash.battery", "c1")

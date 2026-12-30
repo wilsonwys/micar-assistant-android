@@ -79,6 +79,36 @@ object CardCatalog {
         CardDef("dash.latest_trip", "最近行程", "总览", CardSize.Info),
         CardDef("dash.latest_charge", "最近充电", "总览", CardSize.Info),
         CardDef("dash.latest_charge_energy", "最近充电电量", "总览", CardSize.Info),
+        // 行车：由行程摘要与每日里程派生
+        CardDef("dash.today_km", "今日里程", "行车", CardSize.Info),
+        CardDef("dash.today_duration", "今日驾驶时长", "行车", CardSize.Info),
+        CardDef("dash.yesterday_km", "昨日里程", "行车", CardSize.Info),
+        CardDef("dash.week_km", "本周里程", "行车", CardSize.Info),
+        CardDef("dash.week_trips", "本周行程", "行车", CardSize.Info),
+        CardDef("dash.km7", "近 7 天里程", "行车", CardSize.Info),
+        CardDef("dash.month_km", "本月里程", "行车", CardSize.Info),
+        CardDef("dash.month_trips", "本月行程", "行车", CardSize.Info),
+        CardDef("dash.avg_trip_km", "平均单次里程", "行车", CardSize.Info),
+        CardDef("dash.avg_trip_duration", "平均单次时长", "行车", CardSize.Info),
+        CardDef("dash.longest_trip", "最长单次行程", "行车", CardSize.Info),
+        CardDef("dash.max_speed", "最高车速", "行车", CardSize.Info),
+        CardDef("dash.ad_km", "辅助驾驶里程", "行车", CardSize.Info),
+        CardDef("dash.ad_percent", "辅助驾驶占比", "行车", CardSize.Info),
+        // 充电：由充电记录派生
+        CardDef("dash.today_charge_energy", "今日充电电量", "充电", CardSize.Info),
+        CardDef("dash.today_charge_count", "今日充电次数", "充电", CardSize.Info),
+        CardDef("dash.month_charge_energy", "本月充电电量", "充电", CardSize.Info),
+        CardDef("dash.month_charge_count", "本月充电次数", "充电", CardSize.Info),
+        CardDef("dash.avg_charge_energy", "平均单次充电量", "充电", CardSize.Info),
+        CardDef("dash.total_charge_energy", "累计充电电量", "充电", CardSize.Info),
+        CardDef("dash.dc_charge_count", "快充次数", "充电", CardSize.Info),
+        CardDef("dash.ac_charge_count", "慢充次数", "充电", CardSize.Info),
+        CardDef("dash.latest_charge_duration", "最近充电时长", "充电", CardSize.Info),
+        // 月度：当前自然月的月度统计
+        CardDef("dash.month_avail_days", "本月活跃天数", "月度", CardSize.Info),
+        CardDef("dash.month_energy", "本月总耗电", "月度", CardSize.Info),
+        CardDef("dash.month_avg_energy", "本月平均电耗", "月度", CardSize.Info),
+        CardDef("dash.month_max_trip", "本月单次最远", "月度", CardSize.Info),
         // 总览：车辆信息
         CardDef("dash.vehicle_name", "车辆", "总览", CardSize.Info),
         CardDef("dash.vehicle_plate", "车型与车牌", "总览", CardSize.Info),
@@ -232,7 +262,7 @@ object LayoutDefaults {
             group(
                 "dash_brief", "行车速览",
                 listOf(
-                    "dash.today_trips", "dash.trips30", "dash.km30",
+                    "dash.today_trips", "dash.today_km", "dash.trips30", "dash.km30",
                     "dash.latest_trip", "dash.latest_charge", "dash.latest_charge_energy"
                 )
             ),

@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.ldstudio.micarassistant.core.TimeUtil
 import com.ldstudio.micarassistant.domain.CardCatalog
 import com.ldstudio.micarassistant.domain.DashboardData
+import com.ldstudio.micarassistant.domain.DashboardInsights
 import com.ldstudio.micarassistant.domain.EfficiencyData
 import com.ldstudio.micarassistant.domain.ExtremeItem
 import com.ldstudio.micarassistant.domain.ExtremeResult
@@ -53,7 +54,9 @@ import com.ldstudio.micarassistant.ui.theme.LocalMicarColors
 data class LayoutCardEnv(
     val state: AppUiState,
     val privacyMode: Boolean,
-    val onOpenTrip: (String, String) -> Unit
+    val onOpenTrip: (String, String) -> Unit,
+    /** 由当前本地数据派生的速览指标，页面级计算一次供多张卡片共享 */
+    val insights: DashboardInsights = DashboardInsights()
 )
 
 /** 按卡片 key 渲染具体内容；小卡片填满所在网格单元，整行卡片填满宽度；titleOverride 支持卡片实例自定义名称 */
@@ -188,6 +191,95 @@ fun LayoutCardContent(
                 modifier = modifier.fillMaxWidth()
             )
         }
+        // ---------- 行车：由行程摘要与每日里程派生 ----------
+        "dash.today_km" -> InsightCard(
+            title, env.state.dashboard?.let { fmtNum(env.insights.todayKm, 1) } ?: "—", "km", modifier
+        )
+        "dash.today_duration" -> {
+            val parts = if (env.state.dashboard != null) durationParts(env.insights.todayDurationMs) else "—" to ""
+            InsightCard(title, parts.first, parts.second, modifier)
+        }
+        "dash.yesterday_km" -> InsightCard(
+            title, env.state.dashboard?.let { fmtNum(env.insights.yesterdayKm, 1) } ?: "—", "km", modifier
+        )
+        "dash.week_km" -> InsightCard(
+            title, env.state.dashboard?.let { fmtNum(env.insights.weekKm, 1) } ?: "—", "km", modifier
+        )
+        "dash.week_trips" -> InsightCard(
+            title, env.state.dashboard?.let { "${env.insights.weekTrips}" } ?: "—", "次", modifier
+        )
+        "dash.km7" -> InsightCard(
+            title, env.state.dashboard?.let { fmtNum(env.insights.km7, 1) } ?: "—", "km", modifier
+        )
+        "dash.month_km" -> InsightCard(
+            title, env.state.dashboard?.let { fmtNum(env.insights.monthKm, 1) } ?: "—", "km", modifier
+        )
+        "dash.month_trips" -> InsightCard(
+            title, env.state.dashboard?.let { "${env.insights.monthTrips}" } ?: "—", "次", modifier
+        )
+        "dash.avg_trip_km" -> InsightCard(
+            title, env.state.dashboard?.let { fmtNum(env.insights.avgTripKm, 1) } ?: "—", "km", modifier
+        )
+        "dash.avg_trip_duration" -> {
+            val parts = if (env.state.dashboard != null) durationParts(env.insights.avgTripDurationMs) else "—" to ""
+            InsightCard(title, parts.first, parts.second, modifier)
+        }
+        "dash.longest_trip" -> InsightCard(
+            title, env.state.dashboard?.let { fmtNum(env.insights.longestTripKm, 1) } ?: "—", "km", modifier
+        )
+        "dash.max_speed" -> InsightCard(
+            title, env.state.dashboard?.let { fmtNum(env.insights.maxSpeed, 0) } ?: "—", "km/h", modifier
+        )
+        "dash.ad_km" -> InsightCard(
+            title, env.state.dashboard?.let { fmtNum(env.insights.adMileage, 1) } ?: "—", "km", modifier
+        )
+        "dash.ad_percent" -> InsightCard(
+            title, env.state.dashboard?.let { fmtNum(env.insights.adPercent, 0) } ?: "—", "%", modifier
+        )
+        // ---------- 充电：由充电记录派生 ----------
+        "dash.today_charge_energy" -> InsightCard(
+            title, env.state.dashboard?.let { fmtNum(env.insights.todayChargeEnergy, 1) } ?: "—", "kWh", modifier
+        )
+        "dash.today_charge_count" -> InsightCard(
+            title, env.state.dashboard?.let { "${env.insights.todayChargeCount}" } ?: "—", "次", modifier
+        )
+        "dash.month_charge_energy" -> InsightCard(
+            title, env.state.dashboard?.let { fmtNum(env.insights.monthChargeEnergy, 1) } ?: "—", "kWh", modifier
+        )
+        "dash.month_charge_count" -> InsightCard(
+            title, env.state.dashboard?.let { "${env.insights.monthChargeCount}" } ?: "—", "次", modifier
+        )
+        "dash.avg_charge_energy" -> InsightCard(
+            title, env.state.dashboard?.let { fmtNum(env.insights.avgChargeEnergy, 1) } ?: "—", "kWh", modifier
+        )
+        "dash.total_charge_energy" -> InsightCard(
+            title, env.state.dashboard?.let { fmtNum(env.insights.totalChargeEnergy, 1) } ?: "—", "kWh", modifier
+        )
+        "dash.dc_charge_count" -> InsightCard(
+            title, env.state.dashboard?.let { "${env.insights.dcCount}" } ?: "—", "次", modifier
+        )
+        "dash.ac_charge_count" -> InsightCard(
+            title, env.state.dashboard?.let { "${env.insights.acCount}" } ?: "—", "次", modifier
+        )
+        "dash.latest_charge_duration" -> {
+            val parts = if (env.state.dashboard != null) {
+                chargeDurationParts(env.insights.latestChargeDurationSec)
+            } else "—" to ""
+            InsightCard(title, parts.first, parts.second, modifier)
+        }
+        // ---------- 月度：当前自然月统计 ----------
+        "dash.month_avail_days" -> InsightCard(
+            title, env.state.dashboard?.let { fmtNum(env.insights.monthAvailDays, 0) } ?: "—", "天", modifier
+        )
+        "dash.month_energy" -> InsightCard(
+            title, env.state.dashboard?.let { fmtNum(env.insights.monthEnergy, 1) } ?: "—", "kWh", modifier
+        )
+        "dash.month_avg_energy" -> InsightCard(
+            title, env.state.dashboard?.let { fmtNum(env.insights.monthAvgEnergy, 1) } ?: "—", "kWh/100km", modifier
+        )
+        "dash.month_max_trip" -> InsightCard(
+            title, env.state.dashboard?.let { fmtNum(env.insights.monthMaxTrip, 1) } ?: "—", "km", modifier
+        )
         // ---------- 总览：车辆信息 ----------
         "dash.vehicle_name" -> {
             val d = env.state.dashboard
@@ -268,6 +360,30 @@ fun LayoutCardContent(
             WidePlaceholder("未知卡片", modifier)
         }
     }
+}
+
+@Composable
+private fun InsightCard(title: String, value: String, unit: String, modifier: Modifier = Modifier) {
+    InfoCard(
+        title,
+        value,
+        unit = unit,
+        tone = InfoTone.Data,
+        modifier = modifier.fillMaxWidth()
+    )
+}
+
+/** 毫秒时长拆成数值与单位：不足 1 小时显示分钟，否则显示小时 */
+private fun durationParts(ms: Double?): Pair<String, String> {
+    if (ms == null) return "—" to ""
+    val minutes = ms / 60000.0
+    return if (minutes >= 60) fmtNum(minutes / 60.0, 1) to "小时" else fmtNum(minutes, 0) to "分钟"
+}
+
+/** 充电时长（秒）拆成数值与单位 */
+private fun chargeDurationParts(sec: Double?): Pair<String, String> {
+    if (sec == null) return "—" to ""
+    return if (sec >= 3600) fmtNum(sec / 3600.0, 1) to "小时" else fmtNum(sec / 60.0, 0) to "分钟"
 }
 
 @Composable
