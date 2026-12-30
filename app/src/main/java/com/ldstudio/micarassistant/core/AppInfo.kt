@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.49",
-            commit = "PENDING",
+            commit = "2776faf",
             date = "2026-12-30",
             changes = listOf(
                 "从本地已有数据新增 27 张可组件化小卡片，分为「行车」「充电」「月度」三类，可在编辑模式自由加入任意卡片组",
