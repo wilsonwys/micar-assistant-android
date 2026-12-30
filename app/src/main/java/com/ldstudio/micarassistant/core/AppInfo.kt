@@ -25,6 +25,16 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.48",
+            commit = "PENDING",
+            date = "2026-12-30",
+            changes = listOf(
+                "编辑模式支持长按拖拽排序：卡片与底栏模块拖动时显示虚线框预占位，其余卡片/模块自动重排，松手后保存新顺序；原上移/下移菜单保留",
+                "小卡片支持重命名：点击卡片菜单新增「重命名」，同一卡片在不同卡片组的实例可分别命名（如累计里程改为总里程），随布局与备份迁移",
+                "修复添加卡片、添加卡片组按钮重复显示加号的问题；统一 2 行与 3 行小卡片的标签字号与行间距"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.47",
             commit = "e28d5bc",
             date = "2026-12-30",

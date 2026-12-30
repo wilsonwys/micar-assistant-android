@@ -263,14 +263,15 @@ fun InfoCard(
             .heightIn(min = 58.dp)
             .padding(horizontal = 10.dp, vertical = 9.dp)
     ) {
+        // 与 KpiCard 保持一致的标题字号与行间距（2 行 / 3 行卡片视觉节奏统一）
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.bodySmall,
             color = c.muted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-        Spacer(Modifier.height(3.dp))
+        Spacer(Modifier.height(4.dp))
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
                 text = value.ifBlank { "—" },

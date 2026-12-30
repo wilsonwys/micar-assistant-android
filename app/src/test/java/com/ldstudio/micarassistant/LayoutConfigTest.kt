@@ -91,6 +91,55 @@ class LayoutConfigTest {
         assertEquals("dash.charge_count", keys[5])
     }
 
+
+    @Test
+    fun cardTitleCanBeRenamedPerInstanceAndSurvivesCodec() {
+        var cfg = LayoutConfig.default()
+        cfg = LayoutOps.addGroup(cfg, "dashboard", "常用", "g_fav")
+        cfg = LayoutOps.addCard(cfg, "dashboard", "g_fav", "dash.total_mileage", "c_fav_mileage")
+        // 修改核心指标中的累计里程为「总里程」
+        cfg = LayoutOps.renameCard(cfg, "dashboard", "dash_core", "def_dash.total_mileage", "总里程")
+        val dash = cfg.modules.first { it.id == "dashboard" }
+        val coreMileage = dash.groups.first { it.id == "dash_core" }.cards.first { it.id == "def_dash.total_mileage" }
+        assertEquals("总里程", coreMileage.title)
+        assertEquals("总里程", coreMileage.displayTitle)
+        // 另一卡片组中的同一卡片保持默认名称
+        val favMileage = dash.groups.first { it.id == "g_fav" }.cards.first { it.id == "c_fav_mileage" }
+        assertEquals("", favMileage.title)
+        assertEquals("累计里程", favMileage.displayTitle)
+        // 空白名称与未改名不产生变化
+        assertEquals(cfg, LayoutOps.renameCard(cfg, "dashboard", "dash_core", "def_dash.total_mileage", "  "))
+        assertEquals(cfg, LayoutOps.renameCard(cfg, "trips", "x", "y", "新名"))
+
+        val encoded = LayoutCodec.encode(cfg)
+        val decoded = LayoutCodec.decode(encoded)
+        assertEquals("总里程", decoded.modules.first().groups.first().cards.first { it.id == "def_dash.total_mileage" }.title)
+        assertTrue(encoded.contains("总里程"))
+    }
+
+    @Test
+    fun reorderMovesModuleAndCardToExactPosition() {
+        val base = LayoutConfig.default()
+        val movedModule = LayoutOps.reorderModule(base, "charging", 0)
+        assertEquals(
+            listOf("charging", "dashboard", "status", "trips", "efficiency"),
+            movedModule.modules.map { it.id }
+        )
+        assertEquals(movedModule, LayoutOps.reorderModule(movedModule, "charging", 0))
+        assertEquals(
+            listOf("dashboard", "status", "trips", "efficiency", "charging"),
+            LayoutOps.reorderModule(movedModule, "charging", 99).modules.map { it.id }
+        )
+
+        val movedCard = LayoutOps.reorderCard(base, "dashboard", "dash_core", "def_dash.battery", 2)
+        val keys = movedCard.modules.first().groups.first().cards.map { it.key }
+        assertEquals(
+            listOf("dash.range", "dash.total_mileage", "dash.battery", "dash.avg_energy", "dash.charge_count", "dash.recent_trips"),
+            keys
+        )
+        assertEquals(movedCard, LayoutOps.reorderCard(movedCard, "dashboard", "dash_core", "def_dash.battery", 2))
+    }
+
     @Test
     fun sameCardCanBeAddedToDifferentGroupsButNotDuplicatedInOne() {
         var cfg = LayoutConfig.default()

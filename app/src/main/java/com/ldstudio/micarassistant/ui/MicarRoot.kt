@@ -176,7 +176,7 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
             MicarTopBar(
                 title = title,
                 subtitle = if (editing) {
-                    "点卡片编辑，底栏管理模块"
+                    "长按拖动排序，点卡片编辑"
                 } else if (state.syncState.running) {
                     val p = state.syncState.progress
                     "第 ${p.phaseNumber}/${p.phaseCount} 阶段 · ${SyncPhases.label(state.syncState.phase)} · ${(p.overall * 100).toInt()}%"
@@ -219,6 +219,9 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
                     },
                     onMoveModule = { m, delta ->
                         vm.saveLayout(LayoutOps.moveModule(layout, m.id, delta))
+                    },
+                    onReorderModule = { m, toIndex ->
+                        vm.saveLayout(LayoutOps.reorderModule(layout, m.id, toIndex))
                     },
                     onRenameModule = { m, title ->
                         vm.saveLayout(LayoutOps.renameModule(layout, m.id, title))

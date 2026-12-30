@@ -91,6 +91,8 @@ fun LayoutModuleScreen(
     )
     var renameGroupId by remember { mutableStateOf<String?>(null) }
     var pickerGroupId by remember { mutableStateOf<String?>(null) }
+    // 重命名卡片：记录所属分组与卡片 id（同一卡片可出现在多个分组，实例独立命名）
+    var renameCardTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     val hasContent = module.groups.any { it.cards.isNotEmpty() }
 
     Column(
@@ -111,7 +113,7 @@ fun LayoutModuleScreen(
             ErrorBanner(state.globalError)
         }
         if (editing && !module.isFixedContent) {
-            NoteText("点击卡片可上移、下移或移除；分组右上角菜单可重命名、排序或删除。")
+            NoteText("长按卡片或底栏模块拖动排序；点击卡片可重命名、上移、下移或移除。")
         }
         if (module.isFixedContent) {
             if (editing) NoteText("该模块内容固定，可在底栏隐藏、排序。")
@@ -137,6 +139,10 @@ fun LayoutModuleScreen(
                         },
                         onCardRemove = { cardId ->
                             vm.saveLayout(LayoutOps.removeCard(layout, module.id, group.id, cardId))
+                        },
+                        onCardRename = { cardId -> renameCardTarget = group.id to cardId },
+                        onCardReorder = { cardId, toIndex ->
+                            vm.saveLayout(LayoutOps.reorderCard(layout, module.id, group.id, cardId, toIndex))
                         }
                     )
                 }
@@ -144,7 +150,7 @@ fun LayoutModuleScreen(
         }
         if (editing && !module.isFixedContent) {
             SecondaryButton(
-                text = "＋ 添加卡片组",
+                text = "添加卡片组",
                 onClick = { vm.saveLayout(LayoutOps.addGroup(layout, module.id, "新卡片组")) },
                 modifier = Modifier.fillMaxWidth(),
                 icon = Icons.Outlined.Add
@@ -174,6 +180,24 @@ fun LayoutModuleScreen(
             onPick = { key -> vm.saveLayout(LayoutOps.addCard(layout, module.id, pickerGroup.id, key)) }
         )
     }
+    val renameCard = renameCardTarget?.let { (gid, cid) ->
+        module.groups.firstOrNull { it.id == gid }
+            ?.cards?.firstOrNull { it.id == cid }
+            ?.let { gid to it }
+    }
+    if (renameCard != null) {
+        val (gid, card) = renameCard
+        LayoutTextInputDialog(
+            title = "重命名卡片",
+            initial = card.displayTitle,
+            label = "卡片名称",
+            onDismiss = { renameCardTarget = null },
+            onConfirm = { value ->
+                vm.saveLayout(LayoutOps.renameCard(layout, module.id, gid, card.id, value))
+                renameCardTarget = null
+            }
+        )
+    }
 }
 
 @Composable
@@ -188,7 +212,9 @@ private fun LayoutGroupView(
     onDelete: () -> Unit,
     onAddCard: () -> Unit,
     onCardMove: (String, Int) -> Unit,
-    onCardRemove: (String) -> Unit
+    onCardRemove: (String) -> Unit,
+    onCardRename: (String) -> Unit,
+    onCardReorder: (String, Int) -> Unit
 ) {
     val c = LocalMicarColors.current
     var menu by remember { mutableStateOf(false) }
@@ -241,169 +267,23 @@ private fun LayoutGroupView(
             }
         } else {
             Spacer(Modifier.height(8.dp))
-            LayoutCardsGrid(group, env, editing, onCardMove, onCardRemove)
+            LayoutCardsGrid(
+                group = group,
+                env = env,
+                editing = editing,
+                onCardMove = onCardMove,
+                onCardRemove = onCardRemove,
+                onCardRename = onCardRename,
+                onCardReorder = onCardReorder
+            )
         }
         if (editing) {
             Spacer(Modifier.height(8.dp))
             SecondaryButton(
-                text = "＋ 添加卡片",
+                text = "添加卡片",
                 onClick = onAddCard,
                 modifier = Modifier.fillMaxWidth(),
                 icon = Icons.Outlined.Add
-            )
-        }
-    }
-}
-
-@Composable
-private fun LayoutCardsGrid(
-    group: LayoutGroup,
-    env: LayoutCardEnv,
-    editing: Boolean,
-    onCardMove: (String, Int) -> Unit,
-    onCardRemove: (String) -> Unit
-) {
-    val cards = group.cards
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        var i = 0
-        while (i < cards.size) {
-            val card = cards[i]
-            val def = CardCatalog.find(card.key)
-            if (def == null) {
-                i++
-                continue
-            }
-            if (def.size == CardSize.Wide) {
-                val idx = i
-                if (editing) {
-                    EditableCardWrap(
-                        title = def.title,
-                        canMoveUp = idx > 0,
-                        canMoveDown = idx < cards.size - 1,
-                        onMoveUp = { onCardMove(card.id, -1) },
-                        onMoveDown = { onCardMove(card.id, 1) },
-                        onRemove = { onCardRemove(card.id) },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        LayoutCardContent(card.key, env, Modifier.fillMaxWidth())
-                    }
-                } else {
-                    LayoutCardContent(card.key, env, Modifier.fillMaxWidth())
-                }
-                i++
-            } else {
-                val row = mutableListOf<Pair<Int, com.ldstudio.micarassistant.domain.LayoutCard>>()
-                var j = i
-                while (j < cards.size && row.size < 2) {
-                    val d = CardCatalog.find(cards[j].key) ?: break
-                    if (d.size == CardSize.Wide) break
-                    row += j to cards[j]
-                    j++
-                }
-                if (row.isEmpty()) {
-                    i++
-                    continue
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    row.forEach { (idx, c) ->
-                        val d = CardCatalog.find(c.key) ?: return@forEach
-                        val cellModifier = Modifier.weight(1f).fillMaxHeight()
-                        if (editing) {
-                            EditableCardWrap(
-                                title = d.title,
-                                canMoveUp = idx > 0,
-                                canMoveDown = idx < cards.size - 1,
-                                onMoveUp = { onCardMove(c.id, -1) },
-                                onMoveDown = { onCardMove(c.id, 1) },
-                                onRemove = { onCardRemove(c.id) },
-                                modifier = cellModifier
-                            ) {
-                                LayoutCardContent(c.key, env, Modifier.fillMaxWidth().fillMaxHeight())
-                            }
-                        } else {
-                            Box(modifier = cellModifier) {
-                                LayoutCardContent(c.key, env, Modifier.fillMaxWidth().fillMaxHeight())
-                            }
-                        }
-                    }
-                    if (row.size == 1) Spacer(Modifier.weight(1f))
-                }
-                i = j
-            }
-        }
-    }
-}
-
-/** 编辑模式卡片外壳：保留真实卡片预览，透明点击层拦截卡片自身交互并弹出操作菜单 */
-@Composable
-private fun EditableCardWrap(
-    title: String,
-    canMoveUp: Boolean,
-    canMoveDown: Boolean,
-    onMoveUp: () -> Unit,
-    onMoveDown: () -> Unit,
-    onRemove: () -> Unit,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit
-) {
-    val c = LocalMicarColors.current
-    var expanded by remember { mutableStateOf(false) }
-    Box(
-        modifier = modifier.border(1.dp, c.accent.copy(alpha = 0.65f), RoundedCornerShape(16.dp))
-    ) {
-        content()
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .clip(RoundedCornerShape(16.dp))
-                .clickable { expanded = true }
-        )
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(4.dp)
-                .size(22.dp)
-                .clip(CircleShape)
-                .background(c.accent),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                Icons.Outlined.MoreVert,
-                contentDescription = "卡片操作",
-                tint = c.accentInk,
-                modifier = Modifier.size(14.dp)
-            )
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        title,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = c.muted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                enabled = false,
-                onClick = {}
-            )
-            DropdownMenuItem(
-                text = { Text("上移") },
-                enabled = canMoveUp,
-                onClick = { expanded = false; onMoveUp() }
-            )
-            DropdownMenuItem(
-                text = { Text("下移") },
-                enabled = canMoveDown,
-                onClick = { expanded = false; onMoveDown() }
-            )
-            DropdownMenuItem(
-                text = { Text("移除", color = c.danger) },
-                onClick = { expanded = false; onRemove() }
             )
         }
     }

@@ -9,8 +9,12 @@ import java.util.UUID
 @Serializable
 data class LayoutCard(
     val id: String,
-    val key: String
-)
+    val key: String,
+    /** 卡片实例的自定义名称：空表示使用卡片目录默认标题 */
+    val title: String = ""
+) {
+    val displayTitle: String get() = title.ifBlank { CardCatalog.title(key) }
+}
 
 /** 模块内的卡片组：带标题，内部卡片按顺序排列 */
 @Serializable
@@ -388,7 +392,7 @@ object LayoutOps {
                         cid = "${gid}_card_$n"
                     } while (!usedCardIds.add(cid))
                 }
-                cards += LayoutCard(cid, c.key)
+                cards += LayoutCard(cid, c.key, c.title.trim())
             }
             out += LayoutGroup(gid, g.title.trim().ifBlank { "未命名卡片组" }, cards)
         }
@@ -429,6 +433,18 @@ object LayoutOps {
         val tmp = list[i]
         list[i] = list[j]
         list[j] = tmp
+        return config.copy(modules = list)
+    }
+
+    /** 将模块拖拽移动到目标位置（越界自动夹取） */
+    fun reorderModule(config: LayoutConfig, moduleId: String, toIndex: Int): LayoutConfig {
+        val list = config.modules.toMutableList()
+        val from = list.indexOfFirst { it.id == moduleId }
+        if (from < 0) return config
+        val target = toIndex.coerceIn(0, list.lastIndex)
+        if (target == from) return config
+        val item = list.removeAt(from)
+        list.add(target, item)
         return config.copy(modules = list)
     }
 
@@ -537,6 +553,52 @@ object LayoutOps {
             m.copy(groups = m.groups.map { g ->
                 if (g.id == groupId) g.copy(cards = g.cards.filterNot { it.id == cardId }) else g
             })
+        }
+    }
+
+    /** 重命名某张卡片实例（仅影响当前实例）；空白名称忽略，未改名返回原配置 */
+    fun renameCard(
+        config: LayoutConfig,
+        moduleId: String,
+        groupId: String,
+        cardId: String,
+        title: String
+    ): LayoutConfig {
+        val module = config.modules.firstOrNull { it.id == moduleId } ?: return config
+        if (module.isFixedContent) return config
+        val group = module.groups.firstOrNull { it.id == groupId } ?: return config
+        val card = group.cards.firstOrNull { it.id == cardId } ?: return config
+        val t = title.trim()
+        if (t.isBlank() || t == card.title) return config
+        return replaceModule(config, moduleId) { m ->
+            m.copy(groups = m.groups.map { g ->
+                if (g.id == groupId) {
+                    g.copy(cards = g.cards.map { if (it.id == cardId) it.copy(title = t) else it })
+                } else g
+            })
+        }
+    }
+
+    /** 将卡片拖拽移动到分组内的目标位置（越界自动夹取） */
+    fun reorderCard(
+        config: LayoutConfig,
+        moduleId: String,
+        groupId: String,
+        cardId: String,
+        toIndex: Int
+    ): LayoutConfig {
+        val module = config.modules.firstOrNull { it.id == moduleId } ?: return config
+        if (module.isFixedContent) return config
+        val group = module.groups.firstOrNull { it.id == groupId } ?: return config
+        val list = group.cards.toMutableList()
+        val from = list.indexOfFirst { it.id == cardId }
+        if (from < 0) return config
+        val target = toIndex.coerceIn(0, list.lastIndex)
+        if (target == from) return config
+        val item = list.removeAt(from)
+        list.add(target, item)
+        return replaceModule(config, moduleId) { m ->
+            m.copy(groups = m.groups.map { if (it.id == groupId) it.copy(cards = list) else it })
         }
     }
 

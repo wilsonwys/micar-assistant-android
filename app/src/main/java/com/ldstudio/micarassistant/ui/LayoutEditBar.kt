@@ -3,8 +3,11 @@ package com.ldstudio.micarassistant.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -46,22 +50,36 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.ldstudio.micarassistant.domain.LayoutConfig
 import com.ldstudio.micarassistant.domain.LayoutDefaults
 import com.ldstudio.micarassistant.domain.LayoutModule
 import com.ldstudio.micarassistant.domain.ModuleIcons
+import com.ldstudio.micarassistant.ui.components.dashedPlaceholder
 import com.ldstudio.micarassistant.ui.theme.LocalMicarColors
+import kotlin.math.roundToInt
 
 fun moduleIcon(key: String): ImageVector = when (key) {
     "dashboard" -> Icons.Outlined.Dashboard
@@ -84,6 +102,7 @@ fun layoutModuleIcon(module: LayoutModule): ImageVector {
 }
 
 /** 编辑模式下的底栏：模块切换、新建、隐藏/显示、排序、重命名与删除（内置模块不可删除） */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LayoutEditBar(
     layout: LayoutConfig,
@@ -93,13 +112,32 @@ fun LayoutEditBar(
     onToggleVisible: (LayoutModule) -> Unit,
     onMoveModule: (LayoutModule, Int) -> Unit,
     onRenameModule: (LayoutModule, String) -> Unit,
-    onDeleteModule: (LayoutModule) -> Unit
+    onDeleteModule: (LayoutModule) -> Unit,
+    onReorderModule: (LayoutModule, Int) -> Unit
 ) {
     val c = LocalMicarColors.current
     var showAdd by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<LayoutModule?>(null) }
     var deleteTarget by remember { mutableStateOf<LayoutModule?>(null) }
     val current = layout.modules.firstOrNull { it.id == currentModuleId }
+    val density = LocalDensity.current
+    var moduleOrder by remember { mutableStateOf(layout.modules) }
+    var dragModuleId by remember { mutableStateOf<String?>(null) }
+    var pointerRoot by remember { mutableStateOf(Offset.Zero) }
+    var grabOffset by remember { mutableStateOf(Offset.Zero) }
+    var dragSize by remember { mutableStateOf(IntSize.Zero) }
+    var containerRoot by remember { mutableStateOf(Offset.Zero) }
+    // 顺序交换后等待重新布局完成，避免用旧坐标连续换位
+    var reorderSettled by remember { mutableStateOf(true) }
+    val chipBounds = remember { mutableMapOf<String, Rect>() }
+    val latestModules by rememberUpdatedState(layout.modules)
+    val latestOnReorder by rememberUpdatedState(onReorderModule)
+    LaunchedEffect(layout.modules) {
+        if (dragModuleId == null) {
+            moduleOrder = layout.modules
+            chipBounds.keys.retainAll(layout.modules.map { it.id }.toSet())
+        }
+    }
 
     Surface(color = c.surface, tonalElevation = 0.dp, shadowElevation = 8.dp) {
         Column(
@@ -108,57 +146,129 @@ fun LayoutEditBar(
                 .navigationBarsPadding()
                 .padding(horizontal = 10.dp, vertical = 8.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onGloballyPositioned { containerRoot = it.positionInRoot() }
+                    .pointerInput(Unit) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = { local ->
+                                val root = containerRoot + local
+                                val hit = chipBounds.entries.firstOrNull { it.value.contains(root) }
+                                if (hit != null) {
+                                    dragModuleId = hit.key
+                                    reorderSettled = true
+                                    pointerRoot = root
+                                    grabOffset = root - hit.value.topLeft
+                                    dragSize = IntSize(
+                                        hit.value.width.roundToInt(),
+                                        hit.value.height.roundToInt()
+                                    )
+                                }
+                            },
+                            onDrag = { change, dragAmount ->
+                                val dragging = dragModuleId
+                                if (dragging != null) {
+                                    change.consume()
+                                    pointerRoot += dragAmount
+                                    val hovered = if (reorderSettled) {
+                                        chipBounds.entries.firstOrNull {
+                                            it.key != dragging && it.value.contains(pointerRoot)
+                                        }
+                                    } else null
+                                    if (hovered != null) {
+                                        val from = moduleOrder.indexOfFirst { it.id == dragging }
+                                        val to = moduleOrder.indexOfFirst { it.id == hovered.key }
+                                        if (from >= 0 && to >= 0 && from != to) {
+                                            val list = moduleOrder.toMutableList()
+                                            val moved = list.removeAt(from)
+                                            list.add(to, moved)
+                                            moduleOrder = list
+                                            reorderSettled = false
+                                        }
+                                    }
+                                }
+                            },
+                            onDragEnd = {
+                                val id = dragModuleId
+                                if (id != null) {
+                                    val target = moduleOrder.indexOfFirst { it.id == id }
+                                    val original = latestModules.indexOfFirst { it.id == id }
+                                    val moved = moduleOrder.firstOrNull { it.id == id }
+                                    if (moved != null && target >= 0 && original >= 0 && target != original) {
+                                        latestOnReorder(moved, target)
+                                    }
+                                }
+                                dragModuleId = null
+                            },
+                            onDragCancel = { dragModuleId = null }
+                        )
+                    }
             ) {
-                layout.modules.forEach { m ->
-                    val selected = m.id == currentModuleId
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(if (selected) c.accentSoft else c.surface2)
-                            .border(1.dp, if (selected) c.accent else c.border, RoundedCornerShape(999.dp))
-                            .clickable { onSelectModule(m) }
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            layoutModuleIcon(m),
-                            contentDescription = null,
-                            tint = if (selected) c.accent else c.text2,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            m.title,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (m.visible) c.text else c.muted,
-                            maxLines = 1
-                        )
-                        if (!m.visible) {
-                            Spacer(Modifier.width(3.dp))
-                            Icon(
-                                Icons.Outlined.VisibilityOff,
-                                contentDescription = "已隐藏",
-                                tint = c.muted,
-                                modifier = Modifier.size(13.dp)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    moduleOrder.forEach { m ->
+                        val selected = m.id == currentModuleId
+                        if (dragModuleId == m.id && dragSize.width > 0) {
+                            val w = with(density) { dragSize.width.toDp() }
+                            val h = with(density) { dragSize.height.toDp() }
+                            Box(
+                                modifier = Modifier
+                                    .width(w)
+                                    .height(h)
+                                    .onGloballyPositioned {
+                                        if (dragModuleId == m.id) reorderSettled = true
+                                    }
+                                    .dashedPlaceholder(c.accent, radius = 16.dp)
+                            )
+                        } else {
+                            ModuleChipVisual(
+                                module = m,
+                                selected = selected,
+                                onClick = { onSelectModule(m) },
+                                modifier = Modifier.onGloballyPositioned { chipBounds[m.id] = it.boundsInRoot() }
                             )
                         }
                     }
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(c.accent)
+                            .clickable { showAdd = true }
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Outlined.Add, contentDescription = null, tint = c.accentInk, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("新建模块", style = MaterialTheme.typography.labelMedium, color = c.accentInk)
+                    }
                 }
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(c.accent)
-                        .clickable { showAdd = true }
-                        .padding(horizontal = 10.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Outlined.Add, contentDescription = null, tint = c.accentInk, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(3.dp))
-                    Text("新建模块", style = MaterialTheme.typography.labelMedium, color = c.accentInk)
+                val dragging = dragModuleId?.let { id -> moduleOrder.firstOrNull { it.id == id } }
+                if (dragging != null && dragSize.width > 0 && dragSize.height > 0) {
+                    val w = with(density) { dragSize.width.toDp() }
+                    val h = with(density) { dragSize.height.toDp() }
+                    val pos = pointerRoot - containerRoot - grabOffset
+                    Box(
+                        modifier = Modifier
+                            .offset { IntOffset(pos.x.roundToInt(), pos.y.roundToInt()) }
+                            .width(w)
+                            .height(h)
+                            .graphicsLayer {
+                                shadowElevation = 10.dp.toPx()
+                                shape = RoundedCornerShape(999.dp)
+                                clip = true
+                            }
+                    ) {
+                        ModuleChipVisual(
+                            module = dragging,
+                            selected = dragging.id == currentModuleId,
+                            onClick = null,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(6.dp))
@@ -250,6 +360,48 @@ fun LayoutEditBar(
             },
             dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("取消") } }
         )
+    }
+}
+
+@Composable
+private fun ModuleChipVisual(
+    module: LayoutModule,
+    selected: Boolean,
+    onClick: (() -> Unit)?,
+    modifier: Modifier = Modifier
+) {
+    val c = LocalMicarColors.current
+    val base = modifier
+        .clip(RoundedCornerShape(999.dp))
+        .background(if (selected) c.accentSoft else c.surface2)
+        .border(1.dp, if (selected) c.accent else c.border, RoundedCornerShape(999.dp))
+    val m = if (onClick != null) base.clickable { onClick() } else base
+    Row(
+        modifier = m.padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            layoutModuleIcon(module),
+            contentDescription = null,
+            tint = if (selected) c.accent else c.text2,
+            modifier = Modifier.size(15.dp)
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            module.title,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (module.visible) c.text else c.muted,
+            maxLines = 1
+        )
+        if (!module.visible) {
+            Spacer(Modifier.width(3.dp))
+            Icon(
+                Icons.Outlined.VisibilityOff,
+                contentDescription = "已隐藏",
+                tint = c.muted,
+                modifier = Modifier.size(13.dp)
+            )
+        }
     }
 }
 

@@ -56,10 +56,15 @@ data class LayoutCardEnv(
     val onOpenTrip: (String, String) -> Unit
 )
 
-/** 按卡片 key 渲染具体内容；小卡片填满所在网格单元，整行卡片填满宽度 */
+/** 按卡片 key 渲染具体内容；小卡片填满所在网格单元，整行卡片填满宽度；titleOverride 支持卡片实例自定义名称 */
 @Composable
-fun LayoutCardContent(key: String, env: LayoutCardEnv, modifier: Modifier = Modifier) {
-    val title = CardCatalog.title(key)
+fun LayoutCardContent(
+    key: String,
+    env: LayoutCardEnv,
+    modifier: Modifier = Modifier,
+    titleOverride: String = ""
+) {
+    val title = titleOverride.ifBlank { CardCatalog.title(key) }
     when (key) {
         // ---------- 总览：核心指标 ----------
         "dash.battery" -> {
