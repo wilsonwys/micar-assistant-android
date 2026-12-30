@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.52",
-            commit = "PENDING",
+            commit = "db690d6",
             date = "2026-12-30",
             changes = listOf(
                 "修复停车地图小卡片不显示车辆位置点的问题，小卡片标记改为与地图一致的车辆箭头图标",
