@@ -124,7 +124,8 @@ fun SectionTitle(text: String, meta: String? = null, modifier: Modifier = Modifi
 
 /**
  * KPI 卡片（3 行信息：标题 / 数值 / 说明）。
- * 布局网格按实例尺寸渲染时：低高度隐藏第 3 行（showSub=false）；全宽且高高度时把说明合并到数值同一行（inlineSub=true）。
+ * 布局网格按实例尺寸渲染时：窄且低高度隐藏第 3 行（showSub=false）；
+ * 全宽时把说明合并到数值同一行（inlineSub=true），数值、单位与说明按文字基线对齐。
  */
 @Composable
 fun KpiCard(
@@ -178,13 +179,11 @@ fun KpiCard(
             )
         }
         Spacer(Modifier.height(4.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Bottom
-        ) {
+        Row(modifier = Modifier.fillMaxWidth()) {
             Row(
-                modifier = Modifier.weight(1f, fill = inlineSub && subVisible),
-                verticalAlignment = Alignment.Bottom
+                modifier = Modifier
+                    .alignByBaseline()
+                    .weight(1f, fill = inlineSub && subVisible)
             ) {
                 Text(
                     text = value,
@@ -192,7 +191,9 @@ fun KpiCard(
                     color = if (dataAccent) c.data else c.text,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
+                    modifier = Modifier
+                        .alignByBaseline()
+                        .weight(1f, fill = false)
                 )
                 if (unit.isNotBlank() && value != "—") {
                     Spacer(Modifier.width(3.dp))
@@ -201,7 +202,7 @@ fun KpiCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = c.muted,
                         maxLines = 1,
-                        modifier = Modifier.padding(bottom = 3.dp)
+                        modifier = Modifier.alignByBaseline()
                     )
                 }
             }
@@ -213,7 +214,8 @@ fun KpiCard(
                     color = c.muted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.End
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.alignByBaseline()
                 )
             }
         }

@@ -209,6 +209,16 @@ object CardCatalog {
         else -> CardHeight.Low
     }
 
+    /** 全宽 KPI 卡把第二、三行合并到数值同一行；停车地图与信息卡不适用 */
+    fun usesInlineSub(def: CardDef?, width: CardWidth): Boolean =
+        width == CardWidth.Full && def?.size == CardSize.Kpi
+
+    /** 给定解析后的宽度下的自然高度：全宽 KPI 合并为一行数值/说明，只需两行高度 */
+    fun effectiveNaturalHeight(def: CardDef?, width: CardWidth): CardHeight {
+        val natural = def?.let { naturalHeight(it) } ?: CardHeight.Low
+        return if (usesInlineSub(def, width) && natural == CardHeight.High) CardHeight.Low else natural
+    }
+
     /** 整行图表类卡片不提供尺寸调整，其余小卡片可调整宽高 */
     fun supportsResize(def: CardDef): Boolean = def.size != CardSize.Wide
 

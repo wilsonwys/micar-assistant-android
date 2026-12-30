@@ -25,6 +25,17 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.64",
+            commit = "PENDING",
+            date = "2026-12-30",
+            changes = listOf(
+                "修复全宽 KPI 卡片（如平均电耗）第二、三行合并后的对齐：数值、单位与右侧说明按文字基线对齐，不再出现高度错位",
+                "全宽 KPI 卡片在高度「自适应」时自动按两行卡片高度显示，无需再手动把高度设为「低」",
+                "全宽 KPI 卡片手动设为低高度时也保留说明并并入数值右侧，不再隐藏第三行信息；窄卡片低高度仍隐藏第三行",
+                "同步更新调整尺寸对话框说明，排布与内容渲染共用同一套全宽合并规则"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.63",
             commit = "a28d75c",
             date = "2026-12-30",

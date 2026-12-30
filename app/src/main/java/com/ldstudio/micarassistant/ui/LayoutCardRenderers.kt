@@ -65,7 +65,8 @@ data class LayoutCardEnv(
 
 /**
  * 按卡片 key 渲染具体内容；小卡片填满所在网格单元，整行卡片填满宽度；titleOverride 支持卡片实例自定义名称。
- * width/height 为解析后的宽度与内容高度档位：低高度隐藏 KpiCard 第 3 行，全宽且高高度时把第 2、3 行合并到同一行。
+ * width/height 为解析后的宽度与内容高度档位：全宽 KPI 卡把第 2、3 行合并到同一行（低高度也保留说明），
+ * 自适应高度按两行展示；仅窄卡片且低高度时隐藏 KpiCard 第 3 行。
  */
 @Composable
 fun LayoutCardContent(
@@ -83,14 +84,13 @@ fun LayoutCardContent(
         else -> width
     }
     val heightMode = if (height == CardHeight.Auto) {
-        def?.let { CardCatalog.naturalHeight(it) } ?: CardHeight.Low
+        CardCatalog.effectiveNaturalHeight(def, widthMode)
     } else {
         height
     }
-    val isFullWidth = widthMode == CardWidth.Full
     val isLow = heightMode == CardHeight.Low
-    val showSub = !isLow
-    val inlineSub = isFullWidth && heightMode == CardHeight.High
+    val inlineSub = CardCatalog.usesInlineSub(def, widthMode)
+    val showSub = !isLow || inlineSub
     when (key) {
         // ---------- 总览：核心指标 ----------
         "dash.battery" -> {

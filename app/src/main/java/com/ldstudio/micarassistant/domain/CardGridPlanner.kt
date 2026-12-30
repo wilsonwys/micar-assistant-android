@@ -20,6 +20,7 @@ data class CardGridRowPlan(
  * - 整行卡片与手动设为「宽」的小卡片独占一行；
  * - 自适应宽度：与相邻小卡片成对时半宽，独占一行时铺满全宽；
  * - 自适应高度：与同一行最高的卡片对齐（自身内容仍按自然高度展示，多余高度留在卡片底部）；
+ * - 全宽 KPI 卡片合并第二、三行后只需两行高度，自适应时按低档排布；
  * - 手动指定的高度保持固定，不随同行拉伸。
  */
 object CardGridPlanner {
@@ -71,8 +72,9 @@ object CardGridPlanner {
 
     private fun fullRow(cards: List<LayoutCard>, def: CardDef, index: Int): CardGridRowPlan {
         val card = cards[index]
-        val natural = CardCatalog.naturalHeight(def)
         return if (card.height == CardHeight.Auto) {
+            // 全宽 KPI 合并第二、三行后只需两行高度，自适应高度直接落到低档
+            val natural = CardCatalog.effectiveNaturalHeight(def, CardWidth.Full)
             CardGridRowPlan(
                 cells = listOf(CardGridCellPlan(index, CardWidth.Full, natural, natural)),
                 rowHeight = natural,

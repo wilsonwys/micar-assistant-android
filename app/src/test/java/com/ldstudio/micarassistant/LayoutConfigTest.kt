@@ -451,6 +451,9 @@ class LayoutConfigTest {
         assertEquals(CardHeight.High, explicitLow.cells[1].height)
         val full = CardGridPlanner.plan(listOf(LayoutCard("g", "dash.battery", width = CardWidth.Full))).single()
         assertEquals(CardWidth.Full, full.cells.single().width)
+        // 全宽 KPI 合并第二、三行后自适应按两行高度排布
+        assertEquals(CardHeight.Low, full.rowHeight)
+        assertEquals(CardHeight.Low, full.cells.single().contentHeight)
         // 整行图表卡片始终独占一行且高度随内容
         val wide = CardGridPlanner.plan(
             listOf(LayoutCard("h", "dash.mileage_curve"), LayoutCard("i", "dash.today_km"))
@@ -506,5 +509,51 @@ class LayoutConfigTest {
         assertEquals(next, LayoutOps.applyCardSelection(next, "dashboard", "dash_core", selected))
         // 固定内容模块不生效
         assertEquals(next, LayoutOps.applyCardSelection(next, "trips", "x", emptySet()))
+    }
+
+    @Test
+    fun fullWidthKpiMergesSubAndUsesTwoRowHeight() {
+        val kpi = CardCatalog.find("dash.avg_energy")!!
+        val info = CardCatalog.find("dash.today_km")!!
+        val parking = CardCatalog.find(CardCatalog.PARKING_MAP_KEY)!!
+
+        // 仅全宽 KPI 卡合并第二、三行；停车地图与信息卡不受影响
+        assertTrue(CardCatalog.usesInlineSub(kpi, CardWidth.Full))
+        assertTrue(!CardCatalog.usesInlineSub(kpi, CardWidth.Half))
+        assertTrue(!CardCatalog.usesInlineSub(kpi, CardWidth.Auto))
+        assertTrue(!CardCatalog.usesInlineSub(info, CardWidth.Full))
+        assertTrue(!CardCatalog.usesInlineSub(parking, CardWidth.Full))
+        assertEquals(CardHeight.Low, CardCatalog.effectiveNaturalHeight(kpi, CardWidth.Full))
+        assertEquals(CardHeight.High, CardCatalog.effectiveNaturalHeight(kpi, CardWidth.Half))
+        assertEquals(CardHeight.High, CardCatalog.effectiveNaturalHeight(parking, CardWidth.Full))
+
+        // 全宽 + 自适应：行高与内容高度都为两行
+        val autoFull = CardGridPlanner.plan(listOf(LayoutCard("a", kpi.key, width = CardWidth.Full))).single()
+        assertEquals(CardHeight.Low, autoFull.rowHeight)
+        assertEquals(CardHeight.Low, autoFull.cells.single().height)
+        assertEquals(CardHeight.Low, autoFull.cells.single().contentHeight)
+
+        // 全宽 + 手动低：仍按两行高度渲染（说明不会被隐藏，由内容层合并到数值右侧）
+        val explicitLow = CardGridPlanner.plan(
+            listOf(LayoutCard("b", kpi.key, width = CardWidth.Full, height = CardHeight.Low))
+        ).single()
+        assertEquals(CardHeight.Low, explicitLow.rowHeight)
+        assertEquals(CardHeight.Low, explicitLow.cells.single().contentHeight)
+
+        // 全宽 + 手动高：尊重用户选择的三行高度
+        val explicitHigh = CardGridPlanner.plan(
+            listOf(LayoutCard("c", kpi.key, width = CardWidth.Full, height = CardHeight.High))
+        ).single()
+        assertEquals(CardHeight.High, explicitHigh.rowHeight)
+        assertEquals(CardHeight.High, explicitHigh.cells.single().contentHeight)
+
+        // 自适应宽度独占一行铺满时同样按两行合并；与相邻卡成对时仍为三行自然高度
+        val loneAuto = CardGridPlanner.plan(listOf(LayoutCard("d", kpi.key))).single()
+        assertEquals(CardWidth.Full, loneAuto.cells.single().width)
+        assertEquals(CardHeight.Low, loneAuto.rowHeight)
+        val paired = CardGridPlanner.plan(listOf(LayoutCard("e", kpi.key), LayoutCard("f", "dash.battery"))).single()
+        assertEquals(CardWidth.Half, paired.cells[0].width)
+        assertEquals(CardHeight.High, paired.rowHeight)
+        assertEquals(CardHeight.High, paired.cells[0].contentHeight)
     }
 }
