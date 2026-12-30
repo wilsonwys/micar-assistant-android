@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.4.0",
-            commit = "PENDING",
+            commit = "0636d5e",
             date = "2026-12-31",
             changes = listOf(
                 "实时状态轮询按前后台动态调整间隔：前台保持设置值，切到后台后按设置值与 60 秒取较大值，降低后台耗电与接口请求",
