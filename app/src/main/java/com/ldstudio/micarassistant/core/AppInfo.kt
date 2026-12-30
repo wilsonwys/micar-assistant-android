@@ -25,6 +25,16 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.54",
+            commit = "PENDING",
+            date = "2026-12-30",
+            changes = listOf(
+                "深色主题配色参考小米汽车 App：改为中性近黑底色、深灰卡片与白色文字，强调色由青绿改为小米蓝，指标数值改为白色，去除蓝黑/青绿偏色",
+                "深色地图瓦片改为逐像素重着色（小米地图风格）：近黑中性底色、蓝灰路网与高速、深蓝水域、暗绿绿地与绿色 POI、浅灰注记，修复原滤镜水域/绿地发紫的问题",
+                "瓦片重着色在解码时完成，深浅色切换自动清空内存瓦片缓存并按新配色重新解码，停车地图小卡片与全屏地图同步生效"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.53",
             commit = "8464cca",
             date = "2026-12-30",

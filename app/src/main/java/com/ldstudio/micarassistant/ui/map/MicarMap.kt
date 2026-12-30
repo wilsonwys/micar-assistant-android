@@ -3,9 +3,8 @@ package com.ldstudio.micarassistant.ui.map
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
 import android.graphics.Color as AndroidColor
 import android.graphics.Paint
 import android.graphics.Path
@@ -13,6 +12,7 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -96,6 +96,7 @@ import org.osmdroid.events.MapListener
 import org.osmdroid.events.ScrollEvent
 import org.osmdroid.events.ZoomEvent
 import org.osmdroid.tileprovider.MapTileProviderBase
+import org.osmdroid.tileprovider.ReusableBitmapDrawable
 import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
 import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
@@ -107,12 +108,49 @@ import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Overlay
 import org.osmdroid.views.overlay.Polygon
 import org.osmdroid.views.overlay.Polyline
-import org.osmdroid.views.overlay.TilesOverlay
 import java.io.File
+import java.io.InputStream
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-class AMapPublicTileSource : OnlineTileSourceBase(
+/**
+ * 支持深色配色的高德公开瓦片源：osmdroid 无论从网络下载还是读取磁盘缓存，
+ * 最终都会走 getDrawable 解码，这里在解码后按 [MapTileDarkFilter] 逐像素重着色。
+ * 主题切换时由调用方修改 [darkMode] 并清空内存瓦片缓存，让瓦片按新配色重新解码。
+ */
+abstract class DarkAwareOnlineTileSource(
+    name: String,
+    minZoom: Int,
+    maxZoom: Int,
+    tileSize: Int,
+    copyright: String,
+    baseUrls: Array<String>
+) : OnlineTileSourceBase(name, minZoom, maxZoom, tileSize, copyright, baseUrls) {
+    @Volatile
+    var darkMode: Boolean = false
+
+    override fun getDrawable(pInputStream: InputStream?): Drawable? {
+        if (pInputStream == null) return null
+        return runCatching {
+            val opts = BitmapFactory.Options().apply { inMutable = true }
+            val bmp = BitmapFactory.decodeStream(pInputStream, null, opts) ?: return null
+            val out = if (darkMode) MapTileDarkFilter.applyTo(bmp) else bmp
+            ReusableBitmapDrawable(out)
+        }.getOrNull()
+    }
+
+    override fun getDrawable(pFilePath: String?): Drawable? {
+        if (pFilePath == null) return null
+        return runCatching {
+            val opts = BitmapFactory.Options().apply { inMutable = true }
+            val bmp = BitmapFactory.decodeFile(pFilePath, opts) ?: return null
+            val out = if (darkMode) MapTileDarkFilter.applyTo(bmp) else bmp
+            ReusableBitmapDrawable(out)
+        }.getOrNull()
+    }
+}
+
+class AMapPublicTileSource : DarkAwareOnlineTileSource(
     "高德公开瓦片",
     1,
     18,
@@ -134,7 +172,7 @@ class AMapPublicTileSource : OnlineTileSourceBase(
 }
 
 /** 高德公开路网瓦片（不含地名注记）：用于停车地图卡片的静态缩略图；scl=2 返回 2 倍分辨率瓦片 */
-class AMapRoadNoLabelTileSource : OnlineTileSourceBase(
+class AMapRoadNoLabelTileSource : DarkAwareOnlineTileSource(
     "高德公开路网（无注记）",
     1,
     18,
@@ -166,55 +204,6 @@ private fun initOsmConfig(context: Context) {
         config.osmdroidBasePath = base
         config.osmdroidTileCache = tiles
         config.userAgentValue = "MicarAssistant/1.0 (Android)"
-    }
-}
-
-/**
- * 暗色主题下的瓦片滤镜：降饱和 → 反色 → 压暗偏蓝。
- * 高德公开瓦片只有亮色样式，直接用在深色界面会刺眼；滤镜只作用于瓦片层，
- * 轨迹线、起终点圆点与回放点保持原色。
- */
-private val DARK_TILE_MATRIX = ColorMatrix().apply {
-    setSaturation(0.35f)
-    postConcat(
-        ColorMatrix(
-            floatArrayOf(
-                -0.80f, 0f, 0f, 0f, 218f,
-                0f, -0.82f, 0f, 0f, 224f,
-                0f, 0f, -0.78f, 0f, 232f,
-                0f, 0f, 0f, 1f, 0f
-            )
-        )
-    )
-}
-
-/** 可随主题切换滤镜的 osmdroid 瓦片图层 */
-private class TintedTilesOverlay(
-    provider: MapTileProviderBase,
-    context: Context,
-    dark: Boolean
-) : TilesOverlay(provider, context) {
-    @Volatile
-    private var darkMode: Boolean = dark
-    private val filterPaint = Paint().apply {
-        colorFilter = ColorMatrixColorFilter(DARK_TILE_MATRIX)
-    }
-
-    fun setDarkMode(value: Boolean) {
-        darkMode = value
-    }
-
-    override fun draw(canvas: Canvas, projection: Projection) {
-        if (!darkMode) {
-            super.draw(canvas, projection)
-            return
-        }
-        val layer = canvas.saveLayer(null, filterPaint)
-        try {
-            super.draw(canvas, projection)
-        } finally {
-            canvas.restoreToCount(layer)
-        }
     }
 }
 
@@ -391,7 +380,7 @@ private class OsmOverlayHolder {
     var lastMyHeading: Float? = null
     var pendingFit: List<TrackPoint>? = null
     var mapView: OsmMapView? = null
-    var tilesOverlay: TintedTilesOverlay? = null
+    var tileSource: DarkAwareOnlineTileSource? = null
     var lastDark: Boolean? = null
     var lastBg: Int? = null
     var regionKey: String? = null
@@ -847,15 +836,11 @@ private fun OSMDroidComposable(
         factory = { ctx ->
             initOsmConfig(ctx)
             OsmMapView(ctx).apply {
-                setTileSource(AMapPublicTileSource())
-                // 复用 MapView 自身的 tileProvider，仅替换瓦片图层为可应用主题滤镜的子类；
-                // 高德公开瓦片只有亮色，暗色主题下由滤镜压暗，轨迹与标记不受影响
-                runCatching {
-                    val tinted = TintedTilesOverlay(tileProvider, ctx, dark)
-                    overlayManager.setTilesOverlay(tinted)
-                    holder.tilesOverlay = tinted
-                    holder.lastDark = dark
-                }
+                // 高德公开瓦片只有亮色：深色主题下由瓦片源在解码时重着色，轨迹与标记不受影响
+                val source = AMapPublicTileSource().apply { darkMode = dark }
+                setTileSource(source)
+                holder.tileSource = source
+                holder.lastDark = dark
                 setBackgroundColor(bgArgb)
                 holder.lastBg = bgArgb
                 setMultiTouchControls(true)
@@ -917,7 +902,8 @@ private fun OSMDroidComposable(
             runCatching {
                 // 主题切换时同步更新瓦片滤镜与地图底色
                 if (holder.lastDark != dark) {
-                    holder.tilesOverlay?.setDarkMode(dark)
+                    holder.tileSource?.darkMode = dark
+                    map.tileProvider.clearTileCache()
                     holder.lastDark = dark
                     map.invalidate()
                 }
@@ -1090,7 +1076,7 @@ private fun OSMDroidComposable(
         onRelease = { map ->
             controls.value = null
             holder.mapView = null
-            holder.tilesOverlay = null
+            holder.tileSource = null
             runCatching {
                 map.onPause()
                 map.onDetach()
@@ -1672,13 +1658,10 @@ private fun ParkingPreviewMap(point: TrackPoint, modifier: Modifier = Modifier) 
                 override fun dispatchTouchEvent(ev: MotionEvent?): Boolean = false
                 override fun onTouchEvent(event: MotionEvent?): Boolean = false
             }
-            map.setTileSource(AMapRoadNoLabelTileSource())
-            runCatching {
-                val tinted = TintedTilesOverlay(map.tileProvider, ctx, dark)
-                map.overlayManager.setTilesOverlay(tinted)
-                holder.tilesOverlay = tinted
-                holder.lastDark = dark
-            }
+            val source = AMapRoadNoLabelTileSource().apply { darkMode = dark }
+            map.setTileSource(source)
+            holder.tileSource = source
+            holder.lastDark = dark
             map.setBackgroundColor(bgArgb)
             holder.lastBg = bgArgb
             map.setMultiTouchControls(false)
@@ -1706,7 +1689,8 @@ private fun ParkingPreviewMap(point: TrackPoint, modifier: Modifier = Modifier) 
         update = { map ->
             runCatching {
                 if (holder.lastDark != dark) {
-                    holder.tilesOverlay?.setDarkMode(dark)
+                    holder.tileSource?.darkMode = dark
+                    map.tileProvider.clearTileCache()
                     holder.lastDark = dark
                     map.invalidate()
                 }
@@ -1725,7 +1709,7 @@ private fun ParkingPreviewMap(point: TrackPoint, modifier: Modifier = Modifier) 
         },
         onRelease = { map ->
             holder.mapView = null
-            holder.tilesOverlay = null
+            holder.tileSource = null
             runCatching {
                 map.onPause()
                 map.onDetach()
