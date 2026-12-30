@@ -18,16 +18,25 @@ object StatusCalculator {
         val iids = raw.arr("iids").filterIsInstance<JsonObject>()
         if (iids.isEmpty()) return StatusInfo()
         val values = LinkedHashMap<String, JsonElement?>()
+        val timestamps = LinkedHashMap<String, Long?>()
         val ts = epochMillis(iids.firstOrNull()?.get("timestamp"))
         for (it in iids) {
             val code = it.str("iid") ?: continue
             values[code] = it["value"]
+            timestamps[code] = epochMillis(it["timestamp"])
         }
         fun numOrNull(code: String): Double? = values[code].asDoubleOrNull()
         fun intOrNull(code: String): Int? = numOrNull(code)?.toInt()
 
         val tireUnit = intOrNull("9.5.1")
         fun tire(code: String): Int? = toTireKpa(values[code], tireUnit)
+
+        // 实时位置：13.1.9=经度、13.1.10=纬度（字符串小数），13.1.8=坐标系类型（2=GCJ-02，0=WGS-84）
+        val gpsType = intOrNull("13.1.8")
+        val gpsLng = values["13.1.9"].asDoubleOrNull()
+        val gpsLat = values["13.1.10"].asDoubleOrNull()
+        val position = vehiclePosition(gpsLat, gpsLng, gpsType)
+        val gpsTime = timestamps["13.1.9"] ?: timestamps["13.1.10"] ?: timestamps["13.1.8"]
 
         return StatusInfo(
             batteryLevel = numOrNull("4.4.1"),
@@ -65,8 +74,24 @@ object StatusCalculator {
             remoteStart = intOrNull("13.11.4"),
             lastRemoteStart = epochMillis(values["13.11.5"]),
             timestamp = ts,
+            vehicleLat = position?.first,
+            vehicleLng = position?.second,
+            gpsType = gpsType,
+            gpsTime = gpsTime,
             hasData = true
         )
+    }
+
+    /**
+     * 校验并转换车辆实时位置：过滤空值、0、越界坐标；13.1.8=0 表示 WGS-84，需转为高德底图使用的 GCJ-02，
+     * 其他值（实测 2）按 GCJ-02 直接使用。
+     */
+    private fun vehiclePosition(lat: Double?, lng: Double?, gpsType: Int?): Pair<Double, Double>? {
+        if (lat == null || lng == null) return null
+        if (!lat.isFinite() || !lng.isFinite()) return null
+        if (lat !in -90.0..90.0 || lng !in -180.0..180.0) return null
+        if (lat == 0.0 && lng == 0.0) return null
+        return if (gpsType == 0) CoordTransform.wgs84ToGcj02(lat, lng) else lat to lng
     }
 
     /** 兼容 10 位秒级与 13 位毫秒级时间戳，以及日期字符串 */

@@ -13,8 +13,10 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
+import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
@@ -199,6 +201,105 @@ private class TintedTilesOverlay(
         } finally {
             canvas.restoreToCount(layer)
         }
+    }
+}
+
+/**
+ * 双击缩放增强手势：
+ * - 双击后抬手：放大一级（与系统地图一致）；
+ * - 双击后按住不松手：上滑放大、下滑缩小（每 80dp 缩放一级）。
+ * 通过 dispatchTouchEvent 提前消费双击后的触摸事件，避免与地图库自带双击放大重复触发。
+ */
+private class DoubleTapZoomController(
+    context: Context,
+    private val zoomIn: () -> Unit,
+    private val currentZoom: () -> Double,
+    private val setZoom: (Double) -> Unit,
+    private val minZoom: () -> Double,
+    private val maxZoom: () -> Double
+) {
+    private val density = context.resources.displayMetrics.density
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private var active = false
+    private var startY = 0f
+    private var baseZoom = 0.0
+    private var moved = false
+    private val detector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+        override fun onDoubleTap(e: MotionEvent): Boolean {
+            active = true
+            startY = e.y
+            baseZoom = currentZoom()
+            moved = false
+            return true
+        }
+    })
+
+    fun onTouchEvent(ev: MotionEvent): Boolean {
+        detector.onTouchEvent(ev)
+        if (!active) return false
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_MOVE -> {
+                val dy = startY - ev.y
+                if (abs(dy) > touchSlop) moved = true
+                if (moved) {
+                    val target = (baseZoom + dy / (80f * density)).coerceIn(minZoom(), maxZoom())
+                    setZoom(target)
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                if (!moved) zoomIn()
+                active = false
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                active = false
+                return true
+            }
+        }
+        return false
+    }
+}
+
+private class ZoomGestureOsmMapView(context: Context) : OsmMapView(context) {
+    private val zoomController = DoubleTapZoomController(
+        context = context,
+        zoomIn = {
+            runCatching {
+                controller.setZoom((zoomLevelDouble + 1.0).coerceIn(minZoomLevel, maxZoomLevel))
+            }
+        },
+        currentZoom = { zoomLevelDouble },
+        setZoom = { z -> runCatching { controller.setZoom(z) } },
+        minZoom = { minZoomLevel },
+        maxZoom = { maxZoomLevel }
+    )
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (zoomController.onTouchEvent(ev)) return true
+        return super.dispatchTouchEvent(ev)
+    }
+}
+
+private class ZoomGestureAMapView(context: Context) : AMapView(context) {
+    private val zoomController = DoubleTapZoomController(
+        context = context,
+        zoomIn = {
+            runCatching {
+                val map = map ?: return@runCatching
+                val zoom = (map.cameraPosition.zoom + 1f).coerceIn(3f, 20f)
+                map.moveCamera(CameraUpdateFactory.zoomTo(zoom))
+            }
+        },
+        currentZoom = { runCatching { map.cameraPosition.zoom.toDouble() }.getOrDefault(14.0) },
+        setZoom = { z -> runCatching { map?.moveCamera(CameraUpdateFactory.zoomTo(z.toFloat())) } },
+        minZoom = { 3.0 },
+        maxZoom = { 20.0 }
+    )
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (zoomController.onTouchEvent(ev)) return true
+        return super.dispatchTouchEvent(ev)
     }
 }
 
@@ -844,7 +945,7 @@ private fun OSMDroidComposable(
         modifier = modifier,
         factory = { ctx ->
             initOsmConfig(ctx)
-            OsmMapView(ctx).apply {
+            ZoomGestureOsmMapView(ctx).apply {
                 setTileSource(AMapPublicTileSource())
                 // 复用 MapView 自身的 tileProvider，仅替换瓦片图层为可应用主题滤镜的子类；
                 // 高德公开瓦片只有亮色，暗色主题下由滤镜压暗为蓝黑/蓝灰，轨迹与标记不受影响
@@ -1219,7 +1320,7 @@ private fun AMapComposable(
                 MapsInitializer.updatePrivacyShow(ctx, true, true)
                 MapsInitializer.updatePrivacyAgree(ctx, true)
                 MapsInitializer.setApiKey(amapKey)
-                val view = AMapView(ctx)
+                val view = ZoomGestureAMapView(ctx)
                 view.onCreate(null)
                 view.layoutParams = ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1594,6 +1695,7 @@ private fun addAmapRegionPolygons(
 @Composable
 fun MicarParkingMapCard(
     title: String,
+    subtitle: String = "",
     point: TrackPoint?,
     markerLabel: String,
     mapEnabled: Boolean,
@@ -1607,7 +1709,7 @@ fun MicarParkingMapCard(
     Box(modifier = modifier.clip(PanelShape).background(c.surface2)) {
         when {
             !mapEnabled -> ParkingMapMessage("地图已在设置中关闭")
-            point == null -> ParkingMapMessage("暂无停车位置")
+            point == null -> ParkingMapMessage("暂无实时位置")
             else -> {
                 ParkingPreviewMap(point, Modifier.matchParentSize())
                 Box(
@@ -1630,11 +1732,26 @@ fun MicarParkingMapCard(
                 .background(c.surface.copy(alpha = 0.86f))
                 .padding(horizontal = 6.dp, vertical = 2.dp)
         )
+        if (subtitle.isNotBlank()) {
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = c.text2,
+                maxLines = 1,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(6.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(c.surface.copy(alpha = 0.86f))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            )
+        }
     }
     if (fullscreen && point != null && mapEnabled) {
         MicarParkingMapDialog(
             point = point,
             markerLabel = markerLabel,
+            subtitle = subtitle,
             mapProvider = mapProvider,
             amapKey = amapKey,
             amapPrivacyAgreed = amapPrivacyAgreed,
@@ -1747,6 +1864,7 @@ private fun newParkingMarker(map: OsmMapView, point: TrackPoint): Marker {
 fun MicarParkingMapDialog(
     point: TrackPoint,
     markerLabel: String,
+    subtitle: String = "",
     mapProvider: String,
     amapKey: String,
     amapPrivacyAgreed: Boolean,
@@ -1801,6 +1919,21 @@ fun MicarParkingMapDialog(
                 onToggleFullscreen = onDismiss,
                 modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
             )
+            if (subtitle.isNotBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = c.text2,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .systemBarsPadding()
+                        .padding(12.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(c.surface.copy(alpha = 0.86f))
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+            }
             markerInfo?.let { info ->
                 MapMarkerBubble(
                     text = info,

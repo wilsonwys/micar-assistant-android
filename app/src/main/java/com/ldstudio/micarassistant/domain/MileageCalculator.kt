@@ -44,6 +44,7 @@ object DataParsers {
         val cs = obj.obj("commonStats")
         val es = obj.obj("energyStats")
         val ds = obj.obj("dayStats")
+        val ns = obj.obj("noaStats")
         val month = obj.str("month") ?: ""
         val days = ds?.arr("dayMileages")?.mapNotNull { e ->
             val d = e as? JsonObject ?: return@mapNotNull null
@@ -58,7 +59,18 @@ object DataParsers {
             bestEnergyConsumption = es?.num("bestEnergyConsumption"),
             totalEnergyConsumption = es?.num("totalEnergyConsumption"),
             maxTripMileage = ds?.num("maxTripMileage"),
-            dayMileages = days
+            dayMileages = days,
+            maxTripDurationSec = ds?.num("maxTripDuration"),
+            adMileageMeters = ns?.num("adMileage"),
+            hnoaMileageMeters = ns?.num("hnoaMileage"),
+            cnoaMileageMeters = ns?.num("cnoaMileage"),
+            basicPilotMileageMeters = ns?.num("basicPilotMileage"),
+            apaCnt = ns?.num("apaCnt")?.toInt(),
+            avpCnt = ns?.num("avpCnt")?.toInt(),
+            drivingEnergyPercent = es?.num("drivingEnergyPercent"),
+            tempCtrlEnergyPercent = es?.num("tempCtrlEnergyPercent"),
+            deviceEnergyPercent = es?.num("deviceEnergyPercent"),
+            otherEnergyPercent = es?.num("otherEnergyPercent")
         )
     }
 

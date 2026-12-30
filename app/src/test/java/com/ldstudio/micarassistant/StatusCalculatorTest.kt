@@ -1,6 +1,7 @@
 package com.ldstudio.micarassistant
 
 import com.ldstudio.micarassistant.core.Constants
+import com.ldstudio.micarassistant.domain.CoordTransform
 import com.ldstudio.micarassistant.domain.StatusCalculator
 import com.ldstudio.micarassistant.domain.StatusInfo
 import kotlinx.serialization.json.JsonNull
@@ -10,6 +11,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -170,5 +172,55 @@ class StatusCalculatorTest {
         val s = StatusCalculator.parse(null)
         assertFalse(s.hasData)
         assertEquals("—", s.gearText)
+    }
+
+    @Test
+    fun parsesRealtimeGpsInGcj02AndUsesGpsTimestamp() {
+        val gpsTs = 1766579999000L
+        val raw = buildJsonObject {
+            put("iids", buildJsonArray {
+                add(iid("4.4.1", 80, 1766581200000L))
+                add(iid("13.1.8", 2, gpsTs))
+                add(iid("13.1.9", "117.284628", gpsTs))
+                add(iid("13.1.10", "31.707046", gpsTs))
+            })
+        }
+        val s = StatusCalculator.parse(raw)
+        assertEquals(2, s.gpsType)
+        assertEquals(31.707046, s.vehicleLat!!, 1e-6)
+        assertEquals(117.284628, s.vehicleLng!!, 1e-6)
+        assertEquals(gpsTs, s.gpsTime)
+        assertEquals(1766581200000L, s.timestamp)
+    }
+
+    @Test
+    fun convertsWgs84RealtimeGpsToGcj02() {
+        val raw = buildJsonObject {
+            put("iids", buildJsonArray {
+                add(iid("13.1.8", 0))
+                add(iid("13.1.9", "117.279128"))
+                add(iid("13.1.10", "31.709023"))
+            })
+        }
+        val s = StatusCalculator.parse(raw)
+        val expected = CoordTransform.wgs84ToGcj02(31.709023, 117.279128)
+        assertEquals(expected.first, s.vehicleLat!!, 1e-6)
+        assertEquals(expected.second, s.vehicleLng!!, 1e-6)
+    }
+
+    @Test
+    fun filtersInvalidRealtimeGps() {
+        fun parse(lng: String, lat: String, type: Int = 2) = StatusCalculator.parse(buildJsonObject {
+            put("iids", buildJsonArray {
+                add(iid("13.1.8", type))
+                add(iid("13.1.9", lng))
+                add(iid("13.1.10", lat))
+            })
+        })
+        assertNull(parse("0", "0").vehicleLat)
+        assertNull(parse("null", "31.7").vehicleLat)
+        assertNull(parse("117.2", "91.0").vehicleLat)
+        assertNull(parse("181.0", "31.7").vehicleLat)
+        assertNull(parse("", "31.7").vehicleLat)
     }
 }

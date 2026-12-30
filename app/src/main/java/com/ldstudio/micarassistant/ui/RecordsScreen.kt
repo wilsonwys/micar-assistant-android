@@ -11,14 +11,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,7 +40,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ldstudio.micarassistant.core.Sources
+import com.ldstudio.micarassistant.core.TimeUtil
 import com.ldstudio.micarassistant.data.local.RawRecordEntity
+import com.ldstudio.micarassistant.domain.IidProbe
+import com.ldstudio.micarassistant.domain.IidProbeItem
 import com.ldstudio.micarassistant.ui.components.EmptyBox
 import com.ldstudio.micarassistant.ui.components.ErrorBanner
 import com.ldstudio.micarassistant.ui.components.FilterChipButton
@@ -80,6 +86,13 @@ fun RecordsScreen(state: AppUiState, vm: MainViewModel) {
             color = c.muted,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp)
         )
+        if (state.recordSource == Sources.STATUS || state.recordSource.isBlank()) {
+            IidProbePanel(
+                state = state,
+                vm = vm,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+            )
+        }
         if (state.recordsLoading && state.records.isEmpty()) {
             LoadingBox("正在读取原始记录…")
         } else if (state.records.isEmpty()) {
@@ -212,6 +225,175 @@ private fun RawRecordCard(rec: RawRecordEntity, expanded: Boolean, privacyMode: 
                 )
             }
         }
+    }
+}
+
+/** refreshResults 的 iid 探测面板：构造范围请求未知 iid，仅展示不落库 */
+@Composable
+private fun IidProbePanel(state: AppUiState, vm: MainViewModel, modifier: Modifier = Modifier) {
+    val c = LocalMicarColors.current
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    var expanded by remember { mutableStateOf(false) }
+    var input by remember { mutableStateOf("13.1.8-13.1.10") }
+    val probe = state.iidProbe
+    MicarCard(modifier = modifier.fillMaxWidth(), padding = 12.dp) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { expanded = !expanded },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "iid 探测",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = c.accent
+                )
+                Text(
+                    text = "refreshResults 只返回请求的 iid；可构造范围探测未接入的字段",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.muted
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = if (expanded) "收起" else "展开",
+                style = MaterialTheme.typography.labelSmall,
+                color = c.accent,
+                maxLines = 1
+            )
+        }
+        if (!expanded) return@MicarCard
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = input,
+            onValueChange = { input = it },
+            label = { Text("iid 或范围") },
+            placeholder = { Text("例如 13.1.8-13.1.10，多个用逗号分隔") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            IidProbe.PRESETS.forEach { (name, expr) ->
+                FilterChipButton(
+                    text = name,
+                    selected = input == expr,
+                    onClick = { input = expr }
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        SecondaryButton(
+            text = if (probe.loading) "探测中…" else "探测",
+            onClick = { vm.probeIids(input) },
+            enabled = !probe.loading,
+            modifier = Modifier.fillMaxWidth()
+        )
+        probe.error?.let { err ->
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = err,
+                style = MaterialTheme.typography.labelSmall,
+                color = c.danger
+            )
+        }
+        if (probe.requested.isNotEmpty() && probe.error == null) {
+            Spacer(Modifier.height(6.dp))
+            if (state.settings.privacyMode) {
+                Text(
+                    text = "隐私模式已开启，探测结果已隐藏；关闭顶栏眼睛按钮查看。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.muted
+                )
+            } else if (probe.items.isNotEmpty()) {
+                Text(
+                    text = "返回 ${probe.items.size}/${probe.requested.size} 项（未知且有值标为「新」）",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.muted
+                )
+                Spacer(Modifier.height(4.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 240.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    probe.items.forEach { item -> IidProbeRow(item) }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "复制结果 JSON",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.accent,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(c.accentSoft)
+                        .clickable {
+                            clipboard.setText(AnnotatedString(probe.rawJson))
+                            Toast.makeText(context, "已复制探测结果 JSON", Toast.LENGTH_SHORT).show()
+                        }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            } else if (!probe.loading) {
+                Text(
+                    text = "接口未返回任何 iid（可能不存在、无权限或参数无效）",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.muted
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun IidProbeRow(item: IidProbeItem) {
+    val c = LocalMicarColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = item.iid,
+            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+            color = if (item.known) c.text2 else c.accent,
+            maxLines = 1,
+            modifier = Modifier.width(70.dp)
+        )
+        Text(
+            text = item.value,
+            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+            color = if (item.hasValue) c.text else c.muted,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (!item.known) {
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = if (item.hasValue) "新" else "未知",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (item.hasValue) c.warn else c.muted,
+                maxLines = 1
+            )
+        }
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = item.timestamp?.let { TimeUtil.hourMinute(it) } ?: "",
+            style = MaterialTheme.typography.labelSmall,
+            color = c.muted,
+            maxLines = 1
+        )
     }
 }
 

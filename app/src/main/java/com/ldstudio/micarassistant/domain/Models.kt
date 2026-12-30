@@ -44,6 +44,12 @@ data class StatusInfo(
     val remoteStart: Int? = null,
     val lastRemoteStart: Long? = null,
     val timestamp: Long? = null,
+    /** 车辆实时位置（GCJ-02，已按 13.1.8 坐标系类型转换），来自 iid 13.1.9/13.1.10 */
+    val vehicleLat: Double? = null,
+    val vehicleLng: Double? = null,
+    val gpsType: Int? = null,
+    /** 定位自身的时间戳（13.1.9/13.1.10 的 timestamp，可能早于车况快照时间） */
+    val gpsTime: Long? = null,
     val hasData: Boolean = false
 ) {
     val gearText: String
@@ -67,7 +73,23 @@ data class MonthStats(
     val bestEnergyConsumption: Double? = null,
     val totalEnergyConsumption: Double? = null,
     val maxTripMileage: Double? = null,
-    val dayMileages: List<DayMileage> = emptyList()
+    val dayMileages: List<DayMileage> = emptyList(),
+    /** 单次最长驾驶时长（秒） */
+    val maxTripDurationSec: Double? = null,
+    /** 辅助驾驶里程（米） */
+    val adMileageMeters: Double? = null,
+    /** 高速 NOA / 城市 NOA / 基础辅助驾驶里程（米） */
+    val hnoaMileageMeters: Double? = null,
+    val cnoaMileageMeters: Double? = null,
+    val basicPilotMileageMeters: Double? = null,
+    /** 自动泊车 / 代客泊车次数 */
+    val apaCnt: Int? = null,
+    val avpCnt: Int? = null,
+    /** 能耗构成占比（%） */
+    val drivingEnergyPercent: Double? = null,
+    val tempCtrlEnergyPercent: Double? = null,
+    val deviceEnergyPercent: Double? = null,
+    val otherEnergyPercent: Double? = null
 )
 
 data class ChargeRecord(
@@ -192,6 +214,8 @@ data class DashboardData(
     val trips: List<TripSummary> = emptyList(),
     val parking: String = "",
     val parkingPosition: ParkingPosition? = null,
+    /** 最近一条行程详情里的驾驶评分平均分（0-100） */
+    val lastTripScore: Double? = null,
     val mileage: MileageData = MileageData(),
     val counts: List<Pair<String, Int>> = emptyList(),
     val cursor: com.ldstudio.micarassistant.data.sync.SyncCursor = com.ldstudio.micarassistant.data.sync.SyncCursor()
@@ -201,6 +225,7 @@ data class DataPageSummary(
     val totalMileage: Double? = null,
     val carBindDays: Double? = null,
     val avgEnergyConsumption: Double? = null,
+    val bestEnergyConsumption: Double? = null,
     val energyTitle: String = "",
     val energyRank: String = "",
     val adMileagePercent: String = "",

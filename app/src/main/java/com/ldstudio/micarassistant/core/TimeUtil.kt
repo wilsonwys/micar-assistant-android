@@ -93,6 +93,11 @@ object TimeUtil {
         return ""
     }
 
+    fun hourMinute(ms: Long?): String {
+        if (ms == null) return "—"
+        return Instant.ofEpochMilli(ms).atZone(zone).format(hmFmt)
+    }
+
     fun hourMinute(value: String?): String {
         if (value.isNullOrBlank()) return "—"
         val s = value.trim()

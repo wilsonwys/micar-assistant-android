@@ -13,13 +13,16 @@ import com.ldstudio.micarassistant.core.BackupArchive
 import com.ldstudio.micarassistant.core.BackupFormatException
 import com.ldstudio.micarassistant.core.BackupPasswordRequiredException
 import com.ldstudio.micarassistant.core.BackupWrongPasswordException
+import com.ldstudio.micarassistant.core.Constants
 import com.ldstudio.micarassistant.core.CrashStore
 import com.ldstudio.micarassistant.core.DebugArchive
 import com.ldstudio.micarassistant.core.DebugShare
 import com.ldstudio.micarassistant.core.Diag
 import com.ldstudio.micarassistant.core.DiagLogFiles
 import com.ldstudio.micarassistant.core.Sources
+import com.ldstudio.micarassistant.core.TimeUtil
 import com.ldstudio.micarassistant.core.arr
+import com.ldstudio.micarassistant.core.long
 import com.ldstudio.micarassistant.core.obj
 import com.ldstudio.micarassistant.core.str
 import com.ldstudio.micarassistant.core.QrImageSaver
@@ -37,6 +40,9 @@ import com.ldstudio.micarassistant.data.sync.shouldSyncOnLaunch
 import com.ldstudio.micarassistant.domain.ChargingData
 import com.ldstudio.micarassistant.domain.DashboardData
 import com.ldstudio.micarassistant.domain.EfficiencyData
+import com.ldstudio.micarassistant.domain.IidProbe
+import com.ldstudio.micarassistant.domain.IidProbeItem
+import com.ldstudio.micarassistant.domain.IidProbeState
 import com.ldstudio.micarassistant.domain.LayoutConfig
 import com.ldstudio.micarassistant.domain.LayoutOps
 import com.ldstudio.micarassistant.domain.StatusInfo
@@ -88,6 +94,8 @@ data class AppUiState(
     val recordSource: String = "",
     val recordTotal: Int = 0,
     val recordsLoading: Boolean = false,
+    /** 原始记录页的 iid 探测状态 */
+    val iidProbe: IidProbeState = IidProbeState(),
     val qr: QrState = QrState(),
     val globalError: String? = null,
     val busyMessage: String? = null,
@@ -740,6 +748,62 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _state.update { it.copy(records = rows, recordTotal = total, recordsLoading = false) }
             }.onFailure { e ->
                 _state.update { it.copy(recordsLoading = false, globalError = e.message) }
+            }
+        }
+    }
+
+    /** 探测 refreshResults 的未知 iid：按表达式解析后请求，只展示结果不写入本地记录 */
+    fun probeIids(expression: String) {
+        val iids = IidProbe.parse(expression)
+        if (iids.isEmpty()) {
+            _state.update {
+                it.copy(
+                    iidProbe = IidProbeState(
+                        expression = expression,
+                        error = "请输入有效的 iid 或范围，例如 13.1.8-13.1.10"
+                    )
+                )
+            }
+            return
+        }
+        if (_state.value.iidProbe.loading) return
+        _state.update {
+            it.copy(iidProbe = IidProbeState(loading = true, expression = expression, requested = iids))
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val auth = credentials.load() ?: throw IllegalStateException("尚未登录，请先扫码登录")
+                val vid = _state.value.dashboard?.vehicle?.vid?.takeIf { it.isNotBlank() }
+                    ?: runCatching { syncEngine.loadCursor()?.vid }.getOrNull().orEmpty()
+                if (vid.isBlank()) throw IllegalStateException("未获取到车辆 vid，请先同步")
+                val resp = client.getRefreshResults(auth, vid, iids)
+                val data = resp.obj("data")
+                val items = data?.arr("iids")?.filterIsInstance<JsonObject>().orEmpty().mapNotNull { o ->
+                    val iid = o.str("iid") ?: return@mapNotNull null
+                    IidProbeItem(
+                        iid = iid,
+                        value = o.str("value") ?: "null",
+                        timestamp = o.long("timestamp")?.let { TimeUtil.parseTime(it) },
+                        known = Constants.REFRESH_IIDS.contains(iid)
+                    )
+                }
+                val raw = data?.toString() ?: resp.toString()
+                _state.update {
+                    it.copy(
+                        iidProbe = IidProbeState(
+                            expression = expression,
+                            requested = iids,
+                            items = items,
+                            rawJson = raw
+                        )
+                    )
+                }
+                Diag.log("PROBE", "iids=${iids.size} returned=${items.size}")
+            }.onFailure { e ->
+                Diag.error("PROBE", "iid 探测失败", e)
+                _state.update {
+                    it.copy(iidProbe = it.iidProbe.copy(loading = false, error = e.message ?: "探测失败"))
+                }
             }
         }
     }

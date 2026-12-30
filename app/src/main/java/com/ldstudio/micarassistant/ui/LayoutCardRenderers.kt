@@ -238,6 +238,26 @@ fun LayoutCardContent(
         "dash.ad_percent" -> InsightCard(
             title, env.state.dashboard?.let { fmtNum(env.insights.adPercent, 0) } ?: "—", "%", modifier
         )
+        "dash.apa_count" -> {
+            val months = env.state.dashboard?.months.orEmpty()
+            val has = months.any { it.apaCnt != null }
+            InfoCard(
+                title,
+                if (has) months.sumOf { it.apaCnt ?: 0 }.toString() else "—",
+                unit = "次",
+                modifier = modifier.fillMaxWidth()
+            )
+        }
+        "dash.avp_count" -> {
+            val months = env.state.dashboard?.months.orEmpty()
+            val has = months.any { it.avpCnt != null }
+            InfoCard(
+                title,
+                if (has) months.sumOf { it.avpCnt ?: 0 }.toString() else "—",
+                unit = "次",
+                modifier = modifier.fillMaxWidth()
+            )
+        }
         // ---------- 充电：由充电记录派生 ----------
         "dash.today_charge_energy" -> InsightCard(
             title, env.state.dashboard?.let { fmtNum(env.insights.todayChargeEnergy, 1) } ?: "—", "kWh", modifier
@@ -282,6 +302,26 @@ fun LayoutCardContent(
         "dash.month_max_trip" -> InsightCard(
             title, env.state.dashboard?.let { fmtNum(env.insights.monthMaxTrip, 1) } ?: "—", "km", modifier
         )
+        "dash.month_drive_energy_pct" -> {
+            val month = currentMonth(env)
+            InfoCard(
+                title,
+                month?.drivingEnergyPercent?.let { fmtNum(it, 0) } ?: "—",
+                unit = "%",
+                tone = InfoTone.Data,
+                modifier = modifier.fillMaxWidth()
+            )
+        }
+        "dash.month_climate_energy_pct" -> {
+            val month = currentMonth(env)
+            InfoCard(
+                title,
+                month?.tempCtrlEnergyPercent?.let { fmtNum(it, 0) } ?: "—",
+                unit = "%",
+                tone = InfoTone.Data,
+                modifier = modifier.fillMaxWidth()
+            )
+        }
         // ---------- 总览：车辆信息 ----------
         "dash.vehicle_name" -> {
             val d = env.state.dashboard
@@ -310,6 +350,20 @@ fun LayoutCardContent(
             val dailyKm = if (totalMileage != null && bindDays != null) totalMileage / bindDays else null
             InfoCard(title, dailyKm?.let { fmtNum(it, 1) } ?: "—", unit = "km", tone = InfoTone.Data, modifier = modifier.fillMaxWidth())
         }
+        "dash.bind_days" -> {
+            val days = env.state.dashboard?.summary?.carBindDays
+            InfoCard(title, days?.let { fmtNum(it, 0) } ?: "—", unit = "天", modifier = modifier.fillMaxWidth())
+        }
+        "dash.best_energy" -> {
+            val d = env.state.dashboard
+            val best = d?.summary?.bestEnergyConsumption
+                ?: d?.months?.mapNotNull { it.bestEnergyConsumption }?.minOrNull()
+            InfoCard(title, best?.let { fmtNum(it, 1) } ?: "—", unit = "kWh/100km", tone = InfoTone.Data, modifier = modifier.fillMaxWidth())
+        }
+        "dash.last_trip_score" -> {
+            val score = env.state.dashboard?.lastTripScore
+            InfoCard(title, score?.let { fmtNum(it, 0) } ?: "—", unit = "分", tone = InfoTone.Data, modifier = modifier.fillMaxWidth())
+        }
         "dash.parking" -> {
             val d = env.state.dashboard
             val parkingText = when {
@@ -337,8 +391,10 @@ fun LayoutCardContent(
                 else -> "停车位置：$address"
             }
             val settings = env.state.settings
+            val subtitle = parking?.time?.let { "位置更新于 " + TimeUtil.hourMinute(it) }.orEmpty()
             MicarParkingMapCard(
                 title = title,
+                subtitle = subtitle,
                 point = point,
                 markerLabel = markerLabel,
                 mapEnabled = settings.mapEnabled,
@@ -564,6 +620,11 @@ private fun statusSpec(key: String, st: StatusInfo?): StatusSpec {
         "status.scheduled_end" -> StatusSpec(st.scheduledEnd ?: "—")
         else -> StatusSpec("—")
     }
+}
+
+private fun currentMonth(env: LayoutCardEnv): MonthStats? {
+    val key = TimeUtil.todayCst().take(7).replace("-", "")
+    return env.state.dashboard?.months?.firstOrNull { it.month == key }
 }
 
 @Composable

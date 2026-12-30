@@ -144,6 +144,7 @@ class DataRepository(
             totalMileage = stat?.num("totalMileage"),
             carBindDays = stat?.num("carBindDays"),
             avgEnergyConsumption = energy?.num("avyEnergyConsumption") ?: energy?.num("avgEnergyConsumption"),
+            bestEnergyConsumption = energy?.num("bestEnergyConsumption"),
             energyTitle = energy?.str("title") ?: "",
             energyRank = energy?.str("rank") ?: "",
             adMileagePercent = noa?.str("adMileagePercent") ?: "",
@@ -151,7 +152,16 @@ class DataRepository(
         )
         val parkingRow = rawDao.bySource(Sources.PARKING, 1).firstOrNull()
         val parking = parkingRow?.let { parseObj(it.rawJson)?.str("parkingSpotNumber") } ?: ""
-        val parkingPosition = resolveParkingPosition(trips.firstOrNull())
+        // 停车位置使用 refreshResults 的实时位置（iid 13.1.8/13.1.9/13.1.10），不再依赖行程结束位置
+        val parkingPosition = status.toParkingPosition()
+        val latestDetail = trips.firstOrNull()?.tripId?.takeIf { it.isNotBlank() }
+            ?.let { rawDao.byKey(Sources.TRIP_DETAIL, it) }
+            ?.let { parseObj(it.rawJson) }
+            ?.let { DataParsers.parseTripDetail(it) }
+        val lastTripScore = latestDetail?.drivingPerformance
+            ?.mapNotNull { it.score.toDoubleOrNull() }
+            ?.takeIf { it.isNotEmpty() }
+            ?.average()
         val totalMileage = status.totalMileage ?: summary.totalMileage
         val mileage = MileageCalculator.compute(months, totalMileage)
 
@@ -164,48 +174,18 @@ class DataRepository(
             trips = trips,
             parking = parking,
             parkingPosition = parkingPosition,
+            lastTripScore = lastTripScore,
             mileage = mileage,
             counts = counts,
             cursor = cursor
         )
     }
 
-    /**
-     * 当前停车位置：最近一次行程的终点坐标。优先取行程详情中的终点经纬度（WGS-84，转为 GCJ-02），
-     * 缺失时回退到该行程轨迹的最后一个点（已是 GCJ-02）；仅使用最近一条行程，避免详情未同步时误用更早的位置。
-     */
-    private suspend fun resolveParkingPosition(latestTrip: TripSummary?): ParkingPosition? {
-        val tripId = latestTrip?.tripId?.takeIf { it.isNotBlank() } ?: return null
-        val detailObj = rawDao.byKey(Sources.TRIP_DETAIL, tripId)?.let { parseObj(it.rawJson) }
-        val detail = detailObj?.let { DataParsers.parseTripDetail(it) }
-        var lat: Double? = null
-        var lng: Double? = null
-        val detailLat = detail?.endLat
-        val detailLng = detail?.endLng
-        if (detailLat != null && detailLng != null) {
-            // 行程详情经纬度为 WGS-84，需转换为高德底图使用的 GCJ-02，否则与轨迹和实际位置偏差约 500m
-            val gcj = CoordTransform.wgs84ToGcj02(detailLat, detailLng)
-            lat = gcj.first
-            lng = gcj.second
-        } else {
-            // 轨迹点本身已是 GCJ-02，直接使用
-            val trackObj = rawDao.byKey(Sources.TRIP_TRACK, tripId)?.let { parseObj(it.rawJson) }
-            val last = trackObj?.let { DataParsers.parseTrackPoints(it).lastOrNull() }
-            if (last != null) {
-                lat = last.lat
-                lng = last.lng
-            }
-        }
-        if (lat == null || lng == null) return null
-        if (!lat.isFinite() || !lng.isFinite()) return null
-        if (lat !in -90.0..90.0 || lng !in -180.0..180.0) return null
-        if (lat == 0.0 && lng == 0.0) return null
-        return ParkingPosition(
-            lat = lat,
-            lng = lng,
-            address = detail?.endLocation?.ifBlank { latestTrip.endLocation } ?: latestTrip.endLocation,
-            time = detail?.endTime ?: latestTrip.tripEndTime
-        )
+    /** 实时位置转停车位置：坐标为 GCJ-02，时间取 GPS iid 自身的时间戳；无有效定位时返回 null（不回退行程终点） */
+    private fun StatusInfo.toParkingPosition(): ParkingPosition? {
+        val lat = vehicleLat ?: return null
+        val lng = vehicleLng ?: return null
+        return ParkingPosition(lat = lat, lng = lng, address = "", time = gpsTime)
     }
 
     suspend fun loadTripsData(): TripsData {

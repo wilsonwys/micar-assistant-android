@@ -699,11 +699,15 @@ class XiaomiClient(
         "/datasync/widget/parking-spot/query", buildJsonObject { put("vid", vid) }, auth
     )
 
-    suspend fun getRefreshResults(auth: XiaomiAuth, vid: String): JsonObject = apiCall(
+    suspend fun getRefreshResults(
+        auth: XiaomiAuth,
+        vid: String,
+        iids: List<String> = Constants.REFRESH_IIDS
+    ): JsonObject = apiCall(
         "/clientbusiness/IcccCarControlService/refreshResults",
         buildJsonObject {
             put("vid", vid)
-            put("iids", buildJsonArray { Constants.REFRESH_IIDS.forEach { add(JsonPrimitive(it)) } })
+            put("iids", buildJsonArray { iids.forEach { add(JsonPrimitive(it)) } })
         },
         auth
     )
