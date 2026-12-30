@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.55",
-            commit = "PENDING",
+            commit = "ad9570d",
             date = "2026-12-30",
             changes = listOf(
                 "修复深色模式地图瓦片分辨率与缩放异常：移除解码期逐像素重着色，改回绘制时颜色矩阵滤镜，不改动位图本身与瓦片缓存，恢复清晰的瓦片与正常的放大缩小",
