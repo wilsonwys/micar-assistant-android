@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.ldstudio.micarassistant.KeepAliveService
 import com.ldstudio.micarassistant.MicarApp
 import com.ldstudio.micarassistant.core.ApiTrace
 import com.ldstudio.micarassistant.core.AppIconManager
@@ -21,6 +22,7 @@ import com.ldstudio.micarassistant.core.Diag
 import com.ldstudio.micarassistant.core.DiagLogFiles
 import com.ldstudio.micarassistant.core.Sources
 import com.ldstudio.micarassistant.core.TimeUtil
+import com.ldstudio.micarassistant.core.VehicleNotifications
 import com.ldstudio.micarassistant.core.arr
 import com.ldstudio.micarassistant.core.long
 import com.ldstudio.micarassistant.core.obj
@@ -30,6 +32,7 @@ import com.ldstudio.micarassistant.data.auth.QrState
 import com.ldstudio.micarassistant.data.local.RawRecordEntity
 import com.ldstudio.micarassistant.data.remote.AuthExpiredException
 import com.ldstudio.micarassistant.data.remote.NotBoundException
+import com.ldstudio.micarassistant.data.realtime.RealtimeUiState
 import com.ldstudio.micarassistant.data.remote.XiaomiAuth
 import com.ldstudio.micarassistant.data.settings.UserSettings
 import com.ldstudio.micarassistant.data.settings.pickLastUsedDeviceId
@@ -37,6 +40,7 @@ import com.ldstudio.micarassistant.data.settings.pickPreferredDeviceId
 import com.ldstudio.micarassistant.data.sync.SyncScheduler
 import com.ldstudio.micarassistant.data.sync.SyncUiState
 import com.ldstudio.micarassistant.data.sync.shouldSyncOnLaunch
+import com.ldstudio.micarassistant.domain.AlertCategory
 import com.ldstudio.micarassistant.domain.ChargingData
 import com.ldstudio.micarassistant.domain.DashboardData
 import com.ldstudio.micarassistant.domain.EfficiencyData
@@ -45,6 +49,7 @@ import com.ldstudio.micarassistant.domain.IidProbeItem
 import com.ldstudio.micarassistant.domain.IidProbeState
 import com.ldstudio.micarassistant.domain.LayoutConfig
 import com.ldstudio.micarassistant.domain.LayoutOps
+import com.ldstudio.micarassistant.domain.RealtimePolicy
 import com.ldstudio.micarassistant.domain.StatusInfo
 import com.ldstudio.micarassistant.domain.TariffConfig
 import com.ldstudio.micarassistant.domain.TripDetailData
@@ -60,6 +65,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -76,6 +83,8 @@ data class AppUiState(
     val settingsLoaded: Boolean = false,
     val settings: UserSettings = UserSettings(),
     val syncState: SyncUiState = SyncUiState(),
+    /** 实时状态轮询的最近结果、周期与错误信息 */
+    val realtime: RealtimeUiState = RealtimeUiState(),
     val dashboard: DashboardData? = null,
     val dashboardLoading: Boolean = false,
     val status: StatusInfo? = null,
@@ -135,6 +144,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             qrSession.state.collect { q ->
                 _state.update { it.copy(qr = q) }
             }
+        }
+        // 实时轮询结果：立即更新车况与总览卡片，无需等待全量同步
+        viewModelScope.launch {
+            container.realtimePoller.state.collect { rt ->
+                _state.update { s ->
+                    val st = rt.status
+                    if (st == null) {
+                        s.copy(realtime = rt)
+                    } else {
+                        s.copy(
+                            realtime = rt,
+                            status = st,
+                            dashboard = s.dashboard?.copy(
+                                status = st,
+                                parkingPosition = repo.parkingPositionOf(st) ?: s.dashboard.parkingPosition
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        // 后台保活开关：仅在已登录时启动前台服务；退出登录时由 logout 停止
+        viewModelScope.launch {
+            settingsRepo.settings
+                .map { it.keepAliveEnabled }
+                .distinctUntilChanged()
+                .collectLatest { enabled ->
+                    val bound = runCatching { syncEngine.hasAuth() }.getOrDefault(false)
+                    KeepAliveService.sync(getApplication(), enabled && bound)
+                }
         }
         viewModelScope.launch {
             var prevCompleted = false
@@ -410,6 +449,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             qrSession.clear()
             _state.update { it.copy(bound = true, qr = QrState(), globalError = null) }
             toast(if (explicitId.isNotBlank()) "已按所选设备绑定，开始同步" else "已沿用上次设备绑定，开始同步")
+            if (runCatching { settingsRepo.current().keepAliveEnabled }.getOrDefault(false)) {
+                KeepAliveService.start(getApplication())
+            }
             loadDashboardInternal()
             loadStatusInternal()
             syncNow()
@@ -636,6 +678,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun logout() {
         qrSession.clear()
         credentials.clear()
+        KeepAliveService.stop(getApplication())
+        container.realtimePoller.onDisabled()
         // 退出登录只清除凭据，本地历史数据仍可离线查看；无本地数据时回到登录页
         _state.update { it.copy(bound = false, qr = QrState(), globalError = null) }
     }
@@ -652,7 +696,66 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setAmapPrivacyAgreed(v: Boolean) = launchIo { settingsRepo.setAmapPrivacyAgreed(v) }
     fun setReplayEnabled(v: Boolean) = launchIo { settingsRepo.setReplayEnabled(v) }
     fun setAutoSyncEnabled(v: Boolean) = launchIo { settingsRepo.setAutoSyncEnabled(v) }
-    fun setSyncIntervalMinutes(v: Long) = launchIo { settingsRepo.setSyncIntervalMinutes(v) }
+    fun setSyncIntervalMinutes(v: Long) = launchIo {
+        val normalized = RealtimePolicy.normalizeSyncIntervalMinutes(v)
+        settingsRepo.setSyncIntervalMinutes(normalized)
+        toast("自动同步间隔已设为 ${formatSyncInterval(normalized)}")
+    }
+
+    fun setRealtimeEnabled(v: Boolean) {
+        launchIo {
+            settingsRepo.setRealtimeEnabled(v)
+            if (!v) container.realtimePoller.onDisabled()
+            toast(if (v) "已开启实时状态轮询" else "已关闭实时状态轮询")
+        }
+    }
+
+    fun setRealtimeIntervalSeconds(v: Long) {
+        launchIo {
+            val normalized = RealtimePolicy.normalizeIntervalSeconds(v)
+            settingsRepo.setRealtimeIntervalSeconds(normalized)
+            toast("实时刷新间隔已设为 ${formatRealtimeInterval(normalized)}")
+        }
+    }
+
+    fun setNotifyEnabled(v: Boolean) {
+        launchIo {
+            settingsRepo.setNotifyEnabled(v)
+            if (!v) container.realtimePoller.onNotificationsDisabled()
+            toast(if (v) "已开启车辆异常通知" else "已关闭车辆异常通知")
+        }
+    }
+
+    fun setNotifyCategory(category: AlertCategory, v: Boolean) {
+        launchIo {
+            when (category) {
+                AlertCategory.LOCK -> settingsRepo.setNotifyLock(v)
+                AlertCategory.DOOR -> settingsRepo.setNotifyDoor(v)
+                AlertCategory.WINDOW -> settingsRepo.setNotifyWindow(v)
+                AlertCategory.TIRE -> settingsRepo.setNotifyTire(v)
+            }
+            if (!v) VehicleNotifications.cancelAlert(getApplication(), category)
+        }
+    }
+
+    fun setKeepAliveEnabled(v: Boolean) {
+        launchIo {
+            settingsRepo.setKeepAliveEnabled(v)
+            toast(if (v) "已开启后台保活，建议同时允许忽略电池优化" else "已关闭后台保活")
+        }
+    }
+
+    private fun formatSyncInterval(minutes: Long): String = when {
+        minutes >= 60 && minutes % 60 == 0L -> "${minutes / 60} 小时"
+        minutes >= 60 -> "${minutes / 60} 小时 ${minutes % 60} 分钟"
+        else -> "$minutes 分钟"
+    }
+
+    private fun formatRealtimeInterval(seconds: Long): String = when {
+        seconds >= 3600 && seconds % 3600 == 0L -> "${seconds / 3600} 小时"
+        seconds >= 60 && seconds % 60 == 0L -> "${seconds / 60} 分钟"
+        else -> "$seconds 秒"
+    }
 
     /** 保存应用图标选择；写入完成后由界面切换 activity-alias 并重启应用 */
     suspend fun saveAppIcon(key: String) {

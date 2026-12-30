@@ -14,6 +14,7 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.ldstudio.micarassistant.MicarApp
 import com.ldstudio.micarassistant.core.Diag
+import com.ldstudio.micarassistant.domain.RealtimePolicy
 import com.ldstudio.micarassistant.data.remote.ApiBusinessException
 import com.ldstudio.micarassistant.data.remote.AuthExpiredException
 import com.ldstudio.micarassistant.data.remote.NotBoundException
@@ -105,7 +106,7 @@ internal fun shouldSyncOnLaunch(
 ): Boolean {
     if (!autoSyncEnabled) return false
     if (lastRun == null) return true
-    val interval = intervalMinutes.coerceIn(15L, 24L * 60L) * 60_000L
+    val interval = RealtimePolicy.normalizeSyncIntervalMinutes(intervalMinutes) * 60_000L
     return now - lastRun >= interval
 }
 
@@ -121,7 +122,7 @@ object SyncScheduler {
             wm.cancelUniqueWork(BACKFILL_WORK)
             return
         }
-        val interval = intervalMinutes.coerceIn(15L, 24L * 60L)
+        val interval = RealtimePolicy.normalizeSyncIntervalMinutes(intervalMinutes)
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()

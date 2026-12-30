@@ -72,9 +72,11 @@ class DataRepository(
         )
     }
 
+    suspend fun loadStatusRaw(): JsonObject? =
+        rawDao.bySource(Sources.STATUS, 1).firstOrNull()?.let { parseObj(it.rawJson) }
+
     suspend fun loadStatus(): StatusInfo {
-        val row = rawDao.bySource(Sources.STATUS, 1).firstOrNull() ?: return StatusInfo()
-        val obj = parseObj(row.rawJson) ?: return StatusInfo()
+        val obj = loadStatusRaw() ?: return StatusInfo()
         return StatusCalculator.parse(obj)
     }
 
@@ -153,7 +155,7 @@ class DataRepository(
         val parkingRow = rawDao.bySource(Sources.PARKING, 1).firstOrNull()
         val parking = parkingRow?.let { parseObj(it.rawJson)?.str("parkingSpotNumber") } ?: ""
         // 停车位置使用 refreshResults 的实时位置（iid 13.1.8/13.1.9/13.1.10），不再依赖行程结束位置
-        val parkingPosition = status.toParkingPosition()
+        val parkingPosition = parkingPositionOf(status)
         val latestDetail = trips.firstOrNull()?.tripId?.takeIf { it.isNotBlank() }
             ?.let { rawDao.byKey(Sources.TRIP_DETAIL, it) }
             ?.let { parseObj(it.rawJson) }
@@ -182,10 +184,10 @@ class DataRepository(
     }
 
     /** 实时位置转停车位置：坐标为 GCJ-02，时间取 GPS iid 自身的时间戳；无有效定位时返回 null（不回退行程终点） */
-    private fun StatusInfo.toParkingPosition(): ParkingPosition? {
-        val lat = vehicleLat ?: return null
-        val lng = vehicleLng ?: return null
-        return ParkingPosition(lat = lat, lng = lng, address = "", time = gpsTime)
+    fun parkingPositionOf(status: StatusInfo): ParkingPosition? {
+        val lat = status.vehicleLat ?: return null
+        val lng = status.vehicleLng ?: return null
+        return ParkingPosition(lat = lat, lng = lng, address = "", time = status.gpsTime)
     }
 
     suspend fun loadTripsData(): TripsData {

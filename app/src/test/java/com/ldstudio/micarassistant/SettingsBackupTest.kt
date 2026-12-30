@@ -31,6 +31,14 @@ class SettingsBackupTest {
             replayEnabled = false,
             autoSyncEnabled = false,
             syncIntervalMinutes = 180,
+            realtimeEnabled = false,
+            realtimeIntervalSeconds = 5,
+            notifyEnabled = true,
+            notifyLock = false,
+            notifyDoor = true,
+            notifyWindow = false,
+            notifyTire = true,
+            keepAliveEnabled = true,
             selectedVid = "vid-123",
             loginDeviceId = "device-1",
             loginEui = "eui-1",
@@ -72,6 +80,14 @@ class SettingsBackupTest {
                 "mapEnabled": "yes",
                 "mapProvider": "unknown",
                 "syncIntervalMinutes": -5,
+                "realtimeEnabled": "yes",
+                "realtimeIntervalSeconds": 0,
+                "notifyEnabled": "bad",
+                "notifyLock": "bad",
+                "notifyDoor": "bad",
+                "notifyWindow": "bad",
+                "notifyTire": "bad",
+                "keepAliveEnabled": "bad",
                 "tariff": [],
                 "actualFees": "bad",
                 "appIcon": "custom",
@@ -84,6 +100,11 @@ class SettingsBackupTest {
         assertEquals(true, decoded.mapEnabled)
         assertEquals("tiles", decoded.mapProvider)
         assertEquals(60L, decoded.syncIntervalMinutes)
+        assertEquals(fallback.realtimeEnabled, decoded.realtimeEnabled)
+        assertEquals(fallback.realtimeIntervalSeconds, decoded.realtimeIntervalSeconds)
+        assertEquals(fallback.notifyEnabled, decoded.notifyEnabled)
+        assertEquals(fallback.notifyLock, decoded.notifyLock)
+        assertEquals(fallback.keepAliveEnabled, decoded.keepAliveEnabled)
         assertEquals(fallback.tariff, decoded.tariff)
         assertEquals(fallback.actualFees, decoded.actualFees)
         assertEquals(AppIconManager.NEW, decoded.appIcon)

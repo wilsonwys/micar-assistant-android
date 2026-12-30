@@ -3,6 +3,7 @@ package com.ldstudio.micarassistant.data.settings
 import com.ldstudio.micarassistant.core.AppIconManager
 import com.ldstudio.micarassistant.domain.ChargeFeeCodec
 import com.ldstudio.micarassistant.domain.LayoutCodec
+import com.ldstudio.micarassistant.domain.RealtimePolicy
 import com.ldstudio.micarassistant.domain.TariffCodec
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
@@ -35,6 +36,14 @@ object SettingsBackup {
         put("replayEnabled", s.replayEnabled)
         put("autoSyncEnabled", s.autoSyncEnabled)
         put("syncIntervalMinutes", s.syncIntervalMinutes)
+        put("realtimeEnabled", s.realtimeEnabled)
+        put("realtimeIntervalSeconds", s.realtimeIntervalSeconds)
+        put("notifyEnabled", s.notifyEnabled)
+        put("notifyLock", s.notifyLock)
+        put("notifyDoor", s.notifyDoor)
+        put("notifyWindow", s.notifyWindow)
+        put("notifyTire", s.notifyTire)
+        put("keepAliveEnabled", s.keepAliveEnabled)
         put("selectedVid", s.selectedVid)
         put("loginDeviceId", s.loginDeviceId)
         put("loginEui", s.loginEui)
@@ -66,7 +75,17 @@ object SettingsBackup {
             amapPrivacyAgreed = o.bool("amapPrivacyAgreed") ?: fallback.amapPrivacyAgreed,
             replayEnabled = o.bool("replayEnabled") ?: fallback.replayEnabled,
             autoSyncEnabled = o.bool("autoSyncEnabled") ?: fallback.autoSyncEnabled,
-            syncIntervalMinutes = o.long("syncIntervalMinutes")?.takeIf { it > 0 } ?: fallback.syncIntervalMinutes,
+            syncIntervalMinutes = o.long("syncIntervalMinutes")?.takeIf { it > 0 }
+                ?.let { RealtimePolicy.normalizeSyncIntervalMinutes(it) } ?: fallback.syncIntervalMinutes,
+            realtimeEnabled = o.bool("realtimeEnabled") ?: fallback.realtimeEnabled,
+            realtimeIntervalSeconds = o.long("realtimeIntervalSeconds")?.takeIf { it > 0 }
+                ?.let { RealtimePolicy.normalizeIntervalSeconds(it) } ?: fallback.realtimeIntervalSeconds,
+            notifyEnabled = o.bool("notifyEnabled") ?: fallback.notifyEnabled,
+            notifyLock = o.bool("notifyLock") ?: fallback.notifyLock,
+            notifyDoor = o.bool("notifyDoor") ?: fallback.notifyDoor,
+            notifyWindow = o.bool("notifyWindow") ?: fallback.notifyWindow,
+            notifyTire = o.bool("notifyTire") ?: fallback.notifyTire,
+            keepAliveEnabled = o.bool("keepAliveEnabled") ?: fallback.keepAliveEnabled,
             selectedVid = o.string("selectedVid") ?: fallback.selectedVid,
             loginDeviceId = o.string("loginDeviceId") ?: fallback.loginDeviceId,
             loginEui = o.string("loginEui") ?: fallback.loginEui,

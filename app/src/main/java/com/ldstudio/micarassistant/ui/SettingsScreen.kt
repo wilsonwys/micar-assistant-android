@@ -1,5 +1,6 @@
 package com.ldstudio.micarassistant.ui
 
+import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
@@ -40,6 +41,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,12 +65,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
 import com.ldstudio.micarassistant.R
 import com.ldstudio.micarassistant.core.AppInfo
+import com.ldstudio.micarassistant.core.KeepAliveSupport
 import com.ldstudio.micarassistant.core.Sources
 import com.ldstudio.micarassistant.core.SyncPhases
 import com.ldstudio.micarassistant.core.TimeUtil
+import com.ldstudio.micarassistant.domain.AlertCategory
+import com.ldstudio.micarassistant.domain.RealtimePolicy
 import com.ldstudio.micarassistant.ui.components.EmptyBox
 import com.ldstudio.micarassistant.ui.components.ErrorBanner
 import com.ldstudio.micarassistant.ui.components.FilterChipButton
@@ -84,6 +93,50 @@ import com.ldstudio.micarassistant.ui.components.SectionTitle
 import com.ldstudio.micarassistant.ui.theme.LocalMicarColors
 import java.security.MessageDigest
 import java.util.Locale
+
+
+@Composable
+private fun SettingsSwitchRow(
+    title: String,
+    desc: String,
+    checked: Boolean,
+    enabled: Boolean = true,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val c = LocalMicarColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                color = if (enabled) c.text else c.muted
+            )
+            NoteText(desc)
+        }
+        Switch(
+            checked = checked,
+            enabled = enabled,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = c.accentInk,
+                checkedTrackColor = c.accent,
+                uncheckedThumbColor = c.muted,
+                uncheckedTrackColor = c.surface3,
+                uncheckedBorderColor = c.border
+            )
+        )
+    }
+}
+
+private fun formatSyncInterval(minutes: Long): String = when {
+    minutes >= 60 && minutes % 60 == 0L -> "${minutes / 60} 小时"
+    minutes >= 60 -> "${minutes / 60} 小时 ${minutes % 60} 分钟"
+    else -> "$minutes 分钟"
+}
 
 @Composable
 fun SettingsScreen(
@@ -105,6 +158,36 @@ fun SettingsScreen(
     var showSourceCounts by remember { mutableStateOf(false) }
     var showDebug by remember { mutableStateOf(false) }
     var showManualConfig by remember { mutableStateOf(false) }
+    var customSyncInput by remember { mutableStateOf("") }
+    var customRealtimeInput by remember { mutableStateOf("") }
+    var notifGranted by remember { mutableStateOf(KeepAliveSupport.notificationsGranted(context)) }
+    var batteryIgnored by remember { mutableStateOf(KeepAliveSupport.isIgnoringBatteryOptimizations(context)) }
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        notifGranted = KeepAliveSupport.notificationsGranted(context)
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                notifGranted = KeepAliveSupport.notificationsGranted(context)
+                batteryIgnored = KeepAliveSupport.isIgnoringBatteryOptimizations(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    fun requestNotificationAccess() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            KeepAliveSupport.openNotificationSettings(context)
+        }
+    }
     var showExportPassword by remember { mutableStateOf(false) }
     var exportPassword by remember { mutableStateOf("") }
     var pendingExportPassword by remember { mutableStateOf<String?>(null) }
@@ -251,11 +334,16 @@ fun SettingsScreen(
                 )
             }
             Spacer(Modifier.height(8.dp))
+            Text("自动同步周期", style = MaterialTheme.typography.labelMedium, color = c.muted)
+            Spacer(Modifier.height(4.dp))
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScrollCompat(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                listOf(15L to "15 分钟", 30L to "30 分钟", 60L to "1 小时", 180L to "3 小时", 360L to "6 小时").forEach { (min, label) ->
+                listOf(
+                    15L to "15 分钟", 30L to "30 分钟", 60L to "1 小时", 120L to "2 小时",
+                    180L to "3 小时", 360L to "6 小时", 720L to "12 小时", 1440L to "24 小时"
+                ).forEach { (min, label) ->
                     FilterChipButton(
                         text = label,
                         selected = settings.syncIntervalMinutes == min,
@@ -263,6 +351,45 @@ fun SettingsScreen(
                     )
                 }
             }
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = customSyncInput,
+                    onValueChange = { customSyncInput = it.filter { ch -> ch.isDigit() }.take(5) },
+                    label = { Text("自定义分钟") },
+                    placeholder = { Text("15–1440", color = c.muted) },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = c.accent,
+                        unfocusedBorderColor = c.border,
+                        focusedTextColor = c.text,
+                        unfocusedTextColor = c.text,
+                        cursorColor = c.accent,
+                        focusedLabelColor = c.accent,
+                        unfocusedLabelColor = c.muted
+                    )
+                )
+                SecondaryButton(
+                    text = "应用",
+                    enabled = customSyncInput.isNotBlank(),
+                    onClick = {
+                        val v = customSyncInput.trim().toLongOrNull()
+                        if (v == null || v !in RealtimePolicy.SYNC_MIN_INTERVAL_MINUTES..RealtimePolicy.SYNC_MAX_INTERVAL_MINUTES) {
+                            vm.notify("请输入 ${RealtimePolicy.SYNC_MIN_INTERVAL_MINUTES}–${RealtimePolicy.SYNC_MAX_INTERVAL_MINUTES} 分钟")
+                        } else {
+                            vm.setSyncIntervalMinutes(v)
+                            customSyncInput = ""
+                        }
+                    }
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            NoteText("当前每 ${formatSyncInterval(settings.syncIntervalMinutes)} 全量同步；系统后台任务最低 15 分钟，最长 24 小时。")
             Spacer(Modifier.height(10.dp))
             PrimaryButton(
                 text = when {
@@ -352,6 +479,196 @@ fun SettingsScreen(
                     }
                 }
             }
+        }
+
+        // 实时状态
+        MicarCard(modifier = Modifier.fillMaxWidth()) {
+            SectionTitle("实时状态")
+            Spacer(Modifier.height(8.dp))
+            SettingsSwitchRow(
+                title = "实时状态轮询",
+                desc = "只请求电量、车速、档位、锁车、门窗、胎压与定位等高频 iid，不触发全量同步",
+                checked = settings.realtimeEnabled,
+                onCheckedChange = { vm.setRealtimeEnabled(it) }
+            )
+            Spacer(Modifier.height(8.dp))
+            Text("刷新间隔", style = MaterialTheme.typography.labelMedium, color = c.muted)
+            Spacer(Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScrollCompat(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(
+                    1L to "1 秒", 5L to "5 秒", 10L to "10 秒", 30L to "30 秒",
+                    60L to "1 分钟", 300L to "5 分钟", 600L to "10 分钟"
+                ).forEach { (sec, label) ->
+                    FilterChipButton(
+                        text = label,
+                        selected = settings.realtimeIntervalSeconds == sec,
+                        onClick = { vm.setRealtimeIntervalSeconds(sec) }
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = customRealtimeInput,
+                    onValueChange = { customRealtimeInput = it.filter { ch -> ch.isDigit() }.take(4) },
+                    label = { Text("自定义秒数") },
+                    placeholder = { Text("1–3600", color = c.muted) },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = c.accent,
+                        unfocusedBorderColor = c.border,
+                        focusedTextColor = c.text,
+                        unfocusedTextColor = c.text,
+                        cursorColor = c.accent,
+                        focusedLabelColor = c.accent,
+                        unfocusedLabelColor = c.muted
+                    )
+                )
+                SecondaryButton(
+                    text = "应用",
+                    enabled = customRealtimeInput.isNotBlank(),
+                    onClick = {
+                        val v = customRealtimeInput.trim().toLongOrNull()
+                        if (v == null || v !in RealtimePolicy.MIN_INTERVAL_SECONDS..RealtimePolicy.MAX_INTERVAL_SECONDS) {
+                            vm.notify("请输入 ${RealtimePolicy.MIN_INTERVAL_SECONDS}–${RealtimePolicy.MAX_INTERVAL_SECONDS} 秒")
+                        } else {
+                            vm.setRealtimeIntervalSeconds(v)
+                            customRealtimeInput = ""
+                        }
+                    }
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            InfoGrid(
+                listOf(
+                    InfoItem(
+                        "最近刷新",
+                        TimeUtil.formatDateTime(state.realtime.lastSuccessAt ?: state.status?.timestamp)
+                    ),
+                    InfoItem(
+                        "轮询状态",
+                        when {
+                            !settings.realtimeEnabled -> "已关闭"
+                            state.realtime.polling -> "刷新中…"
+                            !state.realtime.lastError.isNullOrBlank() -> "异常"
+                            state.realtime.lastSuccessAt != null -> "正常"
+                            else -> "等待刷新"
+                        }
+                    )
+                )
+            )
+            if (!state.realtime.lastError.isNullOrBlank()) {
+                Spacer(Modifier.height(8.dp))
+                ErrorBanner("实时刷新异常：${state.realtime.lastError}")
+            }
+            Spacer(Modifier.height(6.dp))
+            NoteText("最低 1 秒；频率越高越耗电与流量，遇接口限流会自动退避。检测到 D 档→P 档或充电口关闭时，会自动补拉行程/充电数据。")
+        }
+
+        // 异常提醒
+        MicarCard(modifier = Modifier.fillMaxWidth()) {
+            SectionTitle("车辆异常提醒")
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("通知权限", style = MaterialTheme.typography.titleMedium, color = c.text)
+                    NoteText(if (notifGranted) "已授予，可接收异常提醒" else "未授予，异常提醒不会显示")
+                }
+                SecondaryButton(
+                    text = if (notifGranted) "通知设置" else "授权通知",
+                    onClick = { requestNotificationAccess() }
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            SettingsSwitchRow(
+                title = "异常通知总开关",
+                desc = "未锁车、门舱/车窗未关、胎压异常时发送通知",
+                checked = settings.notifyEnabled,
+                onCheckedChange = { checked ->
+                    vm.setNotifyEnabled(checked)
+                    if (checked && !notifGranted) requestNotificationAccess()
+                }
+            )
+            Spacer(Modifier.height(4.dp))
+            SettingsSwitchRow(
+                title = "未锁车",
+                desc = "驻车解锁持续超过 5 分钟",
+                checked = settings.notifyLock,
+                enabled = settings.notifyEnabled,
+                onCheckedChange = { vm.setNotifyCategory(AlertCategory.LOCK, it) }
+            )
+            SettingsSwitchRow(
+                title = "车门/舱盖未关",
+                desc = "前备箱或后备箱打开超过 3 分钟",
+                checked = settings.notifyDoor,
+                enabled = settings.notifyEnabled,
+                onCheckedChange = { vm.setNotifyCategory(AlertCategory.DOOR, it) }
+            )
+            SettingsSwitchRow(
+                title = "车窗未关",
+                desc = "驻车车窗打开超过 5 分钟",
+                checked = settings.notifyWindow,
+                enabled = settings.notifyEnabled,
+                onCheckedChange = { vm.setNotifyCategory(AlertCategory.WINDOW, it) }
+            )
+            SettingsSwitchRow(
+                title = "胎压异常",
+                desc = "任一胎压低于 230 kPa 持续 10 秒",
+                checked = settings.notifyTire,
+                enabled = settings.notifyEnabled,
+                onCheckedChange = { vm.setNotifyCategory(AlertCategory.TIRE, it) }
+            )
+            Spacer(Modifier.height(4.dp))
+            NoteText("同一异常只在达到阈值时提醒一次，状态恢复后自动消失；关闭总开关或对应分类后不再提醒。")
+        }
+
+        // 后台保活
+        MicarCard(modifier = Modifier.fillMaxWidth()) {
+            SectionTitle("后台保活")
+            Spacer(Modifier.height(8.dp))
+            SettingsSwitchRow(
+                title = "后台保活",
+                desc = "使用前台服务常驻，保持实时轮询与异常提醒；会增加耗电",
+                checked = settings.keepAliveEnabled,
+                onCheckedChange = { checked ->
+                    vm.setKeepAliveEnabled(checked)
+                    if (checked && !notifGranted) requestNotificationAccess()
+                }
+            )
+            Spacer(Modifier.height(8.dp))
+            InfoGrid(
+                listOf(
+                    InfoItem("电池优化", if (batteryIgnored) "已忽略" else "未忽略"),
+                    InfoItem("通知权限", if (notifGranted) "已授予" else "未授予")
+                )
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SecondaryButton(
+                    text = "忽略电池优化",
+                    onClick = { KeepAliveSupport.requestIgnoreBatteryOptimization(context) },
+                    modifier = Modifier.weight(1f)
+                )
+                SecondaryButton(
+                    text = "自启动设置",
+                    onClick = { KeepAliveSupport.openAutoStartSettings(context) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            NoteText("各机型自启动/后台无限制入口不同，若无法跳转请到系统应用详情中手动允许；开启保活并允许自启动、忽略电池优化后，后台提醒更可靠。")
         }
 
         // 数据与隐私

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -136,7 +137,9 @@ fun KpiCard(
     showSub: Boolean = true,
     inlineSub: Boolean = false,
     compact: Boolean = false,
-    minHeight: Dp = 92.dp
+    minHeight: Dp = 92.dp,
+    /** 实时状态卡片标记：标题左侧显示绿色小圆点 */
+    live: Boolean = false
 ) {
     val c = LocalMicarColors.current
     val subVisible = showSub && sub.isNotBlank()
@@ -152,13 +155,28 @@ fun KpiCard(
             ),
         verticalArrangement = Arrangement.Top
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = c.muted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (live) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(c.ok)
+                )
+                Spacer(Modifier.width(4.dp))
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodySmall,
+                color = c.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+        }
         Spacer(Modifier.height(4.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -278,7 +296,9 @@ fun InfoCard(
     unit: String = "",
     tone: InfoTone = InfoTone.Normal,
     modifier: Modifier = Modifier,
-    maxLines: Int = 1
+    maxLines: Int = 1,
+    /** 实时状态卡片标记：标题左侧显示绿色小圆点 */
+    live: Boolean = false
 ) {
     val c = LocalMicarColors.current
     val valueColor = when (tone) {
@@ -297,13 +317,28 @@ fun InfoCard(
         verticalArrangement = Arrangement.Top
     ) {
         // 与 KpiCard 保持一致的标题字号与行间距（2 行 / 3 行卡片视觉节奏统一）
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = c.muted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (live) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(c.ok)
+                )
+                Spacer(Modifier.width(4.dp))
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodySmall,
+                color = c.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+        }
         Spacer(Modifier.height(4.dp))
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
@@ -329,7 +364,7 @@ fun InfoCard(
 }
 
 @Composable
-fun InfoGrid(items: List<InfoItem>, modifier: Modifier = Modifier) {
+fun InfoGrid(items: List<InfoItem>, modifier: Modifier = Modifier, live: Boolean = false) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items.chunked(2).forEach { row ->
             Row(
@@ -343,6 +378,7 @@ fun InfoGrid(items: List<InfoItem>, modifier: Modifier = Modifier) {
                         unit = item.unit,
                         tone = item.tone,
                         maxLines = item.maxLines,
+                        live = live,
                         modifier = (if (row.size == 1) Modifier.fillMaxWidth() else Modifier.weight(1f)).fillMaxHeight()
                     )
                 }

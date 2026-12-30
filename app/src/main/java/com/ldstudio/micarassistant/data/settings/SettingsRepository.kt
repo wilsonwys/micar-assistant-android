@@ -12,6 +12,7 @@ import com.ldstudio.micarassistant.core.AppIconManager
 import com.ldstudio.micarassistant.domain.ChargeFeeCodec
 import com.ldstudio.micarassistant.domain.LayoutCodec
 import com.ldstudio.micarassistant.domain.LayoutConfig
+import com.ldstudio.micarassistant.domain.RealtimePolicy
 import com.ldstudio.micarassistant.domain.TariffCodec
 import com.ldstudio.micarassistant.domain.TariffConfig
 import kotlinx.coroutines.flow.Flow
@@ -31,6 +32,17 @@ data class UserSettings(
     val replayEnabled: Boolean = true,
     val autoSyncEnabled: Boolean = true,
     val syncIntervalMinutes: Long = 60,
+    /** 实时状态轮询：只请求高频 iid 子集，周期可低至 1 秒 */
+    val realtimeEnabled: Boolean = true,
+    val realtimeIntervalSeconds: Long = 60,
+    /** 车辆异常通知：总开关与分类开关 */
+    val notifyEnabled: Boolean = true,
+    val notifyLock: Boolean = true,
+    val notifyDoor: Boolean = true,
+    val notifyWindow: Boolean = true,
+    val notifyTire: Boolean = true,
+    /** 后台保活前台服务开关 */
+    val keepAliveEnabled: Boolean = false,
     val selectedVid: String = "",
     /** 显式指定/手动配置的登录设备号：空 = 复用上次设备号（首次才自动生成） */
     val loginDeviceId: String = "",
@@ -80,6 +92,14 @@ class SettingsRepository(private val context: Context) {
         val replayEnabled = booleanPreferencesKey("replay_enabled")
         val autoSyncEnabled = booleanPreferencesKey("auto_sync_enabled")
         val syncIntervalMinutes = longPreferencesKey("sync_interval_minutes")
+        val realtimeEnabled = booleanPreferencesKey("realtime_enabled")
+        val realtimeIntervalSeconds = longPreferencesKey("realtime_interval_seconds")
+        val notifyEnabled = booleanPreferencesKey("notify_enabled")
+        val notifyLock = booleanPreferencesKey("notify_lock")
+        val notifyDoor = booleanPreferencesKey("notify_door")
+        val notifyWindow = booleanPreferencesKey("notify_window")
+        val notifyTire = booleanPreferencesKey("notify_tire")
+        val keepAliveEnabled = booleanPreferencesKey("keep_alive_enabled")
         val selectedVid = stringPreferencesKey("selected_vid")
         val loginDeviceId = stringPreferencesKey("login_device_id")
         val loginEui = stringPreferencesKey("login_eui")
@@ -100,7 +120,15 @@ class SettingsRepository(private val context: Context) {
             amapPrivacyAgreed = p[Keys.amapPrivacyAgreed] ?: false,
             replayEnabled = p[Keys.replayEnabled] ?: true,
             autoSyncEnabled = p[Keys.autoSyncEnabled] ?: true,
-            syncIntervalMinutes = p[Keys.syncIntervalMinutes] ?: 60L,
+            syncIntervalMinutes = RealtimePolicy.normalizeSyncIntervalMinutes(p[Keys.syncIntervalMinutes] ?: 60L),
+            realtimeEnabled = p[Keys.realtimeEnabled] ?: true,
+            realtimeIntervalSeconds = RealtimePolicy.normalizeIntervalSeconds(p[Keys.realtimeIntervalSeconds] ?: 60L),
+            notifyEnabled = p[Keys.notifyEnabled] ?: true,
+            notifyLock = p[Keys.notifyLock] ?: true,
+            notifyDoor = p[Keys.notifyDoor] ?: true,
+            notifyWindow = p[Keys.notifyWindow] ?: true,
+            notifyTire = p[Keys.notifyTire] ?: true,
+            keepAliveEnabled = p[Keys.keepAliveEnabled] ?: false,
             selectedVid = p[Keys.selectedVid] ?: "",
             loginDeviceId = p[Keys.loginDeviceId] ?: "",
             loginEui = p[Keys.loginEui] ?: "",
@@ -122,7 +150,19 @@ class SettingsRepository(private val context: Context) {
     suspend fun setAmapPrivacyAgreed(value: Boolean) = context.micarDataStore.edit { it[Keys.amapPrivacyAgreed] = value }
     suspend fun setReplayEnabled(value: Boolean) = context.micarDataStore.edit { it[Keys.replayEnabled] = value }
     suspend fun setAutoSyncEnabled(value: Boolean) = context.micarDataStore.edit { it[Keys.autoSyncEnabled] = value }
-    suspend fun setSyncIntervalMinutes(value: Long) = context.micarDataStore.edit { it[Keys.syncIntervalMinutes] = value }
+    suspend fun setSyncIntervalMinutes(value: Long) = context.micarDataStore.edit {
+        it[Keys.syncIntervalMinutes] = RealtimePolicy.normalizeSyncIntervalMinutes(value)
+    }
+    suspend fun setRealtimeEnabled(value: Boolean) = context.micarDataStore.edit { it[Keys.realtimeEnabled] = value }
+    suspend fun setRealtimeIntervalSeconds(value: Long) = context.micarDataStore.edit {
+        it[Keys.realtimeIntervalSeconds] = RealtimePolicy.normalizeIntervalSeconds(value)
+    }
+    suspend fun setNotifyEnabled(value: Boolean) = context.micarDataStore.edit { it[Keys.notifyEnabled] = value }
+    suspend fun setNotifyLock(value: Boolean) = context.micarDataStore.edit { it[Keys.notifyLock] = value }
+    suspend fun setNotifyDoor(value: Boolean) = context.micarDataStore.edit { it[Keys.notifyDoor] = value }
+    suspend fun setNotifyWindow(value: Boolean) = context.micarDataStore.edit { it[Keys.notifyWindow] = value }
+    suspend fun setNotifyTire(value: Boolean) = context.micarDataStore.edit { it[Keys.notifyTire] = value }
+    suspend fun setKeepAliveEnabled(value: Boolean) = context.micarDataStore.edit { it[Keys.keepAliveEnabled] = value }
     suspend fun setSelectedVid(value: String) = context.micarDataStore.edit { it[Keys.selectedVid] = value }
     suspend fun setLoginDeviceId(value: String) = context.micarDataStore.edit { it[Keys.loginDeviceId] = value }
     suspend fun setLoginEui(value: String) = context.micarDataStore.edit { it[Keys.loginEui] = value }
@@ -165,6 +205,14 @@ class SettingsRepository(private val context: Context) {
             p[Keys.replayEnabled] = next.replayEnabled
             p[Keys.autoSyncEnabled] = next.autoSyncEnabled
             p[Keys.syncIntervalMinutes] = next.syncIntervalMinutes
+            p[Keys.realtimeEnabled] = next.realtimeEnabled
+            p[Keys.realtimeIntervalSeconds] = next.realtimeIntervalSeconds
+            p[Keys.notifyEnabled] = next.notifyEnabled
+            p[Keys.notifyLock] = next.notifyLock
+            p[Keys.notifyDoor] = next.notifyDoor
+            p[Keys.notifyWindow] = next.notifyWindow
+            p[Keys.notifyTire] = next.notifyTire
+            p[Keys.keepAliveEnabled] = next.keepAliveEnabled
             p[Keys.selectedVid] = next.selectedVid
             p[Keys.loginDeviceId] = next.loginDeviceId
             p[Keys.loginEui] = next.loginEui

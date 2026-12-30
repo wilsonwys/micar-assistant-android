@@ -58,7 +58,6 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.ldstudio.micarassistant.core.AppIconManager
-import com.ldstudio.micarassistant.core.SyncPhases
 import com.ldstudio.micarassistant.core.TimeUtil
 import com.ldstudio.micarassistant.domain.LayoutConfig
 import com.ldstudio.micarassistant.domain.LayoutDefaults
@@ -123,7 +122,6 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
     val editBarChipBounds = remember { mutableMapOf<String, Rect>() }
     var groupDropTarget by remember { mutableStateOf<String?>(null) }
     val c = LocalMicarColors.current
-    val syncClock = rememberSyncClock(state.syncState.running)
 
     fun navigateModule(target: String) {
         if (target == route) return
@@ -195,8 +193,7 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
                 subtitle = if (editing) {
                     "卡片跨组拖 · 卡片组跨模块移"
                 } else if (state.syncState.running) {
-                    val p = state.syncState.progress
-                    "第 ${p.phaseNumber}/${p.phaseCount} 阶段 · ${SyncPhases.label(state.syncState.phase)} · ${(p.overall * 100).toInt()}%"
+                    "正在同步…"
                 } else if (!state.bound) {
                     "未登录，仅查看本地数据"
                 } else {
@@ -289,15 +286,6 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
         }
     ) { inner ->
         Column(modifier = Modifier.padding(inner).consumeWindowInsets(inner)) {
-            if (state.syncState.running) {
-                SyncProgressBanner(
-                    sync = state.syncState,
-                    now = syncClock,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 4.dp)
-                )
-            }
             if (editing && currentModule?.isFixedContent == true) {
                 Text(
                     "该模块内容固定，仅支持隐藏与排序",

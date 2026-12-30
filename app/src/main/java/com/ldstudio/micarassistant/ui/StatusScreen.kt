@@ -152,6 +152,8 @@ fun StatusScreen(state: AppUiState, vm: MainViewModel) {
 
         NoteText("绿色=已锁车/关闭，橙色=已解锁/打开或实时数据")
         Spacer(Modifier.height(4.dp))
+        NoteText("标题前绿点表示实时状态卡片，按「设置 → 实时状态」的周期自动刷新。")
+        Spacer(Modifier.height(4.dp))
         NoteText("字段来自同步的 iids，仅展示已确认状态；可在「调试信息」导出原始数据核对。")
         Spacer(Modifier.height(4.dp))
     }
@@ -163,6 +165,7 @@ private fun StatusGroup(title: String, cells: List<StatusCell>, meta: String = "
         SectionTitle(text = title, meta = meta.ifBlank { null })
         Spacer(Modifier.height(8.dp))
         InfoGrid(
+            live = true,
             items = cells.map { cell ->
                 InfoItem(
                     label = cell.label,

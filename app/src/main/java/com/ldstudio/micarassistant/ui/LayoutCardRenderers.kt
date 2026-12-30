@@ -105,7 +105,8 @@ fun LayoutCardContent(
                 showSub = showSub,
                 inlineSub = inlineSub,
                 compact = isLow,
-                minHeight = 0.dp
+                minHeight = 0.dp,
+                live = true
             )
         }
         "dash.range" -> {
@@ -120,7 +121,8 @@ fun LayoutCardContent(
                 showSub = showSub,
                 inlineSub = inlineSub,
                 compact = isLow,
-                minHeight = 0.dp
+                minHeight = 0.dp,
+                live = true
             )
         }
         "dash.total_mileage" -> {
@@ -137,7 +139,8 @@ fun LayoutCardContent(
                 showSub = showSub,
                 inlineSub = inlineSub,
                 compact = isLow,
-                minHeight = 0.dp
+                minHeight = 0.dp,
+                live = true
             )
         }
         "dash.avg_energy" -> {
@@ -488,6 +491,7 @@ fun LayoutCardContent(
                 unit = spec.unit,
                 tone = spec.tone,
                 maxLines = spec.maxLines,
+                live = true,
                 modifier = modifier.fillMaxWidth()
             )
         } else if (key.startsWith("eff.")) {
