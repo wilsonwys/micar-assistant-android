@@ -42,6 +42,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -115,6 +116,9 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
     val isTop = currentModule != null
     var editing by rememberSaveable { mutableStateOf(false) }
     var resetConfirm by remember { mutableStateOf(false) }
+    // 编辑模式下模块按钮的窗口坐标，以及拖动卡片组时悬停的目标模块
+    val editBarChipBounds = remember { mutableMapOf<String, Rect>() }
+    var groupDropTarget by remember { mutableStateOf<String?>(null) }
     val c = LocalMicarColors.current
     val syncClock = rememberSyncClock(state.syncState.running)
 
@@ -143,6 +147,7 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
             }
         }
         editing = !editing
+        groupDropTarget = null
     }
 
     // 退出编辑模式后若当前模块被隐藏/删除（含导入备份后自定义模块消失），跳回第一个可见模块
@@ -176,7 +181,7 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
             MicarTopBar(
                 title = title,
                 subtitle = if (editing) {
-                    "长按拖动排序，点卡片编辑"
+                    "卡片跨组拖 · 卡片组跨模块移"
                 } else if (state.syncState.running) {
                     val p = state.syncState.progress
                     "第 ${p.phaseNumber}/${p.phaseCount} 阶段 · ${SyncPhases.label(state.syncState.phase)} · ${(p.overall * 100).toInt()}%"
@@ -204,6 +209,8 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
                 LayoutEditBar(
                     layout = layout,
                     currentModuleId = currentModule?.id ?: "",
+                    chipBounds = editBarChipBounds,
+                    dropTargetId = groupDropTarget,
                     onSelectModule = { m -> navigateModule(m.route) },
                     onAddModule = { title, icon ->
                         val id = LayoutOps.newCustomModuleId(layout)
@@ -311,7 +318,9 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
                             moduleId = first?.id ?: LayoutDefaults.DASHBOARD,
                             editing = editing,
                             onOpenSettings = { navController.navigate("settings") },
-                            onOpenTrip = openTrip
+                            onOpenTrip = openTrip,
+                            chipBounds = editBarChipBounds,
+                            onGroupDropHover = { groupDropTarget = it }
                         )
                     }
                 }
@@ -322,7 +331,9 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
                         moduleId = LayoutDefaults.DASHBOARD,
                         editing = editing,
                         onOpenSettings = { navController.navigate("settings") },
-                        onOpenTrip = openTrip
+                        onOpenTrip = openTrip,
+                        chipBounds = editBarChipBounds,
+                        onGroupDropHover = { groupDropTarget = it }
                     )
                 }
                 composable("trips") {
@@ -342,7 +353,9 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
                         moduleId = LayoutDefaults.EFFICIENCY,
                         editing = editing,
                         onOpenSettings = { navController.navigate("settings") },
-                        onOpenTrip = openTrip
+                        onOpenTrip = openTrip,
+                        chipBounds = editBarChipBounds,
+                        onGroupDropHover = { groupDropTarget = it }
                     )
                 }
                 composable("status") {
@@ -352,7 +365,9 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
                         moduleId = LayoutDefaults.STATUS,
                         editing = editing,
                         onOpenSettings = { navController.navigate("settings") },
-                        onOpenTrip = openTrip
+                        onOpenTrip = openTrip,
+                        chipBounds = editBarChipBounds,
+                        onGroupDropHover = { groupDropTarget = it }
                     )
                 }
                 composable(
@@ -366,7 +381,9 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
                         moduleId = id,
                         editing = editing,
                         onOpenSettings = { navController.navigate("settings") },
-                        onOpenTrip = openTrip
+                        onOpenTrip = openTrip,
+                        chipBounds = editBarChipBounds,
+                        onGroupDropHover = { groupDropTarget = it }
                     )
                 }
                 composable("settings") {

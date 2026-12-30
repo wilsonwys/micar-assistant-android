@@ -14,10 +14,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -44,9 +42,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.ldstudio.micarassistant.domain.CardCatalog
@@ -58,42 +54,42 @@ import com.ldstudio.micarassistant.ui.theme.LocalMicarColors
 import kotlin.math.roundToInt
 
 /**
- * 可拖拽排序的卡片网格：
- * - 编辑模式下长按任意卡片即可拖动，原位置变为虚线框占位；
- * - 拖过其他卡片时实时交换顺序，其余卡片自动重排；
- * - 松手后提交新顺序，普通模式仅按顺序静态渲染。
+ * 可拖拽排序的卡片网格（受控模式）：
+ * - 编辑模式下长按任意卡片开始拖动，位置与命中计算交给页面统一处理，因此卡片可跨卡片组拖动；
+ * - 拖动中的卡片在原位置显示虚线框占位，跨组后占位出现在目标组；
+ * - 本组件只负责渲染、上报卡片 bounds 与转交手势，普通模式仅按顺序静态渲染。
  */
 @Composable
 internal fun LayoutCardsGrid(
     group: LayoutGroup,
     env: LayoutCardEnv,
     editing: Boolean,
+    draggingCardId: String?,
+    onCardBounds: (String, Rect) -> Unit,
+    onDragSettled: (String) -> Unit,
+    onDragStart: (String, Offset, Offset, IntSize) -> Unit,
+    onDragMove: (Offset) -> Unit,
+    onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit,
     onCardMove: (String, Int) -> Unit,
     onCardRemove: (String) -> Unit,
     onCardRename: (String) -> Unit,
-    onCardReorder: (String, Int) -> Unit,
+    onCardMoveToGroup: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val c = LocalMicarColors.current
-    val density = LocalDensity.current
-    var order by remember(group.id) { mutableStateOf(group.cards) }
-    var dragId by remember { mutableStateOf<String?>(null) }
-    var pointerRoot by remember { mutableStateOf(Offset.Zero) }
-    var grabOffset by remember { mutableStateOf(Offset.Zero) }
-    var dragSize by remember { mutableStateOf(IntSize.Zero) }
     var containerRoot by remember { mutableStateOf(Offset.Zero) }
-    // 顺序交换后等待下一次布局完成，避免用旧位置连续换位导致抖动
-    var reorderSettled by remember { mutableStateOf(true) }
+    var dragging by remember { mutableStateOf(false) }
     val bounds = remember(group.id) { mutableMapOf<String, Rect>() }
-    val latestReorder by rememberUpdatedState(onCardReorder)
+    val latestStart by rememberUpdatedState(onDragStart)
     val latestCards by rememberUpdatedState(group.cards)
+    val latestMove by rememberUpdatedState(onDragMove)
+    val latestEnd by rememberUpdatedState(onDragEnd)
+    val latestCancel by rememberUpdatedState(onDragCancel)
 
+    // 卡片跨组移出后清理旧坐标，避免下次长按命中已不存在的卡片
     LaunchedEffect(group.cards) {
-        if (dragId == null) {
-            order = group.cards
-            val ids = group.cards.map { it.id }.toSet()
-            bounds.keys.retainAll(ids)
-        }
+        val ids = group.cards.map { it.id }.toSet()
+        bounds.keys.retainAll(ids)
     }
 
     Box(
@@ -106,59 +102,42 @@ internal fun LayoutCardsGrid(
                     onDragStart = { local ->
                         val root = containerRoot + local
                         val hit = bounds.entries.firstOrNull { it.value.contains(root) }
-                        if (hit != null) {
-                            dragId = hit.key
-                            reorderSettled = true
-                            pointerRoot = root
-                            grabOffset = root - hit.value.topLeft
-                            dragSize = IntSize(
-                                hit.value.width.roundToInt(),
-                                hit.value.height.roundToInt()
+                        if (hit != null && latestCards.any { it.id == hit.key }) {
+                            dragging = true
+                            latestStart(
+                                hit.key,
+                                root,
+                                root - hit.value.topLeft,
+                                IntSize(hit.value.width.roundToInt(), hit.value.height.roundToInt())
                             )
                         }
                     },
                     onDrag = { change, dragAmount ->
-                        val currentDrag = dragId
-                        if (currentDrag != null) {
+                        if (dragging) {
                             change.consume()
-                            pointerRoot += dragAmount
-                            val hovered = if (reorderSettled) {
-                                bounds.entries.firstOrNull {
-                                    it.key != currentDrag && it.value.contains(pointerRoot)
-                                }
-                            } else null
-                            if (hovered != null) {
-                                val from = order.indexOfFirst { it.id == currentDrag }
-                                val to = order.indexOfFirst { it.id == hovered.key }
-                                if (from >= 0 && to >= 0 && from != to) {
-                                    val list = order.toMutableList()
-                                    val item = list.removeAt(from)
-                                    list.add(to, item)
-                                    order = list
-                                    reorderSettled = false
-                                }
-                            }
+                            latestMove(dragAmount)
                         }
                     },
                     onDragEnd = {
-                        val id = dragId
-                        if (id != null) {
-                            val target = order.indexOfFirst { it.id == id }
-                            val original = latestCards.indexOfFirst { it.id == id }
-                            if (target >= 0 && original >= 0 && target != original) {
-                                latestReorder(id, target)
-                            }
+                        if (dragging) {
+                            dragging = false
+                            latestEnd()
                         }
-                        dragId = null
                     },
-                    onDragCancel = { dragId = null }
+                    onDragCancel = {
+                        if (dragging) {
+                            dragging = false
+                            latestCancel()
+                        }
+                    }
                 )
             }
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val cards = group.cards
             var i = 0
-            while (i < order.size) {
-                val card = order[i]
+            while (i < cards.size) {
+                val card = cards[i]
                 val def = CardCatalog.find(card.key)
                 if (def == null) {
                     i++
@@ -169,8 +148,10 @@ internal fun LayoutCardsGrid(
                         modifier = Modifier
                             .fillMaxWidth()
                             .onGloballyPositioned {
-                                bounds[card.id] = it.boundsInRoot()
-                                if (card.id == dragId) reorderSettled = true
+                                val rect = it.boundsInRoot()
+                                bounds[card.id] = rect
+                                onCardBounds(card.id, rect)
+                                if (card.id == draggingCardId) onDragSettled(card.id)
                             }
                     ) {
                         GridCell(
@@ -178,21 +159,22 @@ internal fun LayoutCardsGrid(
                             def = def,
                             env = env,
                             editing = editing,
-                            placeholder = editing && card.id == dragId,
+                            placeholder = editing && card.id == draggingCardId,
                             canMoveUp = i > 0,
-                            canMoveDown = i < order.lastIndex,
+                            canMoveDown = i < cards.lastIndex,
                             onMoveUp = { onCardMove(card.id, -1) },
                             onMoveDown = { onCardMove(card.id, 1) },
                             onRename = { onCardRename(card.id) },
-                            onRemove = { onCardRemove(card.id) }
+                            onRemove = { onCardRemove(card.id) },
+                            onMoveToGroup = { onCardMoveToGroup(card.id) }
                         )
                     }
                     i++
                 } else {
                     val rowIdx = mutableListOf<Int>()
                     var j = i
-                    while (j < order.size && rowIdx.size < 2) {
-                        val d = CardCatalog.find(order[j].key) ?: break
+                    while (j < cards.size && rowIdx.size < 2) {
+                        val d = CardCatalog.find(cards[j].key) ?: break
                         if (d.size == CardSize.Wide) break
                         rowIdx += j
                         j++
@@ -208,15 +190,17 @@ internal fun LayoutCardsGrid(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         rowIdx.forEach { idx ->
-                            val item = order[idx]
+                            val item = cards[idx]
                             val d = CardCatalog.find(item.key) ?: return@forEach
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
                                     .onGloballyPositioned {
-                                        bounds[item.id] = it.boundsInRoot()
-                                        if (item.id == dragId) reorderSettled = true
+                                        val rect = it.boundsInRoot()
+                                        bounds[item.id] = rect
+                                        onCardBounds(item.id, rect)
+                                        if (item.id == draggingCardId) onDragSettled(item.id)
                                     }
                             ) {
                                 GridCell(
@@ -224,13 +208,14 @@ internal fun LayoutCardsGrid(
                                     def = d,
                                     env = env,
                                     editing = editing,
-                                    placeholder = editing && item.id == dragId,
+                                    placeholder = editing && item.id == draggingCardId,
                                     canMoveUp = idx > 0,
-                                    canMoveDown = idx < order.lastIndex,
+                                    canMoveDown = idx < cards.lastIndex,
                                     onMoveUp = { onCardMove(item.id, -1) },
                                     onMoveDown = { onCardMove(item.id, 1) },
                                     onRename = { onCardRename(item.id) },
-                                    onRemove = { onCardRemove(item.id) }
+                                    onRemove = { onCardRemove(item.id) },
+                                    onMoveToGroup = { onCardMoveToGroup(item.id) }
                                 )
                             }
                         }
@@ -238,34 +223,6 @@ internal fun LayoutCardsGrid(
                     }
                     i = j
                 }
-            }
-        }
-
-        // 拖动中的悬浮卡片：跟随手指，原位置由虚线框占位
-        val dragging = dragId?.let { id -> order.firstOrNull { it.id == id } }
-        if (editing && dragging != null && dragSize.width > 0 && dragSize.height > 0) {
-            val wDp = with(density) { dragSize.width.toDp() }
-            val hDp = with(density) { dragSize.height.toDp() }
-            val pos = pointerRoot - containerRoot - grabOffset
-            Box(
-                modifier = Modifier
-                    .offset { IntOffset(pos.x.roundToInt(), pos.y.roundToInt()) }
-                    .width(wDp)
-                    .height(hDp)
-                    .graphicsLayer {
-                        shadowElevation = 14.dp.toPx()
-                        shape = RoundedCornerShape(16.dp)
-                        clip = true
-                        alpha = 0.96f
-                    }
-                    .background(c.surface, RoundedCornerShape(16.dp))
-            ) {
-                LayoutCardContent(
-                    key = dragging.key,
-                    env = env,
-                    modifier = Modifier.fillMaxSize(),
-                    titleOverride = dragging.displayTitle
-                )
             }
         }
     }
@@ -283,7 +240,8 @@ private fun GridCell(
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     onRename: () -> Unit,
-    onRemove: () -> Unit
+    onRemove: () -> Unit,
+    onMoveToGroup: () -> Unit
 ) {
     val title = card.displayTitle
     val contentModifier = if (def.size == CardSize.Wide) Modifier.fillMaxWidth() else Modifier.fillMaxSize()
@@ -322,6 +280,7 @@ private fun GridCell(
                 onMoveDown = onMoveDown,
                 onRename = onRename,
                 onRemove = onRemove,
+                onMoveToGroup = onMoveToGroup,
                 modifier = contentModifier
             ) {
                 LayoutCardContent(
@@ -335,7 +294,7 @@ private fun GridCell(
     }
 }
 
-/** 编辑模式卡片外壳：保留真实卡片预览，透明点击层拦截卡片自身交互并弹出操作菜单；长按整卡可拖拽排序 */
+/** 编辑模式卡片外壳：保留真实卡片预览，透明点击层拦截卡片自身交互并弹出操作菜单；长按整卡可拖拽 */
 @Composable
 internal fun EditableCardWrap(
     title: String,
@@ -345,6 +304,7 @@ internal fun EditableCardWrap(
     onMoveDown: () -> Unit,
     onRename: () -> Unit,
     onRemove: () -> Unit,
+    onMoveToGroup: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
@@ -394,6 +354,12 @@ internal fun EditableCardWrap(
                 text = { Text("重命名") },
                 onClick = { expanded = false; onRename() }
             )
+            if (onMoveToGroup != null) {
+                DropdownMenuItem(
+                    text = { Text("移动到卡片组…") },
+                    onClick = { expanded = false; onMoveToGroup() }
+                )
+            }
             DropdownMenuItem(
                 text = { Text("上移") },
                 enabled = canMoveUp,

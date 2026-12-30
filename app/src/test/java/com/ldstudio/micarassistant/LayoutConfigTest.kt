@@ -190,6 +190,89 @@ class LayoutConfigTest {
     }
 
     @Test
+    fun cardCanMoveAcrossGroupsAndAcrossModules() {
+        var cfg = LayoutConfig.default()
+        // 同模块跨组：把「剩余电量」从核心指标移到行车速览，插入到今日行程之后（索引 2）
+        cfg = LayoutOps.moveCardToGroup(
+            cfg, "dashboard", "dash_core", "def_dash.battery",
+            "dashboard", "dash_brief", 2
+        )
+        val dash = cfg.modules.first { it.id == "dashboard" }
+        val core = dash.groups.first { it.id == "dash_core" }
+        val brief = dash.groups.first { it.id == "dash_brief" }
+        assertEquals(5, core.cards.size)
+        assertEquals(listOf("dash.today_trips", "dash.today_km", "dash.battery", "dash.trips30"),
+            brief.cards.take(4).map { it.key })
+        // 实例 id 保持不变
+        assertEquals("def_dash.battery", brief.cards[2].id)
+        // 同组内按索引重排
+        cfg = LayoutOps.moveCardToGroup(cfg, "dashboard", "dash_brief", "def_dash.battery", "dashboard", "dash_brief", 0)
+        assertEquals("dash.battery", cfg.modules.first { it.id == "dashboard" }.groups.first { it.id == "dash_brief" }.cards.first().key)
+
+        // 跨模块：把「剩余电量」从 dashboard 另一处移到车况电量组
+        cfg = LayoutOps.moveCardToGroup(cfg, "dashboard", "dash_brief", "def_dash.battery", "status", "status_energy", 0)
+        assertEquals(0, cfg.modules.first { it.id == "dashboard" }.groups.first { it.id == "dash_brief" }.cards.count { it.key == "dash.battery" })
+        val statusEnergy = cfg.modules.first { it.id == "status" }.groups.first { it.id == "status_energy" }
+        assertEquals("def_dash.battery", statusEnergy.cards.first().id)
+        assertEquals("dash.battery", statusEnergy.cards.first().key)
+
+        // 目标组已有同 key 卡片时拒绝，配置不变
+        val before = cfg
+        val withDup = LayoutOps.addCard(before, "status", "status_doors", "dash.battery", "c_dup")
+        val rejected = LayoutOps.moveCardToGroup(withDup, "status", "status_energy", "def_dash.battery", "status", "status_doors", 0)
+        assertEquals(withDup, rejected)
+        // 固定内容模块拒绝
+        assertEquals(before, LayoutOps.moveCardToGroup(before, "status", "status_energy", "def_dash.battery", "trips", "x", 0))
+    }
+
+    @Test
+    fun cardWithCustomTitleKeepsTitleWhenMovedAcrossGroups() {
+        var cfg = LayoutConfig.default()
+        cfg = LayoutOps.renameCard(cfg, "dashboard", "dash_core", "def_dash.total_mileage", "总里程")
+        cfg = LayoutOps.moveCardToGroup(cfg, "dashboard", "dash_core", "def_dash.total_mileage", "dashboard", "dash_brief", 0)
+        val moved = cfg.modules.first { it.id == "dashboard" }.groups.first { it.id == "dash_brief" }.cards.first()
+        assertEquals("总里程", moved.title)
+        assertEquals("总里程", moved.displayTitle)
+    }
+
+    @Test
+    fun groupCanMoveAcrossModulesAndReorderWithinModule() {
+        var cfg = LayoutConfig.default()
+        // 模块内拖动排序：把行车速览移到核心指标之前
+        val briefIndex = cfg.modules.first { it.id == "dashboard" }.groups.indexOfFirst { it.id == "dash_brief" }
+        assertEquals(2, briefIndex)
+        cfg = LayoutOps.reorderGroup(cfg, "dashboard", "dash_brief", 0)
+        assertEquals("dash_brief", cfg.modules.first { it.id == "dashboard" }.groups.first().id)
+        assertEquals(1, cfg.modules.first { it.id == "dashboard" }.groups.indexOfFirst { it.id == "dash_core" })
+        // 跨模块：把行车速览从总览移到车况，追加到末尾
+        val movedGroup = cfg.modules.first { it.id == "dashboard" }.groups.first { it.id == "dash_brief" }
+        cfg = LayoutOps.moveGroupToModule(cfg, "dashboard", "dash_brief", "status")
+        assertTrue(cfg.modules.first { it.id == "dashboard" }.groups.none { it.id == "dash_brief" })
+        val status = cfg.modules.first { it.id == "status" }
+        assertEquals("dash_brief", status.groups.last().id)
+        assertEquals(movedGroup.cards.map { it.id }, status.groups.last().cards.map { it.id })
+        // 同模块移动、固定内容模块均为无操作
+        val before = cfg
+        assertEquals(before, LayoutOps.moveGroupToModule(before, "status", "dash_brief", "status"))
+        assertEquals(before, LayoutOps.moveGroupToModule(before, "status", "dash_brief", "trips"))
+        assertEquals(before, LayoutOps.moveGroupToModule(before, "status", "dash_brief", "charging"))
+    }
+
+    @Test
+    fun groupIdConflictIsResolvedWhenMovingAcrossModules() {
+        var cfg = LayoutConfig.default()
+        cfg = LayoutOps.addGroup(cfg, "status", "同名组", "g_shared")
+        cfg = LayoutOps.addGroup(cfg, "dashboard", "同名组", "g_shared")
+        cfg = LayoutOps.addCard(cfg, "dashboard", "g_shared", "dash.battery", "c_shared")
+        cfg = LayoutOps.moveGroupToModule(cfg, "dashboard", "g_shared", "status")
+        val moved = cfg.modules.first { it.id == "status" }.groups.last()
+        assertEquals("g_shared_1", moved.id)
+        assertEquals("c_shared", moved.cards.single().id)
+        // 源模块中重复 id 清除后其余组保留
+        assertTrue(cfg.modules.first { it.id == "dashboard" }.groups.none { it.id == "g_shared" })
+    }
+
+    @Test
     fun codecRoundTripAndNormalizeHandlesInvalidData() {
         var cfg = LayoutOps.addCustomModule(LayoutConfig.default(), "我的", "star", "custom_a")
         cfg = LayoutOps.addCard(cfg, "custom_a", "custom_a_g1", "dash.battery", "c1")

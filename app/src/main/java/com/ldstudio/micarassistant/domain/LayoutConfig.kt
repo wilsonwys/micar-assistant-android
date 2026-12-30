@@ -478,6 +478,118 @@ object LayoutOps {
         return config.copy(modules = list)
     }
 
+    /** 将卡片组拖拽移动到模块内目标位置 */
+    fun reorderGroup(config: LayoutConfig, moduleId: String, groupId: String, toIndex: Int): LayoutConfig {
+        val module = config.modules.firstOrNull { it.id == moduleId } ?: return config
+        if (module.isFixedContent) return config
+        val list = module.groups.toMutableList()
+        val from = list.indexOfFirst { it.id == groupId }
+        if (from < 0) return config
+        val target = toIndex.coerceIn(0, list.lastIndex)
+        if (target == from) return config
+        val item = list.removeAt(from)
+        list.add(target, item)
+        return replaceModule(config, moduleId) { it.copy(groups = list) }
+    }
+
+    /**
+     * 将卡片移动到目标卡片组：支持跨卡片组、跨模块移动；同组即按索引重排。
+     * 目标组已有同 key 卡片、或源/目标模块为固定内容模块时保持原配置。
+     */
+    fun moveCardToGroup(
+        config: LayoutConfig,
+        fromModuleId: String,
+        fromGroupId: String,
+        cardId: String,
+        toModuleId: String,
+        toGroupId: String,
+        toIndex: Int = Int.MAX_VALUE
+    ): LayoutConfig {
+        val fromModule = config.modules.firstOrNull { it.id == fromModuleId } ?: return config
+        val toModule = config.modules.firstOrNull { it.id == toModuleId } ?: return config
+        if (fromModule.isFixedContent || toModule.isFixedContent) return config
+        val fromGroup = fromModule.groups.firstOrNull { it.id == fromGroupId } ?: return config
+        val toGroup = toModule.groups.firstOrNull { it.id == toGroupId } ?: return config
+        val card = fromGroup.cards.firstOrNull { it.id == cardId } ?: return config
+        if (fromModuleId == toModuleId && fromGroupId == toGroupId) {
+            val fromIdx = fromGroup.cards.indexOfFirst { it.id == cardId }
+            val target = toIndex.coerceIn(0, fromGroup.cards.lastIndex)
+            return if (fromIdx == target) config else reorderCard(config, fromModuleId, fromGroupId, cardId, target)
+        }
+        if (toGroup.cards.any { it.key == card.key }) return config
+        val target = toIndex.coerceIn(0, toGroup.cards.size)
+        if (fromModuleId == toModuleId) {
+            return replaceModule(config, fromModuleId) { m ->
+                m.copy(groups = m.groups.map { g ->
+                    when (g.id) {
+                        fromGroupId -> g.copy(cards = g.cards.filterNot { it.id == cardId })
+                        toGroupId -> {
+                            val list = g.cards.toMutableList()
+                            list.add(target.coerceIn(0, list.size), card)
+                            g.copy(cards = list)
+                        }
+                        else -> g
+                    }
+                })
+            }
+        }
+        val updatedFrom = fromModule.copy(groups = fromModule.groups.map { g ->
+            if (g.id == fromGroupId) g.copy(cards = g.cards.filterNot { it.id == cardId }) else g
+        })
+        val updatedTo = toModule.copy(groups = toModule.groups.map { g ->
+            if (g.id == toGroupId) {
+                val list = g.cards.toMutableList()
+                list.add(target.coerceIn(0, list.size), card)
+                g.copy(cards = list)
+            } else g
+        })
+        return config.copy(modules = config.modules.map { m ->
+            when (m.id) {
+                fromModuleId -> updatedFrom
+                toModuleId -> updatedTo
+                else -> m
+            }
+        })
+    }
+
+    /**
+     * 将卡片组移动到目标模块（默认追加到末尾，可指定插入位置）。
+     * 同模块移动、固定内容模块（行程/充电）与不存在的目标保持原配置；目标模块已有同 id 组时自动改用新 id。
+     */
+    fun moveGroupToModule(
+        config: LayoutConfig,
+        fromModuleId: String,
+        groupId: String,
+        toModuleId: String,
+        toIndex: Int = Int.MAX_VALUE
+    ): LayoutConfig {
+        if (fromModuleId == toModuleId) return config
+        val fromModule = config.modules.firstOrNull { it.id == fromModuleId } ?: return config
+        val toModule = config.modules.firstOrNull { it.id == toModuleId } ?: return config
+        if (fromModule.isFixedContent || toModule.isFixedContent) return config
+        val group = fromModule.groups.firstOrNull { it.id == groupId } ?: return config
+        val moved = if (toModule.groups.any { it.id == group.id }) {
+            var n = 1
+            var gid: String
+            do {
+                gid = "${group.id}_$n"
+                n++
+            } while (toModule.groups.any { it.id == gid })
+            group.copy(id = gid)
+        } else group
+        val updatedFrom = fromModule.copy(groups = fromModule.groups.filterNot { it.id == groupId })
+        val targetGroups = toModule.groups.toMutableList()
+        targetGroups.add(toIndex.coerceIn(0, targetGroups.size), moved)
+        val updatedTo = toModule.copy(groups = targetGroups)
+        return config.copy(modules = config.modules.map { m ->
+            when (m.id) {
+                fromModuleId -> updatedFrom
+                toModuleId -> updatedTo
+                else -> m
+            }
+        })
+    }
+
     fun setModuleVisible(config: LayoutConfig, moduleId: String, visible: Boolean): LayoutConfig {
         val target = config.modules.firstOrNull { it.id == moduleId } ?: return config
         if (target.visible == visible) return config

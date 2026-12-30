@@ -25,6 +25,16 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.50",
+            commit = "PENDING",
+            date = "2026-12-30",
+            changes = listOf(
+                "编辑模式卡片支持跨卡片组拖动：拖到其他卡片组的卡片或空白区域即移入（原位置虚线框占位，组内实时重排）；卡片菜单新增「移动到卡片组…」",
+                "编辑模式卡片组支持跨模块移动：长按卡片组标题拖到底部模块按钮上松手即可（目标模块高亮并提示），组菜单新增「移动到模块…」；例如从车况移动到总览",
+                "卡片组可在模块内拖拽排序（长按标题左侧拖拽把手），行程与充电等固定内容模块不接受移入；跨组/跨模块移动保留卡片与卡片组的自定义名称"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.49",
             commit = "2776faf",
             date = "2026-12-30",

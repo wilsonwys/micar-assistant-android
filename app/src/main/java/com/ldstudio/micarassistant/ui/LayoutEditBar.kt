@@ -107,6 +107,10 @@ fun layoutModuleIcon(module: LayoutModule): ImageVector {
 fun LayoutEditBar(
     layout: LayoutConfig,
     currentModuleId: String,
+    /** 模块按钮的窗口坐标，供页面拖动卡片组时判断是否落在模块按钮上（跨模块移动） */
+    chipBounds: MutableMap<String, Rect>,
+    /** 当前拖动卡片组悬停的模块 id，用于高亮目标模块 */
+    dropTargetId: String?,
     onSelectModule: (LayoutModule) -> Unit,
     onAddModule: (String, String) -> Unit,
     onToggleVisible: (LayoutModule) -> Unit,
@@ -129,7 +133,6 @@ fun LayoutEditBar(
     var containerRoot by remember { mutableStateOf(Offset.Zero) }
     // 顺序交换后等待重新布局完成，避免用旧坐标连续换位
     var reorderSettled by remember { mutableStateOf(true) }
-    val chipBounds = remember { mutableMapOf<String, Rect>() }
     val latestModules by rememberUpdatedState(layout.modules)
     val latestOnReorder by rememberUpdatedState(onReorderModule)
     LaunchedEffect(layout.modules) {
@@ -228,6 +231,7 @@ fun LayoutEditBar(
                             ModuleChipVisual(
                                 module = m,
                                 selected = selected,
+                                dropTarget = dropTargetId == m.id,
                                 onClick = { onSelectModule(m) },
                                 modifier = Modifier.onGloballyPositioned { chipBounds[m.id] = it.boundsInRoot() }
                             )
@@ -273,10 +277,12 @@ fun LayoutEditBar(
             }
             Spacer(Modifier.height(6.dp))
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                val dropTarget = dropTargetId?.let { id -> layout.modules.firstOrNull { it.id == id } }
                 Text(
-                    current?.title ?: "未选择模块",
+                    if (dropTarget != null) "松手移动到「${dropTarget.title}」" else current?.title ?: "未选择模块",
                     style = MaterialTheme.typography.labelMedium,
-                    color = c.text2,
+                    color = if (dropTarget != null) c.accent else c.text2,
+                    fontWeight = if (dropTarget != null) FontWeight.SemiBold else FontWeight.Normal,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
@@ -367,14 +373,15 @@ fun LayoutEditBar(
 private fun ModuleChipVisual(
     module: LayoutModule,
     selected: Boolean,
+    dropTarget: Boolean = false,
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
     val c = LocalMicarColors.current
     val base = modifier
         .clip(RoundedCornerShape(999.dp))
-        .background(if (selected) c.accentSoft else c.surface2)
-        .border(1.dp, if (selected) c.accent else c.border, RoundedCornerShape(999.dp))
+        .background(if (selected || dropTarget) c.accentSoft else c.surface2)
+        .border(if (dropTarget) 2.dp else 1.dp, if (selected || dropTarget) c.accent else c.border, RoundedCornerShape(999.dp))
     val m = if (onClick != null) base.clickable { onClick() } else base
     Row(
         modifier = m.padding(horizontal = 10.dp, vertical = 7.dp),
@@ -383,7 +390,7 @@ private fun ModuleChipVisual(
         Icon(
             layoutModuleIcon(module),
             contentDescription = null,
-            tint = if (selected) c.accent else c.text2,
+            tint = if (selected || dropTarget) c.accent else c.text2,
             modifier = Modifier.size(15.dp)
         )
         Spacer(Modifier.width(4.dp))
