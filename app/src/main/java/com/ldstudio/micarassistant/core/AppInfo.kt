@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.61",
-            commit = "PENDING",
+            commit = "63b6bb1",
             date = "2026-12-30",
             changes = listOf(
                 "合并重复卡片：移除车况模块中信息较少的 2 行「剩余电量」「累计里程」，仅保留总览 3 行版本；合并重复的「月度里程趋势」卡片；旧布局与备份自动迁移并去重，保留原卡片自定义名称",
