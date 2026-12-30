@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.57",
-            commit = "PENDING",
+            commit = "1eabdb1",
             date = "2026-12-30",
             changes = listOf(
                 "地图缩放手势优化：双击后抬手放大一级；双击后不抬手，按住上滑放大、下滑缩小（每 80dp 一级，抬手生效），OSM 与高德 SDK 地图均支持",
