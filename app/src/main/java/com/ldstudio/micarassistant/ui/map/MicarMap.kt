@@ -156,20 +156,18 @@ class AMapRoadNoLabelTileSource : OnlineTileSourceBase(
 }
 
 /**
- * 深色主题下的瓦片滤镜：灰度化 → 反相 → 统一蓝调（蓝黑底、蓝灰细节）。
- * 不修改瓦片位图本身，仅在绘制时通过 ColorMatrixColorFilter 着色，因此不影响分辨率、缩放与瓦片缓存。
- * 高德公开瓦片只有亮色样式，这里选用近似的蓝黑/蓝灰深色配色；通道系数单调递增保证不会出现偏紫。
+ * 深色主题下的瓦片滤镜：只反转亮度、保留色相与色度，再叠加冷色调偏移。
+ * 公式 out = 272 - L + 0.6 * (rgb - L) + tint（L 为亮度），因此：
+ * 陆地/道路压成蓝黑底、水域保持深蓝、绿地保持暗绿、POI 保留彩色，而深色文字自动反转为浅灰。
+ * 不修改瓦片位图本身，仅在绘制时通过 ColorMatrixColorFilter 着色，不影响分辨率、缩放与瓦片缓存。
  */
 private val DARK_TILE_MATRIX = ColorMatrix().apply {
-    setSaturation(0f)
-    postConcat(
-        ColorMatrix(
-            floatArrayOf(
-                -0.72f, 0f, 0f, 0f, 198f,
-                0f, -0.76f, 0f, 0f, 210f,
-                0f, 0f, -0.84f, 0f, 234f,
-                0f, 0f, 0f, 1f, 0f
-            )
+    set(
+        floatArrayOf(
+            0.1216f, -0.9392f, -0.1824f, 0f, 268f,
+            -0.4784f, -0.3392f, -0.1824f, 0f, 272f,
+            -0.4784f, -0.9392f, 0.4176f, 0f, 282f,
+            0f, 0f, 0f, 1f, 0f
         )
     )
 }

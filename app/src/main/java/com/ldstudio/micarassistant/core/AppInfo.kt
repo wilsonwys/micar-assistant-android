@@ -25,6 +25,15 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.56",
+            commit = "PENDING",
+            date = "2026-12-30",
+            changes = listOf(
+                "深色地图滤镜改为「反转亮度、保留色相」：蓝黑底色下，水域保持深蓝、绿地保持暗绿、POI 保留彩色，深色注记自动反转为浅灰，不再整体变灰",
+                "仍采用绘制时颜色矩阵，不修改瓦片位图，分辨率与放大缩小保持正常；高德 SDK 夜间模式（有 Key 时）沿用高德夜间配色"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.55",
             commit = "ad9570d",
             date = "2026-12-30",

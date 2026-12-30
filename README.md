@@ -2,7 +2,7 @@
 
 面向小米汽车车主的本地数据台账 App：扫码登录后直接同步车辆、行程、充电与车况数据，全部保存在手机本地，离线可查。
 
-- 当前版本：`1.0.55`（versionCode 56）
+- 当前版本：`1.0.56`（versionCode 57）
 - 包名：`com.ldstudio.micarassistant`
 - 技术栈：Kotlin · Jetpack Compose · Material 3 · Room · OkHttp · WorkManager · osmdroid / 高德 SDK
 - 系统要求：Android 8.0+（minSdk 26），targetSdk 36
