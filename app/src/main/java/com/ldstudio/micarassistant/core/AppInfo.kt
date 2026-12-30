@@ -25,6 +25,17 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.53",
+            commit = "PENDING",
+            date = "2026-12-30",
+            changes = listOf(
+                "修复「我的位置」与停车位置相对实际位置整体偏移约 500m：系统定位与行程详情终点坐标统一由 WGS-84 转换为高德底图 GCJ-02，停车位置与轨迹终点完全一致",
+                "「我的位置」新增方向指示扇形：随设备朝向实时旋转（方向传感器 + 低通滤波），蓝点、光晕与扇形大小与风格统一",
+                "「我的位置」防跳动：过滤低精度网络定位与静止抖动，位置在精度范围内保持稳定，真实移动时平滑过渡",
+                "全屏停车地图的车辆位置由小圆点改为与停车地图小卡片相同的蓝底白边导航箭头图标"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.52",
             commit = "db690d6",
             date = "2026-12-30",

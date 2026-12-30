@@ -24,6 +24,7 @@ import com.ldstudio.micarassistant.domain.ExtremesCalculator
 import com.ldstudio.micarassistant.domain.ImportResult
 import com.ldstudio.micarassistant.domain.MileageCalculator
 import com.ldstudio.micarassistant.domain.MonthStats
+import com.ldstudio.micarassistant.domain.CoordTransform
 import com.ldstudio.micarassistant.domain.ParkingPosition
 import com.ldstudio.micarassistant.domain.StatusCalculator
 import com.ldstudio.micarassistant.domain.StatusInfo
@@ -170,16 +171,24 @@ class DataRepository(
     }
 
     /**
-     * 当前停车位置：最近一次行程的终点坐标。优先取行程详情中的终点经纬度，
-     * 缺失时回退到该行程轨迹的最后一个点；仅使用最近一条行程，避免详情未同步时误用更早的位置。
+     * 当前停车位置：最近一次行程的终点坐标。优先取行程详情中的终点经纬度（WGS-84，转为 GCJ-02），
+     * 缺失时回退到该行程轨迹的最后一个点（已是 GCJ-02）；仅使用最近一条行程，避免详情未同步时误用更早的位置。
      */
     private suspend fun resolveParkingPosition(latestTrip: TripSummary?): ParkingPosition? {
         val tripId = latestTrip?.tripId?.takeIf { it.isNotBlank() } ?: return null
         val detailObj = rawDao.byKey(Sources.TRIP_DETAIL, tripId)?.let { parseObj(it.rawJson) }
         val detail = detailObj?.let { DataParsers.parseTripDetail(it) }
-        var lat = detail?.endLat
-        var lng = detail?.endLng
-        if (lat == null || lng == null) {
+        var lat: Double? = null
+        var lng: Double? = null
+        val detailLat = detail?.endLat
+        val detailLng = detail?.endLng
+        if (detailLat != null && detailLng != null) {
+            // 行程详情经纬度为 WGS-84，需转换为高德底图使用的 GCJ-02，否则与轨迹和实际位置偏差约 500m
+            val gcj = CoordTransform.wgs84ToGcj02(detailLat, detailLng)
+            lat = gcj.first
+            lng = gcj.second
+        } else {
+            // 轨迹点本身已是 GCJ-02，直接使用
             val trackObj = rawDao.byKey(Sources.TRIP_TRACK, tripId)?.let { parseObj(it.rawJson) }
             val last = trackObj?.let { DataParsers.parseTrackPoints(it).lastOrNull() }
             if (last != null) {
