@@ -32,7 +32,7 @@ data class UserSettings(
     val replayEnabled: Boolean = true,
     val autoSyncEnabled: Boolean = true,
     val syncIntervalMinutes: Long = 60,
-    /** 实时状态轮询：只请求高频 iid 子集，周期可低至 1 秒 */
+    /** 实时状态轮询：一次请求全部车况 iid，周期可低至 1 秒 */
     val realtimeEnabled: Boolean = true,
     val realtimeIntervalSeconds: Long = 60,
     /** 车辆异常通知：总开关与分类开关 */

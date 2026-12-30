@@ -487,7 +487,7 @@ fun SettingsScreen(
             Spacer(Modifier.height(8.dp))
             SettingsSwitchRow(
                 title = "实时状态轮询",
-                desc = "只请求电量、车速、档位、锁车、门窗、胎压与定位等高频 iid，不触发全量同步",
+                desc = "一次请求全部车况 iid（含电量、车速、门窗、胎压、空调与哨兵等），不触发全量同步",
                 checked = settings.realtimeEnabled,
                 onCheckedChange = { vm.setRealtimeEnabled(it) }
             )
@@ -570,7 +570,7 @@ fun SettingsScreen(
                 ErrorBanner("实时刷新异常：${state.realtime.lastError}")
             }
             Spacer(Modifier.height(6.dp))
-            NoteText("最低 1 秒；频率越高越耗电与流量，遇接口限流会自动退避。检测到 D 档→P 档或充电口关闭时，会自动补拉行程/充电数据。")
+            NoteText("最低 1 秒；一次请求全部车况 iid，所有实时状态卡片同步刷新。频率越高越耗电与流量，遇接口限流会自动退避。检测到 D 档→P 档或充电口关闭时，会自动补拉行程/充电数据。")
         }
 
         // 异常提醒

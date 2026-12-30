@@ -43,6 +43,14 @@
 
 一个 PR 尽量只做一件事；涉及界面调整时请附上脱敏后的截图或文字说明。
 
+## 版本规则
+
+版本号采用 `major.minor.patch`，`versionCode` 每次发版递增：
+
+- **功能迭代**：提升中间位（`minor`），第三段归零，例如 `1.0.64` → `1.1.0`。
+- **Bug 修复**：仅提升第三段（`patch`），例如 `1.1.0` → `1.1.1`。
+- 发版时同步更新 `app/build.gradle.kts`、`core/AppInfo.kt` 顶部更新日志（含真实 commit id）、`CHANGELOG.md` 与 `README.md`。
+
 ## 许可证
 
 提交贡献即表示你同意将代码以本项目 [MIT License](LICENSE) 授权。

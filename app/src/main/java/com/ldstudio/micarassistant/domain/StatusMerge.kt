@@ -8,8 +8,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
- * 合并实时状态 iid：实时轮询只请求高频 iid 子集，若直接用返回覆盖整条 STATUS 记录，
- * 会把空调、哨兵、定时充电等低频字段冲掉。这里按 iid 合并到旧记录，未请求的 iid 保留原值与时间戳。
+ * 合并实时状态 iid：实时轮询请求全部车况 iid，但仍按 iid 合并到旧记录，
+ * 避免接口偶发缺项时把已有字段冲掉；未返回的 iid 保留原值与时间戳。
  */
 object StatusMerge {
     fun merge(previous: JsonObject?, update: JsonObject): JsonObject {

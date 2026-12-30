@@ -1,7 +1,9 @@
 package com.ldstudio.micarassistant
 
 import com.ldstudio.micarassistant.domain.CardCatalog
+import com.ldstudio.micarassistant.domain.CardCategories
 import com.ldstudio.micarassistant.domain.CardGridPlanner
+import com.ldstudio.micarassistant.domain.CardSize
 import com.ldstudio.micarassistant.domain.CardHeight
 import com.ldstudio.micarassistant.domain.CardWidth
 import com.ldstudio.micarassistant.domain.LayoutCodec
@@ -174,7 +176,10 @@ class LayoutConfigTest {
     @Test
     fun derivedInsightCardsExistInCatalogAndDefaultBriefIncludesTodayKm() {
         val categories = CardCatalog.grouped().map { it.first }
-        assertTrue(categories.containsAll(listOf("总览", "行车", "充电", "月度")))
+        assertEquals(
+            listOf("实时状态", "行车", "充电", "月度", "车辆与停车", "图表与统计"),
+            categories
+        )
         listOf(
             "dash.today_km", "dash.today_duration", "dash.yesterday_km",
             "dash.week_km", "dash.km7", "dash.month_km", "dash.avg_trip_km",
@@ -555,5 +560,31 @@ class LayoutConfigTest {
         assertEquals(CardWidth.Half, paired.cells[0].width)
         assertEquals(CardHeight.High, paired.rowHeight)
         assertEquals(CardHeight.High, paired.cells[0].contentHeight)
+    }
+
+    @Test
+    fun realtimeCardsAreGroupedTogetherInCatalog() {
+        val grouped = CardCatalog.grouped()
+        assertEquals(
+            setOf(
+                CardCategories.REALTIME, CardCategories.DRIVING, CardCategories.CHARGING,
+                CardCategories.MONTHLY, CardCategories.VEHICLE, CardCategories.CHARTS
+            ),
+            grouped.map { it.first }.toSet()
+        )
+        val allKeys = grouped.flatMap { (_, defs) -> defs.map { it.key } }
+        assertEquals(CardCatalog.all.size, allKeys.size)
+        assertEquals(CardCatalog.all.map { it.key }.toSet(), allKeys.toSet())
+
+        // 「实时状态」分类与界面绿点标记的实时卡片一一对应
+        val realtime = grouped.first { it.first == CardCategories.REALTIME }.second.map { it.key }.toSet()
+        val liveKeys = setOf("dash.battery", "dash.range", "dash.total_mileage") +
+            CardCatalog.all.filter { it.key.startsWith("status.") }.map { it.key }
+        assertEquals(liveKeys, realtime)
+        assertTrue(!CardCatalog.find("dash.avg_energy")!!.category.equals(CardCategories.REALTIME))
+        assertTrue(CardCatalog.find("dash.avg_energy")!!.category == CardCategories.DRIVING)
+        // 整行图表卡片统一归入「图表与统计」
+        assertTrue(CardCatalog.all.filter { it.size == CardSize.Wide }
+            .all { it.category == CardCategories.CHARTS })
     }
 }

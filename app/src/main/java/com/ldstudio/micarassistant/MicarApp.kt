@@ -44,7 +44,7 @@ class MicarApp : Application() {
                     SyncScheduler.apply(this@MicarApp, enabled, interval)
                 }
         }
-        // 实时状态轮询：与全量同步解耦，按用户设置周期请求高频 iid 子集
+        // 实时状态轮询：与全量同步解耦，按用户设置周期请求全部车况 iid
         container.appScope.launch {
             container.settings.settings
                 .map { it.realtimeEnabled to it.realtimeIntervalSeconds }

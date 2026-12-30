@@ -25,6 +25,16 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.1.0",
+            commit = "PENDING",
+            date = "2026-12-31",
+            changes = listOf(
+                "实时状态轮询改为请求全部车况 iid（与全量车况一致，单次请求覆盖电量、续航、车速、档位、门窗、胎压、定位、空调/座舱、哨兵、远程启动与定时充电），所有实时状态卡片同步刷新",
+                "添加卡片选择器按数据来源重新划分分类：实时状态、行车、充电、月度、车辆与停车、图表与统计；全部实时 iid 卡片（含绿点标记的电量/续航/累计里程与全部 status 卡片）集中归入「实时状态」",
+                "明确后续版本号规则：功能迭代提升中间位（minor，如 1.1.0），第三段（patch）仅用于修复 bug 的小版本；versionCode 每次递增"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.64",
             commit = "d0b5ea6",
             date = "2026-12-30",

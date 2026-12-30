@@ -76,114 +76,120 @@ data class CardDef(
     val size: CardSize
 )
 
+/** 卡片选择器中的分类名称：按数据来源划分，所有实时 iid 卡片统一归入「实时状态」 */
+object CardCategories {
+    const val REALTIME = "实时状态"
+    const val DRIVING = "行车"
+    const val CHARGING = "充电"
+    const val MONTHLY = "月度"
+    const val VEHICLE = "车辆与停车"
+    const val CHARTS = "图表与统计"
+}
+
 /** 可组件化卡片的统一目录（供卡片选择器、编辑标题与布局校验使用） */
 object CardCatalog {
     val all: List<CardDef> = listOf(
-        // 总览：核心指标（小卡片）
-        CardDef("dash.battery", "剩余电量", "总览", CardSize.Kpi),
-        CardDef("dash.range", "动态续航", "总览", CardSize.Kpi),
-        CardDef("dash.total_mileage", "累计里程", "总览", CardSize.Kpi),
-        CardDef("dash.avg_energy", "平均电耗", "总览", CardSize.Kpi),
-        CardDef("dash.charge_count", "充电次数", "总览", CardSize.Kpi),
-        CardDef("dash.recent_trips", "近期行程", "总览", CardSize.Kpi),
-        // 总览：驾驶方式与图表（整行）
-        CardDef("dash.drive_mode", "驾驶方式", "总览", CardSize.Wide),
-        // 总览：行车速览
-        CardDef("dash.today_trips", "今日行程", "总览", CardSize.Info),
-        CardDef("dash.trips30", "近 30 天行程", "总览", CardSize.Info),
-        CardDef("dash.km30", "近 30 天里程", "总览", CardSize.Info),
-        CardDef("dash.latest_trip", "最近行程", "总览", CardSize.Info),
-        CardDef("dash.latest_charge", "最近充电", "总览", CardSize.Info),
-        CardDef("dash.latest_charge_energy", "最近充电电量", "总览", CardSize.Info),
-        // 行车：由行程摘要与每日里程派生
-        CardDef("dash.today_km", "今日里程", "行车", CardSize.Info),
-        CardDef("dash.today_duration", "今日驾驶时长", "行车", CardSize.Info),
-        CardDef("dash.yesterday_km", "昨日里程", "行车", CardSize.Info),
-        CardDef("dash.week_km", "本周里程", "行车", CardSize.Info),
-        CardDef("dash.week_trips", "本周行程", "行车", CardSize.Info),
-        CardDef("dash.km7", "近 7 天里程", "行车", CardSize.Info),
-        CardDef("dash.month_km", "本月里程", "行车", CardSize.Info),
-        CardDef("dash.month_trips", "本月行程", "行车", CardSize.Info),
-        CardDef("dash.avg_trip_km", "平均单次里程", "行车", CardSize.Info),
-        CardDef("dash.avg_trip_duration", "平均单次时长", "行车", CardSize.Info),
-        CardDef("dash.longest_trip", "最长单次行程", "行车", CardSize.Info),
-        CardDef("dash.max_speed", "最高车速", "行车", CardSize.Info),
-        CardDef("dash.ad_km", "辅助驾驶里程", "行车", CardSize.Info),
-        CardDef("dash.ad_percent", "辅助驾驶占比", "行车", CardSize.Info),
-        CardDef("dash.apa_count", "自动泊车次数", "行车", CardSize.Info),
-        CardDef("dash.avp_count", "代客泊车次数", "行车", CardSize.Info),
-        // 充电：由充电记录派生
-        CardDef("dash.today_charge_energy", "今日充电电量", "充电", CardSize.Info),
-        CardDef("dash.today_charge_count", "今日充电次数", "充电", CardSize.Info),
-        CardDef("dash.month_charge_energy", "本月充电电量", "充电", CardSize.Info),
-        CardDef("dash.month_charge_count", "本月充电次数", "充电", CardSize.Info),
-        CardDef("dash.avg_charge_energy", "平均单次充电量", "充电", CardSize.Info),
-        CardDef("dash.total_charge_energy", "累计充电电量", "充电", CardSize.Info),
-        CardDef("dash.dc_charge_count", "快充次数", "充电", CardSize.Info),
-        CardDef("dash.ac_charge_count", "慢充次数", "充电", CardSize.Info),
-        CardDef("dash.latest_charge_duration", "最近充电时长", "充电", CardSize.Info),
+        // 实时状态：全部来自车况 iid，由实时轮询一次请求同步刷新，卡片带绿点标记
+        CardDef("dash.battery", "剩余电量", CardCategories.REALTIME, CardSize.Kpi),
+        CardDef("dash.range", "动态续航", CardCategories.REALTIME, CardSize.Kpi),
+        CardDef("dash.total_mileage", "累计里程", CardCategories.REALTIME, CardSize.Kpi),
+        CardDef("status.cltc_range", "续航(CLTC)", CardCategories.REALTIME, CardSize.Info),
+        CardDef("status.wltc_range", "续航(WLTC)", CardCategories.REALTIME, CardSize.Info),
+        CardDef("status.charge_port", "充电口", CardCategories.REALTIME, CardSize.Info),
+        CardDef("status.speed", "当前车速", CardCategories.REALTIME, CardSize.Info),
+        CardDef("status.gear", "档位", CardCategories.REALTIME, CardSize.Info),
+        CardDef("status.timestamp", "数据时间", CardCategories.REALTIME, CardSize.Info),
+        // 实时状态：门舱与锁闭
+        CardDef("status.lock", "车锁", CardCategories.REALTIME, CardSize.Info),
+        CardDef("status.frunk", "前备箱", CardCategories.REALTIME, CardSize.Info),
+        CardDef("status.trunk", "后备箱", CardCategories.REALTIME, CardSize.Info),
+        CardDef("status.window_fl", "主驾车窗", CardCategories.REALTIME, CardSize.Info),
+        CardDef("status.window_fr", "副驾车窗", CardCategories.REALTIME, CardSize.Info),
+        CardDef("status.window_rl", "左后车窗", CardCategories.REALTIME, CardSize.Info),
+        CardDef("status.window_rr", "右后车窗", CardCategories.REALTIME, CardSize.Info),
+        // 实时状态：空调与座舱
+        CardDef("status.ac", "空调", CardCategories.REALTIME, CardSize.Info),
+        CardDef("status.target_temp", "空调温度", CardCategories.REALTIME, CardSize.Info),
+        CardDef("status.in_temp", "车内温度", CardCategories.REALTIME, CardSize.Info),
+        CardDef("status.defrost", "前挡除雾", CardCategories.REALTIME, CardSize.Info),
+        CardDef("status.rear_defrost", "后档加热", CardCategories.REALTIME, CardSize.Info),
+        CardDef("status.max_cool", "极速制冷", CardCategories.REALTIME, CardSize.Info),
+        CardDef("status.max_heat", "极速制热", CardCategories.REALTIME, CardSize.Info),
+        // 实时状态：胎压
+        CardDef("status.tire_fl", "主驾胎压", CardCategories.REALTIME, CardSize.Info),
+        CardDef("status.tire_fr", "副驾胎压", CardCategories.REALTIME, CardSize.Info),
+        CardDef("status.tire_rl", "左后胎压", CardCategories.REALTIME, CardSize.Info),
+        CardDef("status.tire_rr", "右后胎压", CardCategories.REALTIME, CardSize.Info),
+        // 实时状态：远程与定时
+        CardDef("status.sentry", "哨兵模式", CardCategories.REALTIME, CardSize.Info),
+        CardDef("status.remote_start", "远程启动", CardCategories.REALTIME, CardSize.Info),
+        CardDef("status.remote_start_time", "远程启动时间", CardCategories.REALTIME, CardSize.Info),
+        CardDef("status.scheduled_charge", "定时充电", CardCategories.REALTIME, CardSize.Info),
+        CardDef("status.scheduled_start", "定时充电开始", CardCategories.REALTIME, CardSize.Info),
+        CardDef("status.scheduled_end", "定时充电结束", CardCategories.REALTIME, CardSize.Info),
+        // 行车：电耗、行程与驾驶派生指标
+        CardDef("dash.avg_energy", "平均电耗", CardCategories.DRIVING, CardSize.Kpi),
+        CardDef("dash.recent_trips", "近期行程", CardCategories.DRIVING, CardSize.Kpi),
+        CardDef("dash.today_trips", "今日行程", CardCategories.DRIVING, CardSize.Info),
+        CardDef("dash.trips30", "近 30 天行程", CardCategories.DRIVING, CardSize.Info),
+        CardDef("dash.km30", "近 30 天里程", CardCategories.DRIVING, CardSize.Info),
+        CardDef("dash.latest_trip", "最近行程", CardCategories.DRIVING, CardSize.Info),
+        CardDef("dash.today_km", "今日里程", CardCategories.DRIVING, CardSize.Info),
+        CardDef("dash.today_duration", "今日驾驶时长", CardCategories.DRIVING, CardSize.Info),
+        CardDef("dash.yesterday_km", "昨日里程", CardCategories.DRIVING, CardSize.Info),
+        CardDef("dash.week_km", "本周里程", CardCategories.DRIVING, CardSize.Info),
+        CardDef("dash.week_trips", "本周行程", CardCategories.DRIVING, CardSize.Info),
+        CardDef("dash.km7", "近 7 天里程", CardCategories.DRIVING, CardSize.Info),
+        CardDef("dash.month_km", "本月里程", CardCategories.DRIVING, CardSize.Info),
+        CardDef("dash.month_trips", "本月行程", CardCategories.DRIVING, CardSize.Info),
+        CardDef("dash.avg_trip_km", "平均单次里程", CardCategories.DRIVING, CardSize.Info),
+        CardDef("dash.avg_trip_duration", "平均单次时长", CardCategories.DRIVING, CardSize.Info),
+        CardDef("dash.longest_trip", "最长单次行程", CardCategories.DRIVING, CardSize.Info),
+        CardDef("dash.max_speed", "最高车速", CardCategories.DRIVING, CardSize.Info),
+        CardDef("dash.ad_km", "辅助驾驶里程", CardCategories.DRIVING, CardSize.Info),
+        CardDef("dash.ad_percent", "辅助驾驶占比", CardCategories.DRIVING, CardSize.Info),
+        CardDef("dash.apa_count", "自动泊车次数", CardCategories.DRIVING, CardSize.Info),
+        CardDef("dash.avp_count", "代客泊车次数", CardCategories.DRIVING, CardSize.Info),
+        // 充电：充电次数、电量与时长统计
+        CardDef("dash.charge_count", "充电次数", CardCategories.CHARGING, CardSize.Kpi),
+        CardDef("dash.latest_charge", "最近充电", CardCategories.CHARGING, CardSize.Info),
+        CardDef("dash.latest_charge_energy", "最近充电电量", CardCategories.CHARGING, CardSize.Info),
+        CardDef("dash.today_charge_energy", "今日充电电量", CardCategories.CHARGING, CardSize.Info),
+        CardDef("dash.today_charge_count", "今日充电次数", CardCategories.CHARGING, CardSize.Info),
+        CardDef("dash.month_charge_energy", "本月充电电量", CardCategories.CHARGING, CardSize.Info),
+        CardDef("dash.month_charge_count", "本月充电次数", CardCategories.CHARGING, CardSize.Info),
+        CardDef("dash.avg_charge_energy", "平均单次充电量", CardCategories.CHARGING, CardSize.Info),
+        CardDef("dash.total_charge_energy", "累计充电电量", CardCategories.CHARGING, CardSize.Info),
+        CardDef("dash.dc_charge_count", "快充次数", CardCategories.CHARGING, CardSize.Info),
+        CardDef("dash.ac_charge_count", "慢充次数", CardCategories.CHARGING, CardSize.Info),
+        CardDef("dash.latest_charge_duration", "最近充电时长", CardCategories.CHARGING, CardSize.Info),
         // 月度：当前自然月的月度统计
-        CardDef("dash.month_avail_days", "本月活跃天数", "月度", CardSize.Info),
-        CardDef("dash.month_energy", "本月总耗电", "月度", CardSize.Info),
-        CardDef("dash.month_avg_energy", "本月平均电耗", "月度", CardSize.Info),
-        CardDef("dash.month_max_trip", "本月单次最远", "月度", CardSize.Info),
-        CardDef("dash.month_drive_energy_pct", "本月驱动能耗占比", "月度", CardSize.Info),
-        CardDef("dash.month_climate_energy_pct", "本月空调能耗占比", "月度", CardSize.Info),
-        // 总览：车辆信息
-        CardDef("dash.vehicle_name", "车辆", "总览", CardSize.Info),
-        CardDef("dash.vehicle_model", "车型", "总览", CardSize.Info),
-        CardDef("dash.vehicle_plate", "车牌", "总览", CardSize.Info),
-        CardDef("dash.daily_km", "日均里程", "总览", CardSize.Info),
-        CardDef("dash.bind_days", "相伴天数", "总览", CardSize.Info),
-        CardDef("dash.best_energy", "最佳电耗", "总览", CardSize.Info),
-        CardDef("dash.last_trip_score", "上次行程评分", "总览", CardSize.Info),
-        CardDef("dash.parking", "停车位", "总览", CardSize.Info),
-        CardDef("dash.parking_time", "停车时间", "总览", CardSize.Info),
-        CardDef("dash.parking_map", "停车地图", "总览", CardSize.Info),
-        // 总览：图表
-        CardDef("dash.mileage_curve", "累计里程增长曲线", "总览", CardSize.Wide),
-        CardDef("dash.monthly_mileage", "月度里程趋势", "总览", CardSize.Wide),
-        // 车况：电量、续航与充电
-        CardDef("status.cltc_range", "续航(CLTC)", "车况", CardSize.Info),
-        CardDef("status.wltc_range", "续航(WLTC)", "车况", CardSize.Info),
-        CardDef("status.charge_port", "充电口", "车况", CardSize.Info),
-        CardDef("status.speed", "当前车速", "车况", CardSize.Info),
-        CardDef("status.gear", "档位", "车况", CardSize.Info),
-        CardDef("status.timestamp", "数据时间", "车况", CardSize.Info),
-        // 车况：门舱与锁闭
-        CardDef("status.lock", "车锁", "车况", CardSize.Info),
-        CardDef("status.frunk", "前备箱", "车况", CardSize.Info),
-        CardDef("status.trunk", "后备箱", "车况", CardSize.Info),
-        CardDef("status.window_fl", "主驾车窗", "车况", CardSize.Info),
-        CardDef("status.window_fr", "副驾车窗", "车况", CardSize.Info),
-        CardDef("status.window_rl", "左后车窗", "车况", CardSize.Info),
-        CardDef("status.window_rr", "右后车窗", "车况", CardSize.Info),
-        // 车况：空调与座舱
-        CardDef("status.ac", "空调", "车况", CardSize.Info),
-        CardDef("status.target_temp", "空调温度", "车况", CardSize.Info),
-        CardDef("status.in_temp", "车内温度", "车况", CardSize.Info),
-        CardDef("status.defrost", "前挡除雾", "车况", CardSize.Info),
-        CardDef("status.rear_defrost", "后档加热", "车况", CardSize.Info),
-        CardDef("status.max_cool", "极速制冷", "车况", CardSize.Info),
-        CardDef("status.max_heat", "极速制热", "车况", CardSize.Info),
-        // 车况：胎压
-        CardDef("status.tire_fl", "主驾胎压", "车况", CardSize.Info),
-        CardDef("status.tire_fr", "副驾胎压", "车况", CardSize.Info),
-        CardDef("status.tire_rl", "左后胎压", "车况", CardSize.Info),
-        CardDef("status.tire_rr", "右后胎压", "车况", CardSize.Info),
-        // 车况：远程与定时
-        CardDef("status.sentry", "哨兵模式", "车况", CardSize.Info),
-        CardDef("status.remote_start", "远程启动", "车况", CardSize.Info),
-        CardDef("status.remote_start_time", "远程启动时间", "车况", CardSize.Info),
-        CardDef("status.scheduled_charge", "定时充电", "车况", CardSize.Info),
-        CardDef("status.scheduled_start", "定时充电开始", "车况", CardSize.Info),
-        CardDef("status.scheduled_end", "定时充电结束", "车况", CardSize.Info),
-        // 统计
-        CardDef("eff.month_list", "月度统计列表", "统计", CardSize.Wide),
-        CardDef("eff.extreme_duration", "行程之最 · 里程与时长", "统计", CardSize.Wide),
-        CardDef("eff.extreme_time", "行程之最 · 出发与抵达", "统计", CardSize.Wide),
-        CardDef("eff.extreme_energy", "行程之最 · 速度与能耗", "统计", CardSize.Wide),
-        CardDef("eff.extreme_score", "行程之最 · 驾驶评分", "统计", CardSize.Wide)
+        CardDef("dash.month_avail_days", "本月活跃天数", CardCategories.MONTHLY, CardSize.Info),
+        CardDef("dash.month_energy", "本月总耗电", CardCategories.MONTHLY, CardSize.Info),
+        CardDef("dash.month_avg_energy", "本月平均电耗", CardCategories.MONTHLY, CardSize.Info),
+        CardDef("dash.month_max_trip", "本月单次最远", CardCategories.MONTHLY, CardSize.Info),
+        CardDef("dash.month_drive_energy_pct", "本月驱动能耗占比", CardCategories.MONTHLY, CardSize.Info),
+        CardDef("dash.month_climate_energy_pct", "本月空调能耗占比", CardCategories.MONTHLY, CardSize.Info),
+        // 车辆与停车：车辆身份、相伴天数与停车信息
+        CardDef("dash.vehicle_name", "车辆", CardCategories.VEHICLE, CardSize.Info),
+        CardDef("dash.vehicle_model", "车型", CardCategories.VEHICLE, CardSize.Info),
+        CardDef("dash.vehicle_plate", "车牌", CardCategories.VEHICLE, CardSize.Info),
+        CardDef("dash.daily_km", "日均里程", CardCategories.VEHICLE, CardSize.Info),
+        CardDef("dash.bind_days", "相伴天数", CardCategories.VEHICLE, CardSize.Info),
+        CardDef("dash.best_energy", "最佳电耗", CardCategories.VEHICLE, CardSize.Info),
+        CardDef("dash.last_trip_score", "上次行程评分", CardCategories.VEHICLE, CardSize.Info),
+        CardDef("dash.parking", "停车位", CardCategories.VEHICLE, CardSize.Info),
+        CardDef("dash.parking_time", "停车时间", CardCategories.VEHICLE, CardSize.Info),
+        CardDef("dash.parking_map", "停车地图", CardCategories.VEHICLE, CardSize.Info),
+        // 图表与统计：整行卡片
+        CardDef("dash.drive_mode", "驾驶方式", CardCategories.CHARTS, CardSize.Wide),
+        CardDef("dash.mileage_curve", "累计里程增长曲线", CardCategories.CHARTS, CardSize.Wide),
+        CardDef("dash.monthly_mileage", "月度里程趋势", CardCategories.CHARTS, CardSize.Wide),
+        CardDef("eff.month_list", "月度统计列表", CardCategories.CHARTS, CardSize.Wide),
+        CardDef("eff.extreme_duration", "行程之最 · 里程与时长", CardCategories.CHARTS, CardSize.Wide),
+        CardDef("eff.extreme_time", "行程之最 · 出发与抵达", CardCategories.CHARTS, CardSize.Wide),
+        CardDef("eff.extreme_energy", "行程之最 · 速度与能耗", CardCategories.CHARTS, CardSize.Wide),
+        CardDef("eff.extreme_score", "行程之最 · 驾驶评分", CardCategories.CHARTS, CardSize.Wide)
     )
 
     private val index: Map<String, CardDef> = all.associateBy { it.key }
@@ -229,7 +235,7 @@ object CardCatalog {
         if (def.key == PARKING_MAP_KEY) listOf(CardHeight.Auto, CardHeight.High, CardHeight.Tall)
         else listOf(CardHeight.Auto, CardHeight.Low, CardHeight.High)
 
-    /** 按出现顺序分组的卡片目录（总览 / 车况 / 统计） */
+    /** 按出现顺序分组的卡片目录（实时状态 / 行车 / 充电 / 月度 / 车辆与停车 / 图表与统计） */
     fun grouped(): List<Pair<String, List<CardDef>>> =
         all.groupBy { it.category }.map { (category, defs) -> category to defs }
 }

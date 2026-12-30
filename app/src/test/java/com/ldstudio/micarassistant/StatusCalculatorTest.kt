@@ -123,6 +123,20 @@ class StatusCalculatorTest {
     }
 
     @Test
+    fun realtimeIidsCoverEntireStatusSet() {
+        assertEquals(Constants.REFRESH_IIDS, Constants.REALTIME_IIDS)
+        // 空调/座舱、哨兵、远程启动与定时充电等字段也纳入同一次实时请求
+        assertTrue(
+            Constants.REALTIME_IIDS.containsAll(
+                setOf(
+                    "7.2.1", "7.2.3", "7.1.1", "7.1.4", "12.1.2", "7.7.13", "7.7.12",
+                    "10.1.1", "13.11.4", "13.11.5", "17.1.5", "17.1.6", "17.1.7"
+                )
+            )
+        )
+    }
+
+    @Test
     fun statusTextsMatchSchemaValMaps() {
         // 车锁：1=已解锁，2=已锁车
         assertEquals("已解锁", StatusCalculator.lockText(1))
