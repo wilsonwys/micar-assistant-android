@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.63",
-            commit = "PENDING",
+            commit = "a28d75c",
             date = "2026-12-30",
             changes = listOf(
                 "自动同步周期更灵活：新增 2 小时、12 小时、24 小时预设，并支持自定义 15–1440 分钟（系统后台任务最低 15 分钟）",
