@@ -8,10 +8,12 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Color as AndroidColor
 import android.graphics.Paint
+import android.graphics.Point
 import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.view.GestureDetector
 import android.view.MotionEvent
@@ -89,6 +91,7 @@ import com.ldstudio.micarassistant.domain.PrivacyMask
 import com.ldstudio.micarassistant.domain.RegionFootprint
 import com.ldstudio.micarassistant.domain.RegionShape
 import com.ldstudio.micarassistant.domain.TrackLine
+import com.ldstudio.micarassistant.domain.TrackSpeed
 import com.ldstudio.micarassistant.domain.TrackPoint
 import com.ldstudio.micarassistant.ui.components.PanelShape
 import com.ldstudio.micarassistant.ui.theme.LocalMicarColors
@@ -238,6 +241,9 @@ private class DoubleTapZoomController(
         detector.onTouchEvent(ev)
         if (!active) return false
         when (ev.actionMasked) {
+            // 触发双击的第二次 DOWN 必须在此消费，不能传给地图库，否则地图库自带的双击放大先执行一次；
+            // 此时手指尚未离开屏幕，不放大，只有抬手（未滑动）才放大一级。
+            MotionEvent.ACTION_DOWN -> return true
             MotionEvent.ACTION_MOVE -> {
                 val dy = startY - ev.y
                 if (abs(dy) > touchSlop) moved = true
@@ -485,6 +491,7 @@ private class OsmOverlayHolder {
     val geometryOverlays = mutableListOf<Overlay>()
     var replayMarker: Marker? = null
     var lastReplay: TrackPoint? = null
+    var lastReplaySpeed: String? = null
     var myLocationMarker: Marker? = null
     var lastMyLocation: TrackPoint? = null
     var lastMyHeading: Float? = null
@@ -503,6 +510,7 @@ private class AMapOverlayHolder {
     var geometryKey: String? = null
     var replayMarker: AMapMarker? = null
     var lastReplay: TrackPoint? = null
+    var lastReplaySpeed: String? = null
     var myLocationMarker: AMapMarker? = null
     var lastMyLocation: TrackPoint? = null
     var lastMyHeading: Float? = null
@@ -575,6 +583,8 @@ fun MicarMap(
     regionFootprint: RegionFootprint? = null,
     modifier: Modifier = Modifier,
     replayPoint: TrackPoint? = null,
+    /** 回放当前位置的速度（km/h），非 null 时在回放标记上方显示速度气泡 */
+    replaySpeed: Float? = null,
     height: Int = 260,
     allowFullscreen: Boolean = true,
     /** 起终点标记气泡是否加「起点：/终点：」前缀；停车地图等单点场景传 false 直接显示原名 */
@@ -652,6 +662,7 @@ fun MicarMap(
             amapKey = amapKey,
             amapPrivacyAgreed = amapPrivacyAgreed,
             replayPoint = replayPoint,
+            replaySpeed = replaySpeed,
             onMarkerClick = handleMarkerClick,
             controls = embeddedControls,
             modifier = interactiveModifier,
@@ -708,6 +719,7 @@ fun MicarMap(
                     amapKey = amapKey,
                     amapPrivacyAgreed = amapPrivacyAgreed,
                     replayPoint = replayPoint,
+                    replaySpeed = replaySpeed,
                     onMarkerClick = handleMarkerClick,
                     controls = fullscreenControls,
                     modifier = Modifier.fillMaxSize(),
@@ -880,7 +892,8 @@ private fun MicarMapCanvas(
     myLocation: TrackPoint? = null,
     myLocationHeading: Float? = null,
     parkingPoint: TrackPoint? = null,
-    parkingLabel: String = "车辆位置"
+    parkingLabel: String = "车辆位置",
+    replaySpeed: Float? = null
 ) {
     val useAmap = mapProvider == "amap" && amapKey.isNotBlank() && amapPrivacyAgreed
     if (useAmap) {
@@ -889,6 +902,7 @@ private fun MicarMapCanvas(
             regionFootprint = regionFootprint,
             amapKey = amapKey,
             replayPoint = replayPoint,
+            replaySpeed = replaySpeed,
             onMarkerClick = onMarkerClick,
             controls = controls,
             modifier = modifier,
@@ -903,6 +917,7 @@ private fun MicarMapCanvas(
             lines = lines,
             regionFootprint = regionFootprint,
             replayPoint = replayPoint,
+            replaySpeed = replaySpeed,
             onMarkerClick = onMarkerClick,
             controls = controls,
             modifier = modifier,
@@ -927,7 +942,8 @@ private fun OSMDroidComposable(
     myLocation: TrackPoint? = null,
     myLocationHeading: Float? = null,
     parkingPoint: TrackPoint? = null,
-    parkingLabel: String = "车辆位置"
+    parkingLabel: String = "车辆位置",
+    replaySpeed: Float? = null
 ) {
     val context = LocalContext.current
     val colors = LocalMicarColors.current
@@ -935,6 +951,7 @@ private fun OSMDroidComposable(
     val bgArgb = colors.surface2.toArgb()
     val density = context.resources.displayMetrics.density
     val holder = remember { OsmOverlayHolder() }
+    val replayIconCache = remember { HashMap<String, Pair<Bitmap, Float>>() }
     val markerClick = rememberUpdatedState(onMarkerClick)
     val latestMyLocation by rememberUpdatedState(myLocation)
     val latestMyHeading by rememberUpdatedState(myLocationHeading)
@@ -1077,15 +1094,26 @@ private fun OSMDroidComposable(
                             val pts = line.points.map { GeoPoint(it.lat, it.lng) }
                             if (pts.isEmpty()) continue
                             if (pts.size >= 2) {
-                                val poly = Polyline(map)
-                                poly.setPoints(pts)
-                                poly.outlinePaint.color = AndroidColor.parseColor("#FF6700")
-                                poly.outlinePaint.strokeWidth = line.weight * density
-                                poly.outlinePaint.alpha = (line.opacity * 255).toInt().coerceIn(0, 255)
-                                // osmdroid 的 Polyline 点击默认会弹出空白 InfoWindow，这里消费掉点击事件
-                                poly.setOnClickListener { _, _, _ -> true }
-                                map.overlays.add(poly)
-                                holder.geometryOverlays.add(poly)
+                                val speedTrack = TrackSpeed.build(line.points)
+                                if (speedTrack != null) {
+                                    val overlay = SpeedTrackOverlay(
+                                        track = speedTrack,
+                                        strokeWidth = line.weight * density,
+                                        alpha = (line.opacity * 255).toInt().coerceIn(0, 255)
+                                    )
+                                    map.overlays.add(overlay)
+                                    holder.geometryOverlays.add(overlay)
+                                } else {
+                                    val poly = Polyline(map)
+                                    poly.setPoints(pts)
+                                    poly.outlinePaint.color = AndroidColor.parseColor("#FF6700")
+                                    poly.outlinePaint.strokeWidth = line.weight * density
+                                    poly.outlinePaint.alpha = (line.opacity * 255).toInt().coerceIn(0, 255)
+                                    // osmdroid 的 Polyline 点击默认会弹出空白 InfoWindow，这里消费掉点击事件
+                                    poly.setOnClickListener { _, _, _ -> true }
+                                    map.overlays.add(poly)
+                                    holder.geometryOverlays.add(poly)
+                                }
                             }
                             val startTitle = markerTitle(line.startLabel, "起点", markerPrefix)
                             val endTitle = markerTitle(line.endLabel, "终点", markerPrefix)
@@ -1120,22 +1148,26 @@ private fun OSMDroidComposable(
 
                 val rp = replayPoint
                 if (rp != null) {
-                    if (holder.lastReplay != rp) {
+                    val speedText = replaySpeed?.let { "${it.roundToInt()} km/h" }
+                    if (holder.lastReplay != rp || holder.lastReplaySpeed != speedText) {
                         val marker = holder.replayMarker
                         if (marker == null) {
-                            val created = newOsmMarker(map, rp, "回放位置", "#00B8A9", 22) { markerClick.value(it) }
+                            val created = newOsmReplayMarker(map, rp, speedText, replayIconCache) { markerClick.value(it) }
                             map.overlays.add(created)
                             holder.replayMarker = created
                         } else {
                             marker.position = GeoPoint(rp.lat, rp.lng)
+                            applyOsmReplayMarker(marker, map, speedText, replayIconCache)
                         }
                         holder.lastReplay = rp
+                        holder.lastReplaySpeed = speedText
                         map.invalidate()
                     }
                 } else if (holder.replayMarker != null) {
                     holder.replayMarker?.let { map.overlays.remove(it) }
                     holder.replayMarker = null
                     holder.lastReplay = null
+                    holder.lastReplaySpeed = null
                     map.invalidate()
                 }
 
@@ -1253,6 +1285,177 @@ private fun newOsmMarker(
     return marker
 }
 
+/** 回放速度气泡图标：上方深色圆角气泡显示速度，下方青绿圆点定位；返回 bitmap 与圆点圆心的纵向锚点比例 */
+private fun replaySpeedBitmap(context: Context, speedText: String): Pair<Bitmap, Float> {
+    val density = context.resources.displayMetrics.density
+    val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = AndroidColor.WHITE
+        textSize = 11f * density
+        typeface = Typeface.DEFAULT_BOLD
+        textAlign = Paint.Align.CENTER
+    }
+    val fm = textPaint.fontMetrics
+    val textW = textPaint.measureText(speedText)
+    val padH = 7f * density
+    val padV = 4f * density
+    val bubbleW = textW + padH * 2
+    val bubbleH = (fm.descent - fm.ascent) + padV * 2
+    val gap = 3f * density
+    val dotR = 6f * density
+    val ringW = 1.6f * density
+    val margin = 2f * density
+    val width = maxOf(bubbleW, (dotR + ringW) * 2) + margin * 2
+    val height = bubbleH + gap + (dotR + ringW) * 2 + margin * 2
+    val w = width.toInt().coerceAtLeast(1)
+    val h = height.toInt().coerceAtLeast(1)
+    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bmp)
+    val cx = w / 2f
+    val bubble = RectF(cx - bubbleW / 2f, margin, cx + bubbleW / 2f, margin + bubbleH)
+    val bubblePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = AndroidColor.parseColor("#E6202429")
+        style = Paint.Style.FILL
+    }
+    canvas.drawRoundRect(bubble, bubbleH / 2f, bubbleH / 2f, bubblePaint)
+    val baseline = bubble.centerY() - (fm.ascent + fm.descent) / 2f
+    canvas.drawText(speedText, cx, baseline, textPaint)
+    val dotCy = h - margin - dotR - ringW
+    val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.argb(70, 0, 0, 0) }
+    canvas.drawCircle(cx, dotCy + ringW * 0.5f, dotR, shadow)
+    val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.parseColor("#00B8A9") }
+    canvas.drawCircle(cx, dotCy, dotR, fill)
+    val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = AndroidColor.WHITE
+        style = Paint.Style.STROKE
+        strokeWidth = ringW
+    }
+    canvas.drawCircle(cx, dotCy, dotR, ring)
+    return bmp to (dotCy / h)
+}
+
+private fun replaySpeedIcon(
+    context: Context,
+    speedText: String,
+    cache: MutableMap<String, Pair<Bitmap, Float>>
+): Pair<Bitmap, Float> {
+    cache[speedText]?.let { return it }
+    if (cache.size > 200) cache.clear()
+    val icon = replaySpeedBitmap(context, speedText)
+    cache[speedText] = icon
+    return icon
+}
+
+private fun newOsmReplayMarker(
+    map: OsmMapView,
+    p: TrackPoint,
+    speedText: String?,
+    cache: MutableMap<String, Pair<Bitmap, Float>>,
+    onClick: (String) -> Unit
+): Marker {
+    val marker = Marker(map)
+    marker.position = GeoPoint(p.lat, p.lng)
+    applyOsmReplayMarker(marker, map, speedText, cache)
+    marker.setOnMarkerClickListener { m, _ ->
+        val text = m.title
+        if (!text.isNullOrBlank()) onClick(text)
+        true
+    }
+    return marker
+}
+
+private fun applyOsmReplayMarker(
+    marker: Marker,
+    map: OsmMapView,
+    speedText: String?,
+    cache: MutableMap<String, Pair<Bitmap, Float>>
+) {
+    if (speedText == null) {
+        marker.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+        val bmp = dotBitmap(map.context, "#00B8A9", 22)
+        marker.icon = BitmapDrawable(map.resources, bmp).apply {
+            setBounds(0, 0, intrinsicWidth, intrinsicHeight)
+        }
+        marker.title = "回放位置"
+    } else {
+        val (bmp, anchorV) = replaySpeedIcon(map.context, speedText, cache)
+        marker.setAnchor(0.5f, anchorV)
+        marker.icon = BitmapDrawable(map.resources, bmp).apply {
+            setBounds(0, 0, intrinsicWidth, intrinsicHeight)
+        }
+        marker.title = "回放位置 · $speedText"
+    }
+}
+
+private fun amapReplayMarkerOptions(
+    context: Context,
+    pos: LatLng,
+    speedText: String?,
+    cache: MutableMap<String, Pair<Bitmap, Float>>
+): MarkerOptions {
+    val opts = MarkerOptions().position(pos).zIndex(200f)
+    if (speedText == null) {
+        opts.title("回放位置")
+            .icon(BitmapDescriptorFactory.fromBitmap(dotBitmap(context, "#00B8A9", 22)))
+            .anchor(0.5f, 0.5f)
+    } else {
+        val (bmp, anchorV) = replaySpeedIcon(context, speedText, cache)
+        opts.title("回放位置 · $speedText")
+            .icon(BitmapDescriptorFactory.fromBitmap(bmp))
+            .anchor(0.5f, anchorV)
+    }
+    return opts
+}
+
+private fun applyAmapReplayMarker(
+    marker: AMapMarker,
+    context: Context,
+    speedText: String?,
+    cache: MutableMap<String, Pair<Bitmap, Float>>
+) {
+    if (speedText == null) {
+        marker.title = "回放位置"
+        marker.setIcon(BitmapDescriptorFactory.fromBitmap(dotBitmap(context, "#00B8A9", 22)))
+        marker.setAnchor(0.5f, 0.5f)
+    } else {
+        val (bmp, anchorV) = replaySpeedIcon(context, speedText, cache)
+        marker.title = "回放位置 · $speedText"
+        marker.setIcon(BitmapDescriptorFactory.fromBitmap(bmp))
+        marker.setAnchor(0.5f, anchorV)
+    }
+}
+
+/** osmdroid 速度着色轨迹：逐小段按速度取色绘制，相邻段共享端点形成渐变 */
+private class SpeedTrackOverlay(
+    private val track: TrackSpeed.SpeedTrack,
+    private val strokeWidth: Float,
+    private val alpha: Int
+) : Overlay() {
+    private val colors: List<Int> = track.pointColors()
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        this.strokeWidth = strokeWidth
+    }
+    private val p1 = Point()
+    private val p2 = Point()
+
+    override fun draw(canvas: Canvas, mapView: OsmMapView, shadow: Boolean) {
+        val pts = track.points
+        if (pts.size < 2) return
+        val projection: Projection = mapView.projection
+        for (i in 0 until pts.size - 1) {
+            val a = pts[i]
+            val b = pts[i + 1]
+            projection.toPixels(GeoPoint(a.lat, a.lng), p1)
+            projection.toPixels(GeoPoint(b.lat, b.lng), p2)
+            paint.color = colors.getOrElse(i) { TrackSpeed.DEFAULT_LINE_COLOR }
+            paint.alpha = alpha
+            canvas.drawLine(p1.x.toFloat(), p1.y.toFloat(), p2.x.toFloat(), p2.y.toFloat(), paint)
+        }
+    }
+}
+
 /** 车辆位置标记：蓝底白边导航箭头，与停车地图小卡片内箭头一致 */
 private fun newCarOsmMarker(
     map: OsmMapView,
@@ -1288,12 +1491,14 @@ private fun AMapComposable(
     myLocation: TrackPoint? = null,
     myLocationHeading: Float? = null,
     parkingPoint: TrackPoint? = null,
-    parkingLabel: String = "车辆位置"
+    parkingLabel: String = "车辆位置",
+    replaySpeed: Float? = null
 ) {
     val context = LocalContext.current
     val dark = LocalMicarColors.current.isDark
     val density = context.resources.displayMetrics.density
     val holder = remember { AMapOverlayHolder() }
+    val replayIconCache = remember { HashMap<String, Pair<Bitmap, Float>>() }
     val markerClick = rememberUpdatedState(onMarkerClick)
     val latestMyLocation by rememberUpdatedState(myLocation)
     val latestMyHeading by rememberUpdatedState(myLocationHeading)
@@ -1435,13 +1640,27 @@ private fun AMapComposable(
                             val pts = line.points.map { LatLng(it.lat, it.lng) }
                             if (pts.isEmpty()) continue
                             if (pts.size >= 2) {
-                                map.addPolyline(
-                                    PolylineOptions()
-                                        .addAll(pts)
-                                        .color(AndroidColor.parseColor("#FF6700"))
-                                        .width(line.weight * 4f * density)
-                                        .geodesic(true)
-                                )
+                                val speedTrack = TrackSpeed.build(line.points)
+                                if (speedTrack != null) {
+                                    val colors = speedTrack.pointColors()
+                                    map.addPolyline(
+                                        PolylineOptions()
+                                            .addAll(speedTrack.points.map { LatLng(it.lat, it.lng) })
+                                            .useGradient(true)
+                                            .colorValues(colors)
+                                            .color(colors.firstOrNull() ?: TrackSpeed.DEFAULT_LINE_COLOR)
+                                            .width(line.weight * 4f * density)
+                                            .geodesic(false)
+                                    )
+                                } else {
+                                    map.addPolyline(
+                                        PolylineOptions()
+                                            .addAll(pts)
+                                            .color(AndroidColor.parseColor("#FF6700"))
+                                            .width(line.weight * 4f * density)
+                                            .geodesic(true)
+                                    )
+                                }
                             }
                             val startTitle = markerTitle(line.startLabel, "起点", markerPrefix)
                             val endTitle = markerTitle(line.endLabel, "终点", markerPrefix)
@@ -1509,27 +1728,26 @@ private fun AMapComposable(
 
                 val rp = replayPoint
                 if (rp != null) {
-                    if (holder.lastReplay != rp) {
+                    val speedText = replaySpeed?.let { "${it.roundToInt()} km/h" }
+                    if (holder.lastReplay != rp || holder.lastReplaySpeed != speedText) {
                         val pos = LatLng(rp.lat, rp.lng)
                         val marker = holder.replayMarker
                         if (marker == null) {
                             holder.replayMarker = map.addMarker(
-                                MarkerOptions()
-                                    .position(pos)
-                                    .title("回放位置")
-                                    .icon(BitmapDescriptorFactory.fromBitmap(dotBitmap(context, "#00B8A9", 22)))
-                                    .anchor(0.5f, 0.5f)
-                                    .zIndex(200f)
+                                amapReplayMarkerOptions(context, pos, speedText, replayIconCache)
                             )
                         } else {
                             marker.position = pos
+                            applyAmapReplayMarker(marker, context, speedText, replayIconCache)
                         }
                         holder.lastReplay = rp
+                        holder.lastReplaySpeed = speedText
                     }
                 } else if (holder.replayMarker != null) {
                     holder.replayMarker?.remove()
                     holder.replayMarker = null
                     holder.lastReplay = null
+                    holder.lastReplaySpeed = null
                 }
 
                 // 我的当前位置：实时跟随定位更新，蓝点加光晕与方向指示扇形

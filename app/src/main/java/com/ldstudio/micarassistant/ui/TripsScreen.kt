@@ -50,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -66,6 +67,7 @@ import com.ldstudio.micarassistant.domain.RegionIndex
 import com.ldstudio.micarassistant.domain.ReplayPath
 import com.ldstudio.micarassistant.domain.TrackLine
 import com.ldstudio.micarassistant.domain.TrackPoint
+import com.ldstudio.micarassistant.domain.TrackSpeed
 import com.ldstudio.micarassistant.domain.TripDetail
 import com.ldstudio.micarassistant.domain.TripsData
 import com.ldstudio.micarassistant.ui.components.EmptyBox
@@ -80,6 +82,7 @@ import com.ldstudio.micarassistant.ui.components.LoadingBox
 import com.ldstudio.micarassistant.ui.components.MicarCard
 import com.ldstudio.micarassistant.ui.components.NoteText
 import com.ldstudio.micarassistant.ui.components.SecondaryButton
+import kotlin.math.roundToInt
 import com.ldstudio.micarassistant.ui.components.SegmentItem
 import com.ldstudio.micarassistant.ui.components.SegmentedTabs
 import com.ldstudio.micarassistant.ui.components.SectionTitle
@@ -583,6 +586,33 @@ private fun limitTrackForMap(points: List<TrackPoint>, maxPoints: Int): List<Tra
     return out
 }
 
+/** 轨迹速度色带图例：慢（深红）→ 快（浅绿），并标注本段最高速度 */
+@Composable
+private fun SpeedLegend(maxKmh: Float) {
+    val c = LocalMicarColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text("慢", style = MaterialTheme.typography.labelSmall, color = c.muted, maxLines = 1)
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(6.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(Brush.horizontalGradient(TrackSpeed.legendColors.map { Color(it) }))
+        )
+        Text("快", style = MaterialTheme.typography.labelSmall, color = c.muted, maxLines = 1)
+        Text(
+            "最高 ${maxKmh.roundToInt()} km/h",
+            style = MaterialTheme.typography.labelSmall,
+            color = c.muted,
+            maxLines = 1
+        )
+    }
+}
+
 @Composable
 private fun TripMapCard(
     state: AppUiState,
@@ -593,6 +623,7 @@ private fun TripMapCard(
 ) {
     val c = LocalMicarColors.current
     val replayPath = remember(trackPts) { ReplayPath.build(trackPts) }
+    val speedTrack = remember(trackPts) { TrackSpeed.build(trackPts) }
     var playing by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
     var replayNonce by remember { mutableIntStateOf(0) }
@@ -629,6 +660,7 @@ private fun TripMapCard(
     val canReplay = replayPath != null && replayPath.size >= 2
     val showMarker = canReplay && (playing || progress > 0f)
     val replayPoint = if (showMarker) replayPath?.pointAt(progress) else null
+    val replaySpeed = if (showMarker) replayPath?.speedAt(progress) else null
     val statusText = when {
         playing -> "回放中 ${(progress * 100).toInt()}%"
         ended || progress >= 1f -> "回放结束"
@@ -652,6 +684,7 @@ private fun TripMapCard(
             amapPrivacyAgreed = state.settings.amapPrivacyAgreed,
             privacyMode = state.settings.privacyMode,
             replayPoint = replayPoint,
+            replaySpeed = replaySpeed,
             height = 240,
             onTouchActive = onTouchActive
         )
@@ -660,6 +693,10 @@ private fun TripMapCard(
         ) {
             Spacer(Modifier.height(6.dp))
             NoteText("未配置高德 Key，已使用公开瓦片。")
+        }
+        if (state.settings.mapEnabled && speedTrack != null) {
+            Spacer(Modifier.height(6.dp))
+            SpeedLegend(maxKmh = speedTrack.maxKmh)
         }
         if (state.settings.mapEnabled && state.settings.replayEnabled && canReplay) {
             Spacer(Modifier.height(8.dp))

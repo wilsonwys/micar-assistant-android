@@ -153,7 +153,8 @@ object DataParsers {
             val p = e as? JsonObject ?: return@mapNotNull null
             val lng = okCoord(p.str("longitude"))
             val lat = okCoord(p.str("latitude"))
-            if (lng != null && lat != null) TrackPoint(lng, lat) else null
+            val time = TimeUtil.parseTime(p.str("times") ?: p.str("time"))
+            if (lng != null && lat != null) TrackPoint(lng, lat, time) else null
         }
     }
 

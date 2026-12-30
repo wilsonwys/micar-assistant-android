@@ -14,9 +14,32 @@ import kotlin.math.sqrt
  */
 class ReplayPath private constructor(
     val points: List<TrackPoint>,
-    private val cumulative: DoubleArray
+    private val cumulative: DoubleArray,
+    /** 每段速度（km/h），size = points.size - 1；轨迹缺少时间戳时为 null */
+    private val speeds: FloatArray?
 ) {
     val size: Int get() = points.size
+
+    /** 回放进度所在段的速度（km/h）；无速度数据返回 null */
+    fun speedAt(progress: Float): Float? {
+        val s = speeds ?: return null
+        if (points.size < 2 || s.isEmpty()) return null
+        val p = progress.coerceIn(0f, 1f).toDouble()
+        val total = cumulative.last()
+        val seg: Int = if (total <= 0.0) {
+            (p * (points.size - 1)).toInt().coerceIn(0, points.size - 2)
+        } else {
+            val target = total * p
+            var lo = 0
+            var hi = cumulative.lastIndex
+            while (lo < hi) {
+                val mid = (lo + hi) ushr 1
+                if (cumulative[mid] < target) lo = mid + 1 else hi = mid
+            }
+            (if (lo == 0) 0 else lo - 1).coerceIn(0, s.lastIndex)
+        }
+        return s.getOrNull(seg)
+    }
 
     fun pointAt(progress: Float): TrackPoint {
         if (points.isEmpty()) return TrackPoint(0.0, 0.0)
@@ -66,7 +89,8 @@ class ReplayPath private constructor(
             for (i in 1 until pts.size) {
                 cum[i] = cum[i - 1] + distanceMeters(pts[i - 1], pts[i])
             }
-            return ReplayPath(pts, cum)
+            val speeds = TrackSpeed.segmentSpeeds(pts)
+            return ReplayPath(pts, cum, speeds)
         }
 
         private fun distanceMeters(a: TrackPoint, b: TrackPoint): Double {

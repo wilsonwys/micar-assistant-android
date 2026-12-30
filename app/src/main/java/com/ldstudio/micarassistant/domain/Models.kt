@@ -152,7 +152,7 @@ data class TripDetail(
     val noaKm: Double get() = noaMileageMeters / 1000.0
 }
 
-data class TrackPoint(val lng: Double, val lat: Double)
+data class TrackPoint(val lng: Double, val lat: Double, /** track 接口的 times（北京时间）解析出的毫秒时间戳，用于计算速度；缺失为 null */ val timeMs: Long? = null)
 
 data class TrackData(val tripId: String, val points: List<TrackPoint>)
 
