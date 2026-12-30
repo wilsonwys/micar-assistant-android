@@ -589,7 +589,7 @@ private fun limitTrackForMap(points: List<TrackPoint>, maxPoints: Int): List<Tra
     return out
 }
 
-/** 轨迹速度色带图例：通畅（深绿）→ 拥堵（深红），并标注归一化基准最高速度 */
+/** 轨迹速度色带图例：通畅（亮绿）→ 拥堵（深红），并标注归一化基准最高速度 */
 @Composable
 private fun SpeedLegend(speedTrack: TrackSpeed.SpeedTrack) {
     val c = LocalMicarColors.current
@@ -728,8 +728,6 @@ private fun TripMapCard(
         if (state.settings.mapEnabled && speedTrack != null) {
             Spacer(Modifier.height(6.dp))
             SpeedLegend(speedTrack = speedTrack)
-            Spacer(Modifier.height(4.dp))
-            NoteText("颜色按本次行程最高速度归一化：最快路段深绿（通畅）、最慢路段深红（拥堵）；最高速度超过 120 km/h 时按 120 计算。")
         }
     }
 }

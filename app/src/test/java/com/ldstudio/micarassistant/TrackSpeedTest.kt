@@ -17,7 +17,7 @@ import org.junit.Test
 class TrackSpeedTest {
     private val baseTime = 1_700_000_000_000L
     private val darkRed = 0xFFB71C1C.toInt()
-    private val darkGreen = 0xFF1B5E20.toInt()
+    private val brightGreen = 0xFF7ED957.toInt()
 
     /** 沿纬度方向以恒定速度移动的轨迹（1 度纬度约 111194.9m） */
     private fun constantTrack(speedKmh: Double, count: Int, stepSec: Long = 10L): List<TrackPoint> {
@@ -48,9 +48,9 @@ class TrackSpeedTest {
 
     @Test
     fun normalizedColorBandRunsFromDarkRedToDarkGreen() {
-        // 归一化比例 0 → 深红（拥堵），1 → 深绿（通畅）
+        // 归一化比例 0 → 深红（拥堵），1 → 亮绿（通畅）
         assertEquals(darkRed, TrackSpeed.colorFor(0f, 100f))
-        assertEquals(darkGreen, TrackSpeed.colorFor(100f, 100f))
+        assertEquals(brightGreen, TrackSpeed.colorFor(100f, 100f))
         val slowR = (TrackSpeed.colorFor(0f, 100f) shr 16) and 0xFF
         val slowG = (TrackSpeed.colorFor(0f, 100f) shr 8) and 0xFF
         assertTrue("最慢路段应为红色系", slowR > slowG)
@@ -60,7 +60,7 @@ class TrackSpeedTest {
         // 图例为 6 种不同颜色（通畅 → 拥堵）
         assertEquals(6, TrackSpeed.legendColors.size)
         assertEquals(6, TrackSpeed.legendColors.toSet().size)
-        assertEquals(darkGreen, TrackSpeed.legendColors.first())
+        assertEquals(brightGreen, TrackSpeed.legendColors.first())
         assertEquals(darkRed, TrackSpeed.legendColors.last())
         // 相邻速度颜色平滑过渡（渐变而非跳变）
         val a = TrackSpeed.colorFor(40f, 100f)
@@ -73,11 +73,11 @@ class TrackSpeedTest {
 
     @Test
     fun slowTripIsNormalizedToItsOwnPeak() {
-        // 慢速行程（最高 30 km/h）按本次最高速度归一化：最快段仍为通畅深绿，静止为拥堵深红
+        // 慢速行程（最高 30 km/h）按本次最高速度归一化：最快段仍为通畅亮绿，静止为拥堵深红
         val slowTrip = TrackSpeed.build(constantTrack(30.0, 12))!!
         assertEquals(30.0, slowTrip.maxKmh.toDouble(), 3.0)
         assertFalse(slowTrip.cappedAtMax)
-        assertEquals(darkGreen, slowTrip.pointColors().first())
+        assertEquals(brightGreen, slowTrip.pointColors().first())
         assertEquals(darkRed, TrackSpeed.colorFor(0f, slowTrip.maxKmh))
         // 同一相对比例在慢行程与 120 km/h 基准下颜色一致（各自按最高速度归一化）
         assertEquals(TrackSpeed.colorFor(15f, 30f), TrackSpeed.colorFor(60f, 120f))
@@ -91,8 +91,8 @@ class TrackSpeedTest {
         assertEquals(TrackSpeed.NORMALIZED_MAX_KMH, fastTrip.maxKmh)
         assertTrue(fastTrip.peakKmh > TrackSpeed.NORMALIZED_MAX_KMH)
         assertTrue(fastTrip.cappedAtMax)
-        assertEquals(darkGreen, TrackSpeed.colorFor(120f, fastTrip.maxKmh))
-        assertEquals(darkGreen, TrackSpeed.colorFor(150f, fastTrip.maxKmh))
+        assertEquals(brightGreen, TrackSpeed.colorFor(120f, fastTrip.maxKmh))
+        assertEquals(brightGreen, TrackSpeed.colorFor(150f, fastTrip.maxKmh))
         assertEquals(TrackSpeed.colorFor(60f, 120f), TrackSpeed.colorFor(60f, fastTrip.maxKmh))
     }
 

@@ -25,6 +25,15 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.4.1",
+            commit = "PENDING",
+            date = "2026-12-31",
+            changes = listOf(
+                "行程轨迹最顺畅路段颜色由深绿调整为亮绿（#7ED957），其余速度色带不变",
+                "移除轨迹速度色带下方的文字注释说明，仅保留图例与最高速度标注"
+            )
+        ),
+        ChangelogEntry(
             version = "1.4.0",
             commit = "0636d5e",
             date = "2026-12-31",

@@ -13,7 +13,7 @@ import kotlin.math.sqrt
  * - 由 track 相邻点的位置与 times 时间戳计算每段速度（km/h），做异常过滤与滑动平均；
  * - 小米接口与高德 SDK / Web 服务均无法提供历史轨迹点的道路等级与真实速度，因此统一按本次行程
  *   最高速度归一化着色；最高速度取 95 分位并封顶 120 km/h（超过 120 时按 120 计算）；
- * - 归一化比例 0（拥堵）→ 1（通畅）映射六档色带：深红 → 红 → 橙 → 黄 → 浅绿 → 深绿，
+ * - 归一化比例 0（拥堵）→ 1（通畅）映射六档色带：深红 → 红 → 橙 → 黄 → 浅绿 → 亮绿，
  *   停靠点间线性插值渐变；
  * - 轨迹缺少时间戳或有效段过少时返回 null，调用方回退到单色轨迹。
  */
@@ -33,7 +33,7 @@ object TrackSpeed {
     private val ORANGE = 0xFFFB8C00.toInt()
     private val YELLOW = 0xFFFDD835.toInt()
     private val LIGHT_GREEN = 0xFF8BC34A.toInt()
-    private val DARK_GREEN = 0xFF1B5E20.toInt()
+    private val BRIGHT_GREEN = 0xFF7ED957.toInt()
 
     /** 归一化色带停靠点：速度/基准最高速度（0=拥堵 → 1=通畅）→ 颜色 */
     private val NORMALIZED_STOPS: Array<Pair<Float, Int>> = arrayOf(
@@ -42,11 +42,11 @@ object TrackSpeed {
         0.45f to ORANGE,
         0.68f to YELLOW,
         0.86f to LIGHT_GREEN,
-        1.00f to DARK_GREEN
+        1.00f to BRIGHT_GREEN
     )
 
-    /** 图例色带（通畅 → 拥堵）：深绿、浅绿、黄、橙、红、深红 */
-    val legendColors: List<Int> get() = listOf(DARK_GREEN, LIGHT_GREEN, YELLOW, ORANGE, RED, DARK_RED)
+    /** 图例色带（通畅 → 拥堵）：亮绿、浅绿、黄、橙、红、深红 */
+    val legendColors: List<Int> get() = listOf(BRIGHT_GREEN, LIGHT_GREEN, YELLOW, ORANGE, RED, DARK_RED)
 
     data class SpeedTrack(
         val points: List<TrackPoint>,
@@ -156,7 +156,7 @@ object TrackSpeed {
 
     /**
      * 速度 → 颜色（ARGB）：相对本次行程基准最高速度（封顶 120 km/h）归一化，
-     * 0 为拥堵深红、1 为通畅深绿，中间按六档色带线性插值。
+     * 0 为拥堵深红、1 为通畅亮绿，中间按六档色带线性插值。
      */
     fun colorFor(speedKmh: Float, maxKmh: Float = NORMALIZED_MAX_KMH): Int {
         val ceiling = maxKmh.coerceIn(1f, NORMALIZED_MAX_KMH)
