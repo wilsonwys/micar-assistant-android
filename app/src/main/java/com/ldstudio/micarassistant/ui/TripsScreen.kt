@@ -589,7 +589,7 @@ private fun limitTrackForMap(points: List<TrackPoint>, maxPoints: Int): List<Tra
     return out
 }
 
-/** 轨迹速度色带图例：慢（深红）→ 快（浅绿），并标注本段最高速度 */
+/** 轨迹速度色带图例：通畅（深绿）→ 拥堵（深红），并标注本段最高速度 */
 @Composable
 private fun SpeedLegend(maxKmh: Float) {
     val c = LocalMicarColors.current
@@ -598,7 +598,7 @@ private fun SpeedLegend(maxKmh: Float) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text("慢", style = MaterialTheme.typography.labelSmall, color = c.muted, maxLines = 1)
+        Text("通畅", style = MaterialTheme.typography.labelSmall, color = c.muted, maxLines = 1)
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -606,7 +606,7 @@ private fun SpeedLegend(maxKmh: Float) {
                 .clip(RoundedCornerShape(3.dp))
                 .background(Brush.horizontalGradient(TrackSpeed.legendColors.map { Color(it) }))
         )
-        Text("快", style = MaterialTheme.typography.labelSmall, color = c.muted, maxLines = 1)
+        Text("拥堵", style = MaterialTheme.typography.labelSmall, color = c.muted, maxLines = 1)
         Text(
             "最高 ${maxKmh.roundToInt()} km/h",
             style = MaterialTheme.typography.labelSmall,

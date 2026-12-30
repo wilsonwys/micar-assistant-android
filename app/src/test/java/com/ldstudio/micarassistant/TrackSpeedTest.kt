@@ -44,11 +44,11 @@ class TrackSpeedTest {
     }
 
     @Test
-    fun slowIsDarkRedAndFastIsLightGreen() {
-        val slow = TrackSpeed.colorFor(0f, 100f)
-        val fast = TrackSpeed.colorFor(100f, 100f)
+    fun slowIsDarkRedAndFastIsDarkGreen() {
+        val slow = TrackSpeed.colorFor(0f)
+        val fast = TrackSpeed.colorFor(100f)
         assertEquals(0xFFB71C1C.toInt(), slow)
-        assertEquals(0xFF8BC34A.toInt(), fast)
+        assertEquals(0xFF1B5E20.toInt(), fast)
         val slowR = (slow shr 16) and 0xFF
         val slowG = (slow shr 8) and 0xFF
         assertTrue("慢速应为红色系", slowR > slowG)
@@ -56,12 +56,43 @@ class TrackSpeedTest {
         val fastG = (fast shr 8) and 0xFF
         assertTrue("快速应为绿色系", fastG > fastR)
         // 相邻速度颜色平滑过渡（渐变而非跳变）
-        val a = TrackSpeed.colorFor(40f, 100f)
-        val b = TrackSpeed.colorFor(40.1f, 100f)
+        val a = TrackSpeed.colorFor(40f)
+        val b = TrackSpeed.colorFor(40.1f)
         val diff = Math.abs(((a shr 8) and 0xFF) - ((b shr 8) and 0xFF)) +
             Math.abs(((a shr 16) and 0xFF) - ((b shr 16) and 0xFF)) +
             Math.abs((a and 0xFF) - (b and 0xFF))
         assertTrue("相邻速度颜色差应很小，实际 $diff", diff <= 2)
+    }
+
+    @Test
+    fun colorUsesAbsoluteSpeedThresholds() {
+        // 六档色带：深红 0~8、红 15、橙 25、黄 35、浅绿 50、深绿 70+
+        assertEquals(0xFFB71C1C.toInt(), TrackSpeed.colorFor(0f))
+        assertEquals(0xFFB71C1C.toInt(), TrackSpeed.colorFor(8f))
+        assertEquals(0xFFE53935.toInt(), TrackSpeed.colorFor(15f))
+        assertEquals(0xFFFB8C00.toInt(), TrackSpeed.colorFor(25f))
+        assertEquals(0xFFFDD835.toInt(), TrackSpeed.colorFor(35f))
+        assertEquals(0xFF8BC34A.toInt(), TrackSpeed.colorFor(50f))
+        assertEquals(0xFF1B5E20.toInt(), TrackSpeed.colorFor(70f))
+        assertEquals(0xFF1B5E20.toInt(), TrackSpeed.colorFor(120f))
+        // 图例为 6 种不同颜色（通畅 → 拥堵）
+        assertEquals(6, TrackSpeed.legendColors.size)
+        assertEquals(6, TrackSpeed.legendColors.toSet().size)
+        // 不按单次行程最高速度归一化：全程 30 km/h 不会被染成深绿，而是落在橙黄之间
+        val slowTrip = TrackSpeed.build(constantTrack(30.0, 10))!!
+        val color = slowTrip.pointColors().first()
+        assertEquals(TrackSpeed.colorFor(30f), color)
+        assertTrue("30 km/h 不应显示为通畅的深绿", color != 0xFF1B5E20.toInt())
+        // 同样速度在含高速段的行程里颜色仍一致（不随行程最高速度漂移）
+        val slowPart = constantTrack(30.0, 8)
+        val lastLat = slowPart.last().lat
+        val lastTime = slowPart.last().timeMs!!
+        val dLatFast = (110.0 / 3.6) * 10 / 111194.9
+        val fastPart = (1..8).map { i ->
+            TrackPoint(117.0, lastLat + dLatFast * i, lastTime + i * 10_000L)
+        }
+        val mixed = TrackSpeed.build(slowPart + fastPart)!!
+        assertEquals(TrackSpeed.colorFor(30f), mixed.pointColors().first())
     }
 
     @Test

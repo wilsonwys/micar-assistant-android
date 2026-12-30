@@ -11,7 +11,9 @@ import kotlin.math.sqrt
 /**
  * 轨迹速度计算与分段着色：
  * - 由 track 相邻点的位置与 times 时间戳计算每段速度（km/h），做异常过滤与滑动平均；
- * - 色带从慢到快为 深红 → 红 → 橙 → 黄 → 浅绿（快=浅绿，慢=深红），相邻点间线性插值渐变；
+ * - 色带按绝对速度映射（不按单次行程最高速度归一化）：慢=深红（拥堵）→ 红 → 橙 → 黄 → 浅绿 → 深绿（通畅），相邻点间线性插值渐变；
+ * - trip/track 只返回 times/longitude/latitude，没有道路类型字段，因此用统一绝对阈值兼顾城市与高速：
+ *   城市 50~60 km/h 为浅绿/绿，高速 80+ 为深绿，拥堵（<20 km/h）在任何道路上都显示红/深红；
  * - 轨迹缺少时间戳或有效段过少时返回 null，调用方回退到单色轨迹。
  */
 object TrackSpeed {
@@ -22,18 +24,27 @@ object TrackSpeed {
     private const val MAX_SPEED_KMH = 220.0
     private const val EARTH_RADIUS_M = 6371000.0
 
-    /** 色带停靠点：归一化速度 0（最慢）→ 1（最快） */
+    private val DARK_RED = 0xFFB71C1C.toInt()
+    private val RED = 0xFFE53935.toInt()
+    private val ORANGE = 0xFFFB8C00.toInt()
+    private val YELLOW = 0xFFFDD835.toInt()
+    private val LIGHT_GREEN = 0xFF8BC34A.toInt()
+    private val DARK_GREEN = 0xFF1B5E20.toInt()
+
+    /** 色带停靠点：速度（km/h）→ 颜色；0~8 深红（拥堵），70+ 深绿（通畅） */
     private val STOPS: Array<Pair<Float, Int>> = arrayOf(
-        0.00f to 0xFFB71C1C.toInt(),
-        0.22f to 0xFFE53935.toInt(),
-        0.45f to 0xFFFB8C00.toInt(),
-        0.68f to 0xFFFDD835.toInt(),
-        0.86f to 0xFFAED581.toInt(),
-        1.00f to 0xFF8BC34A.toInt()
+        0f to DARK_RED,
+        8f to DARK_RED,
+        15f to RED,
+        25f to ORANGE,
+        35f to YELLOW,
+        50f to LIGHT_GREEN,
+        70f to DARK_GREEN,
+        120f to DARK_GREEN
     )
 
-    /** 图例色带（慢 → 快） */
-    val legendColors: List<Int> get() = STOPS.map { it.second }
+    /** 图例色带（通畅 → 拥堵）：深绿、浅绿、黄、橙、红、深红 */
+    val legendColors: List<Int> get() = listOf(DARK_GREEN, LIGHT_GREEN, YELLOW, ORANGE, RED, DARK_RED)
 
     data class SpeedTrack(
         val points: List<TrackPoint>,
@@ -52,14 +63,14 @@ object TrackSpeed {
                     i == n - 1 -> segmentSpeedsKmh.lastOrNull() ?: 0f
                     else -> (segmentSpeedsKmh[i - 1] + segmentSpeedsKmh[i]) / 2f
                 }
-                out.add(colorFor(speed, maxKmh))
+                out.add(colorFor(speed))
             }
             return out
         }
 
         fun segmentColor(index: Int): Int {
             val speed = segmentSpeedsKmh.getOrNull(index) ?: return DEFAULT_LINE_COLOR
-            return colorFor(speed, maxKmh)
+            return colorFor(speed)
         }
     }
 
@@ -133,21 +144,20 @@ object TrackSpeed {
 
     fun maxSpeedKmh(points: List<TrackPoint>): Float? = build(points)?.maxKmh
 
-    /** 速度 → 颜色（ARGB）：0 深红、最高速度浅绿，中间按色带线性插值 */
-    fun colorFor(speedKmh: Float, maxKmh: Float): Int {
-        if (maxKmh <= 0f) return STOPS.first().second
-        val t = (speedKmh / maxKmh).coerceIn(0f, 1f)
+    /** 速度 → 颜色（ARGB）：按绝对速度查色带，0~8 km/h 深红、70+ km/h 深绿，中间线性插值 */
+    fun colorFor(speedKmh: Float): Int {
+        val speed = speedKmh.coerceIn(0f, MAX_SPEED_KMH.toFloat())
         var lo = STOPS.first()
         var hi = STOPS.last()
         for (i in 0 until STOPS.size - 1) {
-            if (t >= STOPS[i].first && t <= STOPS[i + 1].first) {
+            if (speed >= STOPS[i].first && speed <= STOPS[i + 1].first) {
                 lo = STOPS[i]
                 hi = STOPS[i + 1]
                 break
             }
         }
         val span = hi.first - lo.first
-        val f = if (span <= 0f) 0f else ((t - lo.first) / span).coerceIn(0f, 1f)
+        val f = if (span <= 0f) 0f else ((speed - lo.first) / span).coerceIn(0f, 1f)
         return blend(lo.second, hi.second, f)
     }
 

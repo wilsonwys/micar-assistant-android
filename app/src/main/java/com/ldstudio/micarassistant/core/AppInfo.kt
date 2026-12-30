@@ -25,6 +25,16 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.62",
+            commit = "PENDING",
+            date = "2026-12-30",
+            changes = listOf(
+                "行程轨迹速度着色改为深绿表示通畅、深红表示拥堵，色带为深绿、浅绿、黄、橙、红、深红六档并平滑渐变",
+                "速度颜色改用绝对速度阈值（0~8 km/h 深红、15 红、25 橙、35 黄、50 浅绿、70+ 深绿），不再按单次行程最高速度归一化，避免慢速行程被整体染绿",
+                "轨迹接口不含道路类型，统一绝对阈值兼顾城市与高速；图例改为「通畅 → 拥堵」并保留本段最高速度标注"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.61",
             commit = "63b6bb1",
             date = "2026-12-30",
