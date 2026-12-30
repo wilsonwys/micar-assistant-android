@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.50",
-            commit = "PENDING",
+            commit = "827e704",
             date = "2026-12-30",
             changes = listOf(
                 "编辑模式卡片支持跨卡片组拖动：拖到其他卡片组的卡片或空白区域即移入（原位置虚线框占位，组内实时重排）；卡片菜单新增「移动到卡片组…」",
