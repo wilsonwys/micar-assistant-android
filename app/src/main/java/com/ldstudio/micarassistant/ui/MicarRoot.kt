@@ -60,6 +60,7 @@ import androidx.navigation.navArgument
 import com.ldstudio.micarassistant.core.AppIconManager
 import com.ldstudio.micarassistant.core.SyncPhases
 import com.ldstudio.micarassistant.core.TimeUtil
+import com.ldstudio.micarassistant.domain.LayoutConfig
 import com.ldstudio.micarassistant.domain.LayoutDefaults
 import com.ldstudio.micarassistant.domain.LayoutOps
 import com.ldstudio.micarassistant.ui.components.LoadingBox
@@ -115,6 +116,8 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
     val currentModule = layout.modules.firstOrNull { it.route == route }
     val isTop = currentModule != null
     var editing by rememberSaveable { mutableStateOf(false) }
+    // 进入编辑模式时的布局快照：点「取消」时恢复，丢弃本次编辑的全部改动
+    var editSnapshot by remember { mutableStateOf<LayoutConfig?>(null) }
     var resetConfirm by remember { mutableStateOf(false) }
     // 编辑模式下模块按钮的窗口坐标，以及拖动卡片组时悬停的目标模块
     val editBarChipBounds = remember { mutableMapOf<String, Rect>() }
@@ -136,7 +139,13 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
         navigateModule("trips")
     }
 
-    BackHandler(enabled = editing) { editing = false }
+    fun cancelEdit() {
+        val snapshot = editSnapshot
+        editSnapshot = null
+        editing = false
+        groupDropTarget = null
+        if (snapshot != null) vm.saveLayout(snapshot)
+    }
 
     fun toggleEdit() {
         if (!editing && rawRoute == "start") {
@@ -146,9 +155,12 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
                 launchSingleTop = true
             }
         }
+        editSnapshot = if (editing) null else layout
         editing = !editing
         groupDropTarget = null
     }
+
+    BackHandler(enabled = editing) { cancelEdit() }
 
     // 退出编辑模式后若当前模块被隐藏/删除（含导入备份后自定义模块消失），跳回第一个可见模块
     LaunchedEffect(editing, route, layout) {
@@ -201,6 +213,7 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
                 editing = editing,
                 canEdit = isTop,
                 onToggleEdit = { toggleEdit() },
+                onCancelEdit = { cancelEdit() },
                 onResetLayout = { resetConfirm = true }
             )
         },
@@ -417,6 +430,7 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
                 TextButton(onClick = {
                     resetConfirm = false
                     vm.resetLayout()
+                    editSnapshot = null
                     editing = false
                     navController.navigate(LayoutDefaults.DASHBOARD) {
                         popUpTo(navController.graph.findStartDestination().id) { saveState = true }
@@ -445,6 +459,7 @@ private fun MicarTopBar(
     editing: Boolean,
     canEdit: Boolean,
     onToggleEdit: () -> Unit,
+    onCancelEdit: () -> Unit,
     onResetLayout: () -> Unit
 ) {
     val c = LocalMicarColors.current
@@ -484,6 +499,9 @@ private fun MicarTopBar(
             if (editing) {
                 TextButton(onClick = onResetLayout) {
                     Text("重置", color = c.text2)
+                }
+                TextButton(onClick = onCancelEdit) {
+                    Text("取消", color = c.text2)
                 }
                 TextButton(onClick = onToggleEdit) {
                     Text("完成", color = c.accent, fontWeight = FontWeight.SemiBold)

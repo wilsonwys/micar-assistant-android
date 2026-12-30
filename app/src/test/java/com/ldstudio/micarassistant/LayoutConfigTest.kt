@@ -1,6 +1,8 @@
 package com.ldstudio.micarassistant
 
 import com.ldstudio.micarassistant.domain.CardCatalog
+import com.ldstudio.micarassistant.domain.CardHeight
+import com.ldstudio.micarassistant.domain.CardWidth
 import com.ldstudio.micarassistant.domain.LayoutCodec
 import com.ldstudio.micarassistant.domain.LayoutConfig
 import com.ldstudio.micarassistant.domain.LayoutDefaults
@@ -361,5 +363,64 @@ class LayoutConfigTest {
         assertEquals(1, again.modules.first { it.id == "dashboard" }.groups.first().cards.count { it.key == "dash.vehicle_model" })
         // 编解码后仍保持拆分结果
         assertEquals(migrated, LayoutCodec.decode(LayoutCodec.encode(migrated)))
+    }
+
+    @Test
+    fun cardSizeOverridesPersistAndAreSanitized() {
+        var cfg = LayoutConfig.default()
+        val batteryDef = CardCatalog.find("dash.battery")!!
+        val infoDef = CardCatalog.find("dash.today_km")!!
+        val parkingDef = CardCatalog.find(CardCatalog.PARKING_MAP_KEY)!!
+        val wideDef = CardCatalog.find("dash.mileage_curve")!!
+        // 默认档位：KPI 高/窄、普通小卡片低/窄、停车地图高/窄（可选高/超高）、整行卡片宽且不可调整
+        assertEquals(CardWidth.Half, CardCatalog.defaultWidth(batteryDef))
+        assertEquals(CardHeight.High, CardCatalog.defaultHeight(batteryDef))
+        assertEquals(CardHeight.Low, CardCatalog.defaultHeight(infoDef))
+        assertEquals(CardHeight.High, CardCatalog.defaultHeight(parkingDef))
+        assertEquals(listOf(CardHeight.High, CardHeight.Tall), CardCatalog.heightOptions(parkingDef))
+        assertEquals(listOf(CardHeight.Low, CardHeight.High), CardCatalog.heightOptions(infoDef))
+        assertEquals(CardWidth.Full, CardCatalog.defaultWidth(wideDef))
+        assertTrue(!CardCatalog.supportsResize(wideDef))
+        assertTrue(CardCatalog.supportsResize(parkingDef))
+
+        cfg = LayoutOps.setCardSize(cfg, "dashboard", "dash_core", "def_dash.battery", CardWidth.Full, CardHeight.Low)
+        cfg = LayoutOps.setCardSize(cfg, "dashboard", "dash_vehicle", "def_dash.parking_map", CardWidth.Full, CardHeight.Tall)
+        val encoded = LayoutCodec.encode(cfg)
+        val decoded = LayoutCodec.decode(encoded)
+        val b2 = decoded.modules.first { it.id == "dashboard" }.groups.first { it.id == "dash_core" }
+            .cards.first { it.key == "dash.battery" }
+        assertEquals(CardWidth.Full, b2.width)
+        assertEquals(CardHeight.Low, b2.height)
+        val p2 = decoded.modules.first { it.id == "dashboard" }.groups.first { it.id == "dash_vehicle" }
+            .cards.first { it.key == CardCatalog.PARKING_MAP_KEY }
+        assertEquals(CardWidth.Full, p2.width)
+        assertEquals(CardHeight.Tall, p2.height)
+
+        // 停车地图不支持低档位、整行卡片不支持调整尺寸
+        assertEquals(cfg, LayoutOps.setCardSize(cfg, "dashboard", "dash_vehicle", "def_dash.parking_map", CardWidth.Full, CardHeight.Low))
+        assertEquals(cfg, LayoutOps.setCardSize(cfg, "dashboard", "dash_curve", "def_dash.mileage_curve", CardWidth.Half, CardHeight.Low))
+
+        // 异常数据归一化：停车地图非法高度回退默认
+        val dirty = encoded.replace("\"height\":\"Tall\"", "\"height\":\"Low\"")
+        val cleaned = LayoutCodec.decode(dirty)
+        val p3 = cleaned.modules.first { it.id == "dashboard" }.groups.first { it.id == "dash_vehicle" }
+            .cards.first { it.key == CardCatalog.PARKING_MAP_KEY }
+        assertNull(p3.height)
+    }
+
+    @Test
+    fun cardSelectionAppliesAddsAndRemovals() {
+        val cfg = LayoutConfig.default()
+        val group = cfg.modules.first { it.id == "dashboard" }.groups.first { it.id == "dash_core" }
+        val originalKeys = group.cards.map { it.key }.toSet()
+        val selected = originalKeys - "dash.battery" + "dash.today_km"
+        val next = LayoutOps.applyCardSelection(cfg, "dashboard", "dash_core", selected)
+        val nextGroup = next.modules.first { it.id == "dashboard" }.groups.first { it.id == "dash_core" }
+        assertEquals(selected, nextGroup.cards.map { it.key }.toSet())
+        assertEquals("dash.today_km", nextGroup.cards.last().key)
+        // 选中集合不变时配置等价
+        assertEquals(next, LayoutOps.applyCardSelection(next, "dashboard", "dash_core", selected))
+        // 固定内容模块不生效
+        assertEquals(next, LayoutOps.applyCardSelection(next, "trips", "x", emptySet()))
     }
 }

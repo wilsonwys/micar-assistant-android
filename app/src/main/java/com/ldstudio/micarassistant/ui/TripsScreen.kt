@@ -466,7 +466,7 @@ private fun TripCard(trip: TripDetail, selected: Boolean, privacyMode: Boolean, 
             )
         }
         Spacer(Modifier.height(10.dp))
-        // 每张行程卡片直接展示完整指标：用时、平均车速、最高车速、能耗、NOA 里程
+        // 每张行程卡片直接展示指标：用时、平均车速、最高车速、能耗；NOA 里程为空（≤0）时隐藏该项
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -475,12 +475,14 @@ private fun TripCard(trip: TripDetail, selected: Boolean, privacyMode: Boolean, 
             MiniMetric("均速", fmtNum(avgSpeed, 0), "km/h", Modifier.weight(1.2f))
             MiniMetric("最高", fmtNum(trip.maxSpeed, 0), "km/h", Modifier.weight(1.2f))
             MiniMetric("能耗", fmtNum(trip.energyConsumption, 1), "kWh", Modifier.weight(1.25f))
-            MiniMetric(
-                label = "NOA",
-                value = if (trip.noaKm > 0.0) fmtNum(trip.noaKm, 1) else "—",
-                unit = if (trip.noaKm > 0.0) "km" else "",
-                modifier = Modifier.weight(1.05f)
-            )
+            if (trip.noaKm > 0.0) {
+                MiniMetric(
+                    label = "NOA",
+                    value = fmtNum(trip.noaKm, 1),
+                    unit = "km",
+                    modifier = Modifier.weight(1.05f)
+                )
+            }
         }
         if (hasEnergy || hasDriving) {
             Spacer(Modifier.height(8.dp))

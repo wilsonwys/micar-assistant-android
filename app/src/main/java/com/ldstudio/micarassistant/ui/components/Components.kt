@@ -26,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -121,6 +122,10 @@ fun SectionTitle(text: String, meta: String? = null, modifier: Modifier = Modifi
     }
 }
 
+/**
+ * KPI 卡片（3 行信息：标题 / 数值 / 说明）。
+ * 布局网格按实例尺寸渲染时：低高度隐藏第 3 行（showSub=false）；全宽且高高度时把说明合并到数值同一行（inlineSub=true）。
+ */
 @Composable
 fun KpiCard(
     label: String,
@@ -128,16 +133,25 @@ fun KpiCard(
     unit: String = "",
     sub: String = "",
     modifier: Modifier = Modifier,
-    dataAccent: Boolean = false
+    dataAccent: Boolean = false,
+    showSub: Boolean = true,
+    inlineSub: Boolean = false,
+    compact: Boolean = false,
+    minHeight: Dp = 92.dp
 ) {
     val c = LocalMicarColors.current
+    val subVisible = showSub && sub.isNotBlank()
     // 小卡片统一为模块内的浅面板样式（与 InfoCard 一致），外层由 KpiSection / MicarCard 提供模块标题
     Column(
         modifier = modifier
             .clip(PanelShape)
             .background(c.surface2)
-            .heightIn(min = 92.dp)
-            .padding(12.dp)
+            .heightIn(min = minHeight)
+            .padding(
+                horizontal = if (compact) 10.dp else 12.dp,
+                vertical = if (compact) 9.dp else 12.dp
+            ),
+        verticalArrangement = if (inlineSub && subVisible) Arrangement.SpaceBetween else Arrangement.Top
     ) {
         Text(
             text = label,
@@ -147,27 +161,46 @@ fun KpiCard(
             overflow = TextOverflow.Ellipsis
         )
         Spacer(Modifier.height(4.dp))
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.headlineSmall,
-                color = if (dataAccent) c.data else c.text,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
-            )
-            if (unit.isNotBlank() && value != "—") {
-                Spacer(Modifier.width(3.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Bottom
+        ) {
+            Row(
+                modifier = Modifier.weight(1f, fill = inlineSub && subVisible),
+                verticalAlignment = Alignment.Bottom
+            ) {
                 Text(
-                    text = unit,
-                    style = MaterialTheme.typography.bodySmall,
+                    text = value,
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = if (dataAccent) c.data else c.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (unit.isNotBlank() && value != "—") {
+                    Spacer(Modifier.width(3.dp))
+                    Text(
+                        text = unit,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.muted,
+                        maxLines = 1,
+                        modifier = Modifier.padding(bottom = 3.dp)
+                    )
+                }
+            }
+            if (inlineSub && subVisible) {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = sub,
+                    style = MaterialTheme.typography.labelSmall,
                     color = c.muted,
                     maxLines = 1,
-                    modifier = Modifier.padding(bottom = 3.dp)
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.End
                 )
             }
         }
-        if (sub.isNotBlank()) {
+        if (subVisible && !inlineSub) {
             Spacer(Modifier.height(3.dp))
             Text(
                 text = sub,
@@ -239,6 +272,9 @@ data class InfoItem(
     val maxLines: Int = 1
 )
 
+/** 布局网格内固定高度卡片的标记：InfoCard 在固定高度内垂直铺满（标题在顶、数值在底） */
+val LocalCardFillHeight = staticCompositionLocalOf { false }
+
 @Composable
 fun InfoCard(
     label: String,
@@ -249,6 +285,7 @@ fun InfoCard(
     maxLines: Int = 1
 ) {
     val c = LocalMicarColors.current
+    val fillHeight = LocalCardFillHeight.current
     val valueColor = when (tone) {
         InfoTone.Normal -> c.text
         InfoTone.Data -> c.data
@@ -261,7 +298,8 @@ fun InfoCard(
             .clip(PanelShape)
             .background(c.surface2)
             .heightIn(min = 58.dp)
-            .padding(horizontal = 10.dp, vertical = 9.dp)
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        verticalArrangement = if (fillHeight) Arrangement.SpaceBetween else Arrangement.Top
     ) {
         // 与 KpiCard 保持一致的标题字号与行间距（2 行 / 3 行卡片视觉节奏统一）
         Text(

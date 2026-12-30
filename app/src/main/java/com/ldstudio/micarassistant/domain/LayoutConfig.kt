@@ -11,10 +11,22 @@ data class LayoutCard(
     val id: String,
     val key: String,
     /** 卡片实例的自定义名称：空表示使用卡片目录默认标题 */
-    val title: String = ""
+    val title: String = "",
+    /** 宽度覆盖：null 表示按卡片目录默认 */
+    val width: CardWidth? = null,
+    /** 高度覆盖：null 表示按卡片目录默认 */
+    val height: CardHeight? = null
 ) {
     val displayTitle: String get() = title.ifBlank { CardCatalog.title(key) }
 }
+
+/** 卡片宽度档位：窄（半宽）/ 宽（全宽） */
+@Serializable
+enum class CardWidth { Half, Full }
+
+/** 卡片高度档位：低（2 行）/ 高（3 行）/ 超高（停车地图的双倍 3 行高度） */
+@Serializable
+enum class CardHeight { Low, High, Tall }
 
 /** 模块内的卡片组：带标题，内部卡片按顺序排列 */
 @Serializable
@@ -182,6 +194,30 @@ object CardCatalog {
     fun find(key: String): CardDef? = index[key]
 
     fun title(key: String): String = index[key]?.title ?: key
+
+    /** 停车地图卡片：支持标准 3 行高度与双倍 3 行高度 */
+    const val PARKING_MAP_KEY = "dash.parking_map"
+
+    /** 卡片默认宽度：整行卡片为宽，其余为窄 */
+    fun defaultWidth(def: CardDef): CardWidth =
+        if (def.size == CardSize.Wide) CardWidth.Full else CardWidth.Half
+
+    /** 卡片默认高度：KPI 与停车地图为高（3 行），其余为低（2 行） */
+    fun defaultHeight(def: CardDef): CardHeight = when {
+        def.key == PARKING_MAP_KEY -> CardHeight.High
+        def.size == CardSize.Kpi -> CardHeight.High
+        else -> CardHeight.Low
+    }
+
+    /** 整行图表类卡片不提供尺寸调整，其余小卡片可调整宽高 */
+    fun supportsResize(def: CardDef): Boolean = def.size != CardSize.Wide
+
+    fun widthOptions(): List<CardWidth> = listOf(CardWidth.Half, CardWidth.Full)
+
+    /** 可选高度：停车地图为高（标准 3 行）/ 超高（双倍 3 行），其余为低（2 行）/ 高（3 行） */
+    fun heightOptions(def: CardDef): List<CardHeight> =
+        if (def.key == PARKING_MAP_KEY) listOf(CardHeight.High, CardHeight.Tall)
+        else listOf(CardHeight.Low, CardHeight.High)
 
     /** 按出现顺序分组的卡片目录（总览 / 车况 / 统计） */
     fun grouped(): List<Pair<String, List<CardDef>>> =
@@ -453,7 +489,7 @@ object LayoutOps {
             val seenKeys = mutableSetOf<String>()
             val cards = mutableListOf<LayoutCard>()
             g.cards.forEachIndexed { ci, c ->
-                if (CardCatalog.find(c.key) == null) return@forEachIndexed
+                val def = CardCatalog.find(c.key) ?: return@forEachIndexed
                 if (!seenKeys.add(c.key)) return@forEachIndexed
                 var cid = c.id.trim()
                 if (cid.isBlank() || !usedCardIds.add(cid)) {
@@ -463,7 +499,14 @@ object LayoutOps {
                         cid = "${gid}_card_$n"
                     } while (!usedCardIds.add(cid))
                 }
-                cards += LayoutCard(cid, c.key, c.title.trim())
+                // 整行图表卡片忽略尺寸覆盖；高度不在可选档位时回退默认
+                val width = if (def.size == CardSize.Wide) null else c.width
+                val height = when {
+                    def.size == CardSize.Wide -> null
+                    c.height != null && c.height in CardCatalog.heightOptions(def) -> c.height
+                    else -> null
+                }
+                cards += LayoutCard(cid, c.key, c.title.trim(), width, height)
             }
             out += LayoutGroup(gid, g.title.trim().ifBlank { "未命名卡片组" }, cards)
         }
@@ -739,6 +782,60 @@ object LayoutOps {
         }
     }
 
+    /** 调整卡片实例的宽高档位：整行卡片、越界高度或未变化时返回原配置 */
+    fun setCardSize(
+        config: LayoutConfig,
+        moduleId: String,
+        groupId: String,
+        cardId: String,
+        width: CardWidth?,
+        height: CardHeight?
+    ): LayoutConfig {
+        val module = config.modules.firstOrNull { it.id == moduleId } ?: return config
+        if (module.isFixedContent) return config
+        val group = module.groups.firstOrNull { it.id == groupId } ?: return config
+        val card = group.cards.firstOrNull { it.id == cardId } ?: return config
+        val def = CardCatalog.find(card.key) ?: return config
+        if (!CardCatalog.supportsResize(def)) return config
+        if (width != null && width !in CardCatalog.widthOptions()) return config
+        if (height != null && height !in CardCatalog.heightOptions(def)) return config
+        val w = width
+        val h = height
+        if (w == card.width && h == card.height) return config
+        return replaceModule(config, moduleId) { m ->
+            m.copy(groups = m.groups.map { g ->
+                if (g.id == groupId) {
+                    g.copy(cards = g.cards.map { if (it.id == cardId) it.copy(width = w, height = h) else it })
+                } else g
+            })
+        }
+    }
+
+    /**
+     * 卡片选择器的批量应用：selectedKeys 为完成后该卡片组应包含的卡片 key 集合。
+     * 未选中的已有卡片移除，新选中的卡片按目录顺序追加到组末尾。
+     */
+    fun applyCardSelection(
+        config: LayoutConfig,
+        moduleId: String,
+        groupId: String,
+        selectedKeys: Set<String>
+    ): LayoutConfig {
+        val module = config.modules.firstOrNull { it.id == moduleId } ?: return config
+        if (module.isFixedContent) return config
+        val group = module.groups.firstOrNull { it.id == groupId } ?: return config
+        var next = config
+        group.cards.filter { it.key !in selectedKeys }.forEach { card ->
+            next = removeCard(next, moduleId, groupId, card.id)
+        }
+        CardCatalog.all.forEach { def ->
+            if (def.key in selectedKeys && group.cards.none { it.key == def.key }) {
+                next = addCard(next, moduleId, groupId, def.key)
+            }
+        }
+        return next
+    }
+
     /** 重命名某张卡片实例（仅影响当前实例）；空白名称忽略，未改名返回原配置 */
     fun renameCard(
         config: LayoutConfig,
@@ -806,6 +903,7 @@ object LayoutCodec {
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
+        coerceInputValues = true
     }
 
     fun encode(config: LayoutConfig): String = json.encodeToString(LayoutOps.normalize(config))

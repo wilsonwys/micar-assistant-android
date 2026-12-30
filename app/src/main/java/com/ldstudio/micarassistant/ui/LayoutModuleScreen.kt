@@ -125,6 +125,8 @@ fun LayoutModuleScreen(
     var pickerGroupId by remember { mutableStateOf<String?>(null) }
     // 重命名卡片：记录所属分组与卡片 id（同一卡片可出现在多个分组，实例独立命名）
     var renameCardTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    // 调整卡片尺寸：记录所属分组与卡片 id
+    var resizeCardTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     // 菜单里的「移动到模块 / 移动到卡片组」选择弹窗目标
     var moveGroupPick by remember { mutableStateOf<String?>(null) }
     var moveCardPick by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -379,7 +381,8 @@ fun LayoutModuleScreen(
                                     vm.saveLayout(LayoutOps.removeCard(layout, module.id, group.id, cardId))
                                 },
                                 onCardRename = { cardId -> renameCardTarget = group.id to cardId },
-                                onCardMoveToGroup = { cardId -> moveCardPick = group.id to cardId }
+                                onCardMoveToGroup = { cardId -> moveCardPick = group.id to cardId },
+                                onCardResize = { cardId -> resizeCardTarget = group.id to cardId }
                             )
                         }
                     }
@@ -419,11 +422,14 @@ fun LayoutModuleScreen(
                     }
                     .background(c.surface, RoundedCornerShape(16.dp))
             ) {
+                val dragDef = CardCatalog.find(draggingCard.key)
                 LayoutCardContent(
                     key = draggingCard.key,
                     env = env,
                     modifier = Modifier.fillMaxSize(),
-                    titleOverride = draggingCard.displayTitle
+                    titleOverride = draggingCard.displayTitle,
+                    width = dragDef?.let { draggingCard.width ?: CardCatalog.defaultWidth(it) },
+                    height = dragDef?.let { draggingCard.height ?: CardCatalog.defaultHeight(it) }
                 )
             }
         }
@@ -484,7 +490,10 @@ fun LayoutModuleScreen(
             layout = layout,
             env = env,
             onDismiss = { pickerGroupId = null },
-            onPick = { key -> vm.saveLayout(LayoutOps.addCard(layout, module.id, pickerGroup.id, key)) }
+            onApply = { selectedKeys ->
+                vm.saveLayout(LayoutOps.applyCardSelection(layout, module.id, pickerGroup.id, selectedKeys))
+                pickerGroupId = null
+            }
         )
     }
     val renameCard = renameCardTarget?.let { (gid, cid) ->
@@ -504,6 +513,28 @@ fun LayoutModuleScreen(
                 renameCardTarget = null
             }
         )
+    }
+    val resizeCard = resizeCardTarget?.let { (gid, cid) ->
+        module.groups.firstOrNull { it.id == gid }
+            ?.cards?.firstOrNull { it.id == cid }
+            ?.let { gid to it }
+    }
+    if (resizeCard != null) {
+        val (gid, card) = resizeCard
+        val def = CardCatalog.find(card.key)
+        if (def != null) {
+            CardSizeDialog(
+                title = card.displayTitle,
+                def = def,
+                width = card.width ?: CardCatalog.defaultWidth(def),
+                height = card.height ?: CardCatalog.defaultHeight(def),
+                onDismiss = { resizeCardTarget = null },
+                onConfirm = { w, h ->
+                    vm.saveLayout(LayoutOps.setCardSize(layout, module.id, gid, card.id, w, h))
+                    resizeCardTarget = null
+                }
+            )
+        }
     }
     // 菜单：移动卡片组到其他模块
     val moveGroupTarget = moveGroupPick?.let { gid -> module.groups.firstOrNull { it.id == gid } }
@@ -587,7 +618,8 @@ private fun LayoutGroupView(
     onCardMove: (String, Int) -> Unit,
     onCardRemove: (String) -> Unit,
     onCardRename: (String) -> Unit,
-    onCardMoveToGroup: (String) -> Unit
+    onCardMoveToGroup: (String) -> Unit,
+    onCardResize: (String) -> Unit
 ) {
     val c = LocalMicarColors.current
     var menu by remember { mutableStateOf(false) }
@@ -695,7 +727,8 @@ private fun LayoutGroupView(
                     onCardMove = onCardMove,
                     onCardRemove = onCardRemove,
                     onCardRename = onCardRename,
-                    onCardMoveToGroup = onCardMoveToGroup
+                    onCardMoveToGroup = onCardMoveToGroup,
+                    onCardResize = onCardResize
                 )
             }
             if (editing) {
@@ -758,15 +791,20 @@ private fun SelectTargetDialog(
     )
 }
 
-/** 卡片在添加选择器中的归属状态：卡组内 / 本模块其他卡组 / 其他模块（全局） */
+/** 卡片在添加选择器中的归属状态：卡组内 / 待添加 / 待移除 / 本模块其他卡组 / 其他模块（全局） */
 private enum class PickerCardStatus(val label: String) {
     NONE("未添加"),
     IN_GROUP("卡组已添加"),
+    PENDING_ADD("将添加"),
+    PENDING_REMOVE("将移除"),
     IN_MODULE("模块已有"),
     IN_GLOBAL("全局已有")
 }
 
-/** 卡片选择器：按来源分组，以真实卡片外观展示；标注卡组/模块/全局添加状态，同一卡片可继续加入其他卡片组 */
+/**
+ * 卡片选择器：按来源分组，以真实卡片外观展示；点击卡片切换选中状态（再点一次取消），
+ * 点「完成」统一应用（添加选中、移除取消的卡片），点「取消」不保存任何改动。
+ */
 @Composable
 private fun CardPickerDialog(
     group: LayoutGroup,
@@ -774,19 +812,25 @@ private fun CardPickerDialog(
     layout: LayoutConfig,
     env: LayoutCardEnv,
     onDismiss: () -> Unit,
-    onPick: (String) -> Unit
+    onApply: (Set<String>) -> Unit
 ) {
     val c = LocalMicarColors.current
-    val groupKeys = remember(group.cards) { group.cards.map { it.key }.toSet() }
+    val originalKeys = remember(group.cards) { group.cards.map { it.key }.toSet() }
     val moduleKeys = remember(module.groups) { module.groups.flatMap { it.cards }.map { it.key }.toSet() }
     val globalKeys = remember(layout.modules) {
         layout.modules.flatMap { it.groups }.flatMap { it.cards }.map { it.key }.toSet()
     }
+    var selectedKeys by remember(group.cards) { mutableStateOf(originalKeys) }
     fun statusOf(key: String): PickerCardStatus = when {
-        key in groupKeys -> PickerCardStatus.IN_GROUP
+        key in originalKeys && key in selectedKeys -> PickerCardStatus.IN_GROUP
+        key in originalKeys && key !in selectedKeys -> PickerCardStatus.PENDING_REMOVE
+        key in selectedKeys -> PickerCardStatus.PENDING_ADD
         key in moduleKeys -> PickerCardStatus.IN_MODULE
         key in globalKeys -> PickerCardStatus.IN_GLOBAL
         else -> PickerCardStatus.NONE
+    }
+    fun toggle(key: String) {
+        selectedKeys = if (key in selectedKeys) selectedKeys - key else selectedKeys + key
     }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -803,6 +847,9 @@ private fun CardPickerDialog(
                 modifier = Modifier.heightIn(max = 500.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                item(key = "picker_hint") {
+                    NoteText("点击卡片切换添加或取消添加，点「完成」后生效；点「取消」不会保存。")
+                }
                 CardCatalog.grouped().forEach { (category, defs) ->
                     item(key = "header_$category") {
                         Text(
@@ -822,7 +869,7 @@ private fun CardPickerDialog(
                                     env = env,
                                     status = statusOf(def.key),
                                     modifier = Modifier.fillMaxWidth(),
-                                    onClick = { onPick(def.key) }
+                                    onClick = { toggle(def.key) }
                                 )
                             }
                             i += 1
@@ -834,16 +881,19 @@ private fun CardPickerDialog(
                             }
                             item(key = "row_${rowDefs.joinToString("_") { it.key }}") {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.Top
                                 ) {
                                     rowDefs.forEach { d ->
                                         PickerCardPreview(
                                             def = d,
                                             env = env,
                                             status = statusOf(d.key),
-                                            modifier = Modifier.weight(1f).fillMaxHeight(),
-                                            onClick = { onPick(d.key) }
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(cardHeightDp(CardCatalog.defaultHeight(d))),
+                                            onClick = { toggle(d.key) }
                                         )
                                     }
                                     if (rowDefs.size == 1) Spacer(Modifier.weight(1f))
@@ -855,12 +905,17 @@ private fun CardPickerDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("完成", fontWeight = FontWeight.SemiBold) }
+            TextButton(onClick = { onApply(selectedKeys) }) {
+                Text("完成", fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消", color = c.muted) }
         }
     )
 }
 
-/** 选择器中的单张卡片：按真实布局样式渲染，右上角显示添加状态，整卡点击添加 */
+/** 选择器中的单张卡片：按真实布局样式渲染，右上角显示添加/移除状态，整卡点击切换选中 */
 @Composable
 private fun PickerCardPreview(
     def: CardDef,
@@ -870,15 +925,22 @@ private fun PickerCardPreview(
     onClick: () -> Unit
 ) {
     val c = LocalMicarColors.current
-    val enabled = status != PickerCardStatus.IN_GROUP
     val shape = RoundedCornerShape(16.dp)
     val contentModifier = if (def.size == CardSize.Wide) Modifier.fillMaxWidth() else Modifier.fillMaxSize()
+    val borderColor = when (status) {
+        PickerCardStatus.PENDING_ADD -> c.accent
+        PickerCardStatus.IN_GROUP -> c.accent.copy(alpha = 0.45f)
+        PickerCardStatus.PENDING_REMOVE -> c.border
+        else -> c.accent.copy(alpha = 0.28f)
+    }
+    val borderWidth = if (status == PickerCardStatus.PENDING_ADD) 2.dp else 1.dp
+    val contentAlpha = if (status == PickerCardStatus.PENDING_REMOVE) 0.45f else 1f
     Box(
         modifier = modifier
             .clip(shape)
-            .border(1.dp, if (enabled) c.accent.copy(alpha = 0.28f) else c.border, shape)
+            .border(borderWidth, borderColor, shape)
     ) {
-        Box(modifier = Modifier.graphicsLayer { alpha = if (enabled) 1f else 0.5f }) {
+        Box(modifier = Modifier.graphicsLayer { alpha = contentAlpha }) {
             LayoutCardContent(
                 key = def.key,
                 env = env,
@@ -886,16 +948,17 @@ private fun PickerCardPreview(
                 titleOverride = def.title
             )
         }
-        // 透明点击层覆盖在卡片上方，拦截卡片内部交互（图表、地图等），点击整卡即添加
+        // 透明点击层覆盖在卡片上方，拦截卡片内部交互（图表、地图等），点击整卡切换添加/取消
         Box(
             modifier = Modifier
                 .matchParentSize()
                 .clip(shape)
-                .clickable { if (enabled) onClick() }
+                .clickable { onClick() }
         )
         val badgeColor = when (status) {
-            PickerCardStatus.NONE -> c.accent
+            PickerCardStatus.NONE, PickerCardStatus.PENDING_ADD -> c.accent
             PickerCardStatus.IN_GROUP -> c.muted
+            PickerCardStatus.PENDING_REMOVE -> c.danger
             PickerCardStatus.IN_MODULE, PickerCardStatus.IN_GLOBAL -> c.data
         }
         Text(

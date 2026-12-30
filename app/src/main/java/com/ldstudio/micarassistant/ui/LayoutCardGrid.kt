@@ -20,11 +20,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,13 +44,19 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.ldstudio.micarassistant.domain.CardCatalog
+import com.ldstudio.micarassistant.domain.CardDef
+import com.ldstudio.micarassistant.domain.CardHeight
 import com.ldstudio.micarassistant.domain.CardSize
+import com.ldstudio.micarassistant.domain.CardWidth
 import com.ldstudio.micarassistant.domain.LayoutCard
 import com.ldstudio.micarassistant.domain.LayoutGroup
+import com.ldstudio.micarassistant.ui.components.FilterChipButton
+import com.ldstudio.micarassistant.ui.components.NoteText
 import com.ldstudio.micarassistant.ui.components.dashedPlaceholder
 import com.ldstudio.micarassistant.ui.theme.LocalMicarColors
 import kotlin.math.roundToInt
@@ -75,6 +83,7 @@ internal fun LayoutCardsGrid(
     onCardRemove: (String) -> Unit,
     onCardRename: (String) -> Unit,
     onCardMoveToGroup: (String) -> Unit,
+    onCardResize: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var containerRoot by remember { mutableStateOf(Offset.Zero) }
@@ -143,16 +152,21 @@ internal fun LayoutCardsGrid(
                     i++
                     continue
                 }
-                if (def.size == CardSize.Wide) {
+                val widthMode = card.width ?: CardCatalog.defaultWidth(def)
+                // 整行卡片与设为「宽」的小卡片独占一行；整行图表卡片高度随内容，小卡片按所选高度档位固定
+                if (def.size == CardSize.Wide || widthMode == CardWidth.Full) {
+                    val cellModifier = if (def.size == CardSize.Wide) {
+                        Modifier.fillMaxWidth()
+                    } else {
+                        Modifier.fillMaxWidth().height(cardHeightDp(card.height ?: CardCatalog.defaultHeight(def)))
+                    }
                     Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .onGloballyPositioned {
-                                val rect = it.boundsInRoot()
-                                bounds[card.id] = rect
-                                onCardBounds(card.id, rect)
-                                if (card.id == draggingCardId) onDragSettled(card.id)
-                            }
+                        modifier = cellModifier.onGloballyPositioned {
+                            val rect = it.boundsInRoot()
+                            bounds[card.id] = rect
+                            onCardBounds(card.id, rect)
+                            if (card.id == draggingCardId) onDragSettled(card.id)
+                        }
                     ) {
                         GridCell(
                             card = card,
@@ -166,7 +180,8 @@ internal fun LayoutCardsGrid(
                             onMoveDown = { onCardMove(card.id, 1) },
                             onRename = { onCardRename(card.id) },
                             onRemove = { onCardRemove(card.id) },
-                            onMoveToGroup = { onCardMoveToGroup(card.id) }
+                            onMoveToGroup = { onCardMoveToGroup(card.id) },
+                            onResize = { onCardResize(card.id) }
                         )
                     }
                     i++
@@ -176,6 +191,8 @@ internal fun LayoutCardsGrid(
                     while (j < cards.size && rowIdx.size < 2) {
                         val d = CardCatalog.find(cards[j].key) ?: break
                         if (d.size == CardSize.Wide) break
+                        val wm = cards[j].width ?: CardCatalog.defaultWidth(d)
+                        if (wm == CardWidth.Full) break
                         rowIdx += j
                         j++
                     }
@@ -184,18 +201,18 @@ internal fun LayoutCardsGrid(
                         continue
                     }
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(IntrinsicSize.Min),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Top
                     ) {
                         rowIdx.forEach { idx ->
                             val item = cards[idx]
                             val d = CardCatalog.find(item.key) ?: return@forEach
+                            val cellHeight = cardHeightDp(item.height ?: CardCatalog.defaultHeight(d))
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .fillMaxHeight()
+                                    .height(cellHeight)
                                     .onGloballyPositioned {
                                         val rect = it.boundsInRoot()
                                         bounds[item.id] = rect
@@ -215,7 +232,8 @@ internal fun LayoutCardsGrid(
                                     onMoveDown = { onCardMove(item.id, 1) },
                                     onRename = { onCardRename(item.id) },
                                     onRemove = { onCardRemove(item.id) },
-                                    onMoveToGroup = { onCardMoveToGroup(item.id) }
+                                    onMoveToGroup = { onCardMoveToGroup(item.id) },
+                                    onResize = { onCardResize(item.id) }
                                 )
                             }
                         }
@@ -228,10 +246,21 @@ internal fun LayoutCardsGrid(
     }
 }
 
+/** 小卡片标准高度档位：低 = 2 行，高 = 3 行，超高 = 停车地图的双倍 3 行高度 */
+internal val CardHeightLow = 72.dp
+internal val CardHeightHigh = 96.dp
+internal val CardHeightTall = 192.dp
+
+internal fun cardHeightDp(height: CardHeight) = when (height) {
+    CardHeight.Low -> CardHeightLow
+    CardHeight.High -> CardHeightHigh
+    CardHeight.Tall -> CardHeightTall
+}
+
 @Composable
 private fun GridCell(
     card: LayoutCard,
-    def: com.ldstudio.micarassistant.domain.CardDef,
+    def: CardDef,
     env: LayoutCardEnv,
     editing: Boolean,
     placeholder: Boolean,
@@ -241,9 +270,12 @@ private fun GridCell(
     onMoveDown: () -> Unit,
     onRename: () -> Unit,
     onRemove: () -> Unit,
-    onMoveToGroup: () -> Unit
+    onMoveToGroup: () -> Unit,
+    onResize: () -> Unit
 ) {
     val title = card.displayTitle
+    val widthMode = card.width ?: CardCatalog.defaultWidth(def)
+    val heightMode = card.height ?: CardCatalog.defaultHeight(def)
     val contentModifier = if (def.size == CardSize.Wide) Modifier.fillMaxWidth() else Modifier.fillMaxSize()
     when {
         !editing -> {
@@ -251,7 +283,9 @@ private fun GridCell(
                 key = card.key,
                 env = env,
                 modifier = contentModifier,
-                titleOverride = title
+                titleOverride = title,
+                width = widthMode,
+                height = heightMode
             )
         }
         placeholder -> {
@@ -262,7 +296,9 @@ private fun GridCell(
                     key = card.key,
                     env = env,
                     modifier = contentModifier.graphicsLayer { alpha = 0f },
-                    titleOverride = title
+                    titleOverride = title,
+                    width = widthMode,
+                    height = heightMode
                 )
                 Box(
                     modifier = Modifier
@@ -281,13 +317,101 @@ private fun GridCell(
                 onRename = onRename,
                 onRemove = onRemove,
                 onMoveToGroup = onMoveToGroup,
+                onResize = if (CardCatalog.supportsResize(def)) onResize else null,
                 modifier = contentModifier
             ) {
                 LayoutCardContent(
                     key = card.key,
                     env = env,
                     modifier = contentModifier,
-                    titleOverride = title
+                    titleOverride = title,
+                    width = widthMode,
+                    height = heightMode
+                )
+            }
+        }
+    }
+}
+
+/** 卡片尺寸设置对话框：宽度「窄 / 宽」、高度「低 / 高」（停车地图为低 = 标准 3 行、高 = 双倍 3 行） */
+@Composable
+internal fun CardSizeDialog(
+    title: String,
+    def: CardDef,
+    width: CardWidth,
+    height: CardHeight,
+    onDismiss: () -> Unit,
+    onConfirm: (CardWidth, CardHeight) -> Unit
+) {
+    val c = LocalMicarColors.current
+    var selectedWidth by remember(width) { mutableStateOf(width) }
+    var selectedHeight by remember(height) { mutableStateOf(height) }
+    val heightOptions = CardCatalog.heightOptions(def)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = c.surface,
+        title = { Text("调整尺寸") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    "「$title」",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                SizeOptionRow(
+                    label = "宽度",
+                    options = CardCatalog.widthOptions().mapIndexed { index, option ->
+                        listOf("窄", "宽").getOrElse(index) { "" } to option
+                    },
+                    selected = selectedWidth,
+                    onSelect = { selectedWidth = it }
+                )
+                SizeOptionRow(
+                    label = "高度",
+                    options = heightOptions.mapIndexed { index, option ->
+                        listOf("低", "高").getOrElse(index) { "" } to option
+                    },
+                    selected = selectedHeight,
+                    onSelect = { selectedHeight = it }
+                )
+                NoteText(
+                    if (def.key == CardCatalog.PARKING_MAP_KEY) {
+                        "低为标准 3 行高度，高为双倍 3 行高度。"
+                    } else {
+                        "低高度会隐藏第三行信息；宽卡片会把第二、三行合并到同一行。"
+                    }
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(selectedWidth, selectedHeight) }) {
+                Text("完成", fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消", color = c.muted) }
+        }
+    )
+}
+
+@Composable
+private fun <T> SizeOptionRow(
+    label: String,
+    options: List<Pair<String, T>>,
+    selected: T,
+    onSelect: (T) -> Unit
+) {
+    val c = LocalMicarColors.current
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = c.muted)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            options.forEach { (text, value) ->
+                FilterChipButton(
+                    text = text,
+                    selected = value == selected,
+                    onClick = { onSelect(value) }
                 )
             }
         }
@@ -305,6 +429,7 @@ internal fun EditableCardWrap(
     onRename: () -> Unit,
     onRemove: () -> Unit,
     onMoveToGroup: (() -> Unit)? = null,
+    onResize: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
@@ -354,6 +479,12 @@ internal fun EditableCardWrap(
                 text = { Text("重命名") },
                 onClick = { expanded = false; onRename() }
             )
+            if (onResize != null) {
+                DropdownMenuItem(
+                    text = { Text("调整尺寸") },
+                    onClick = { expanded = false; onResize() }
+                )
+            }
             if (onMoveToGroup != null) {
                 DropdownMenuItem(
                     text = { Text("移动到卡片组…") },

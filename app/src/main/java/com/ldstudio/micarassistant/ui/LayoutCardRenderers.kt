@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,6 +28,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ldstudio.micarassistant.core.TimeUtil
 import com.ldstudio.micarassistant.domain.CardCatalog
+import com.ldstudio.micarassistant.domain.CardHeight
+import com.ldstudio.micarassistant.domain.CardWidth
 import com.ldstudio.micarassistant.domain.DashboardData
 import com.ldstudio.micarassistant.domain.DashboardInsights
 import com.ldstudio.micarassistant.domain.EfficiencyData
@@ -45,6 +48,7 @@ import com.ldstudio.micarassistant.ui.components.InfoItem
 import com.ldstudio.micarassistant.ui.components.InfoTone
 import com.ldstudio.micarassistant.ui.components.KpiCard
 import com.ldstudio.micarassistant.ui.components.ListMaxHeight
+import com.ldstudio.micarassistant.ui.components.LocalCardFillHeight
 import com.ldstudio.micarassistant.ui.components.MicarCard
 import com.ldstudio.micarassistant.ui.components.MileageChart
 import com.ldstudio.micarassistant.ui.components.NoteText
@@ -61,15 +65,28 @@ data class LayoutCardEnv(
     val insights: DashboardInsights = DashboardInsights()
 )
 
-/** 按卡片 key 渲染具体内容；小卡片填满所在网格单元，整行卡片填满宽度；titleOverride 支持卡片实例自定义名称 */
+/**
+ * 按卡片 key 渲染具体内容；小卡片填满所在网格单元，整行卡片填满宽度；titleOverride 支持卡片实例自定义名称。
+ * width/height 为卡片实例的宽高档位（null 用目录默认）：低高度隐藏 KpiCard 第 3 行，全宽且高高度时把第 2、3 行合并到同一行。
+ */
 @Composable
 fun LayoutCardContent(
     key: String,
     env: LayoutCardEnv,
     modifier: Modifier = Modifier,
-    titleOverride: String = ""
+    titleOverride: String = "",
+    width: CardWidth? = null,
+    height: CardHeight? = null
 ) {
     val title = titleOverride.ifBlank { CardCatalog.title(key) }
+    val def = CardCatalog.find(key)
+    val widthMode = width ?: def?.let { CardCatalog.defaultWidth(it) } ?: CardWidth.Half
+    val heightMode = height ?: def?.let { CardCatalog.defaultHeight(it) } ?: CardHeight.Low
+    val isFullWidth = widthMode == CardWidth.Full
+    val isLow = heightMode == CardHeight.Low
+    val showSub = !isLow
+    val inlineSub = isFullWidth && heightMode == CardHeight.High
+    CompositionLocalProvider(LocalCardFillHeight provides true) {
     when (key) {
         // ---------- 总览：核心指标 ----------
         "dash.battery" -> {
@@ -80,7 +97,11 @@ fun LayoutCardContent(
                 unit = "%",
                 sub = "实时车况",
                 modifier = modifier.fillMaxWidth(),
-                dataAccent = true
+                dataAccent = true,
+                showSub = showSub,
+                inlineSub = inlineSub,
+                compact = isLow,
+                minHeight = 0.dp
             )
         }
         "dash.range" -> {
@@ -91,7 +112,11 @@ fun LayoutCardContent(
                 unit = "km",
                 sub = "预估可行驶里程",
                 modifier = modifier.fillMaxWidth(),
-                dataAccent = true
+                dataAccent = true,
+                showSub = showSub,
+                inlineSub = inlineSub,
+                compact = isLow,
+                minHeight = 0.dp
             )
         }
         "dash.total_mileage" -> {
@@ -104,7 +129,11 @@ fun LayoutCardContent(
                 unit = "km",
                 sub = if (bindDays != null) "绑定 ${fmtNum(bindDays, 0)} 天" else "当前总里程",
                 modifier = modifier.fillMaxWidth(),
-                dataAccent = true
+                dataAccent = true,
+                showSub = showSub,
+                inlineSub = inlineSub,
+                compact = isLow,
+                minHeight = 0.dp
             )
         }
         "dash.avg_energy" -> {
@@ -120,7 +149,11 @@ fun LayoutCardContent(
                 unit = "kWh/100km",
                 sub = sub,
                 modifier = modifier.fillMaxWidth(),
-                dataAccent = true
+                dataAccent = true,
+                showSub = showSub,
+                inlineSub = inlineSub,
+                compact = isLow,
+                minHeight = 0.dp
             )
         }
         "dash.charge_count" -> {
@@ -132,7 +165,11 @@ fun LayoutCardContent(
                 unit = "次",
                 sub = "累计 ${fmtNum(energy, 1)} kWh",
                 modifier = modifier.fillMaxWidth(),
-                dataAccent = true
+                dataAccent = true,
+                showSub = showSub,
+                inlineSub = inlineSub,
+                compact = isLow,
+                minHeight = 0.dp
             )
         }
         "dash.recent_trips" -> {
@@ -144,7 +181,11 @@ fun LayoutCardContent(
                 unit = "条",
                 sub = latestTrip?.let { fmtShortDateTime(it.tripStartTime) } ?: "按活跃日逐日补拉",
                 modifier = modifier.fillMaxWidth(),
-                dataAccent = true
+                dataAccent = true,
+                showSub = showSub,
+                inlineSub = inlineSub,
+                compact = isLow,
+                minHeight = 0.dp
             )
         }
         // ---------- 总览：驾驶方式 ----------
@@ -401,7 +442,7 @@ fun LayoutCardContent(
                 mapProvider = settings.mapProvider,
                 amapKey = settings.amapKey,
                 amapPrivacyAgreed = settings.amapPrivacyAgreed,
-                modifier = modifier.fillMaxWidth().heightIn(min = 81.dp)
+                modifier = modifier.fillMaxWidth()
             )
         }
         // ---------- 总览：图表 ----------
@@ -450,6 +491,7 @@ fun LayoutCardContent(
         } else {
             WidePlaceholder("未知卡片", modifier)
         }
+    }
     }
 }
 
