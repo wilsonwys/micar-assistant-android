@@ -44,9 +44,13 @@ data class LayoutModule(
 
 @Serializable
 data class LayoutConfig(
-    val modules: List<LayoutModule> = emptyList()
+    val modules: List<LayoutModule> = emptyList(),
+    /** 布局结构版本，用于旧数据一次性迁移（如「车型与车牌」拆分为「车型」「车牌」） */
+    val schema: Int = 0
 ) {
     companion object {
+        /** 2：车型与车牌拆分 */
+        const val SCHEMA_VERSION = 2
         fun default(): LayoutConfig = LayoutDefaults.default()
     }
 }
@@ -111,9 +115,12 @@ object CardCatalog {
         CardDef("dash.month_max_trip", "本月单次最远", "月度", CardSize.Info),
         // 总览：车辆信息
         CardDef("dash.vehicle_name", "车辆", "总览", CardSize.Info),
-        CardDef("dash.vehicle_plate", "车型与车牌", "总览", CardSize.Info),
+        CardDef("dash.vehicle_model", "车型", "总览", CardSize.Info),
+        CardDef("dash.vehicle_plate", "车牌", "总览", CardSize.Info),
         CardDef("dash.daily_km", "日均里程", "总览", CardSize.Info),
         CardDef("dash.parking", "停车位", "总览", CardSize.Info),
+        CardDef("dash.parking_time", "停车时间", "总览", CardSize.Info),
+        CardDef("dash.parking_map", "停车地图", "总览", CardSize.Info),
         // 总览：图表
         CardDef("dash.mileage_curve", "累计里程增长曲线", "总览", CardSize.Wide),
         CardDef("dash.monthly_mileage", "月度里程趋势", "总览", CardSize.Wide),
@@ -219,7 +226,8 @@ object LayoutDefaults {
             defaultFixed(TRIPS),
             defaultEfficiency(),
             defaultFixed(CHARGING)
-        )
+        ),
+        schema = LayoutConfig.SCHEMA_VERSION
     )
 
     fun builtInModule(key: String): LayoutModule = when (key) {
@@ -269,8 +277,8 @@ object LayoutDefaults {
             group(
                 "dash_vehicle", "车辆信息",
                 listOf(
-                    "dash.vehicle_name", "dash.vehicle_plate",
-                    "dash.daily_km", "dash.parking"
+                    "dash.vehicle_name", "dash.vehicle_model", "dash.vehicle_plate",
+                    "dash.daily_km", "dash.parking", "dash.parking_time", "dash.parking_map"
                 )
             ),
             group("dash_curve", "累计里程增长曲线", listOf("dash.mileage_curve")),
@@ -349,12 +357,13 @@ object LayoutOps {
     private val builtInSet = LayoutDefaults.BUILT_IN_KEYS.toSet()
 
     fun normalize(config: LayoutConfig): LayoutConfig {
+        val migrated = if (config.schema < 2) migrateVehicleSplit(config) else config
         val out = mutableListOf<LayoutModule>()
         val seenModuleIds = mutableSetOf<String>()
         val usedCardIds = mutableSetOf<String>()
         var customCounter = 0
 
-        config.modules.forEach { raw ->
+        migrated.modules.forEach { raw ->
             val builtIn = raw.builtIn.takeIf { it in builtInSet }
             if (builtIn != null) {
                 if (!seenModuleIds.add(builtIn)) return@forEach
@@ -393,7 +402,26 @@ object LayoutOps {
         val fixed = if (out.isNotEmpty() && out.none { it.visible }) {
             out.mapIndexed { i, m -> if (i == 0) m.copy(visible = true) else m }
         } else out
-        return LayoutConfig(fixed)
+        return LayoutConfig(fixed, LayoutConfig.SCHEMA_VERSION)
+    }
+
+    /** 旧版本迁移：把「车型与车牌」卡片原位拆分为「车型」+「车牌」两张卡片，卡片实例与自定义名称保留在车牌卡片上 */
+    private fun migrateVehicleSplit(config: LayoutConfig): LayoutConfig {
+        val modules = config.modules.map { m ->
+            if (m.isFixedContent) m else m.copy(groups = m.groups.map { g ->
+                if (g.cards.any { it.key == "dash.vehicle_plate" } && g.cards.none { it.key == "dash.vehicle_model" }) {
+                    val cards = mutableListOf<LayoutCard>()
+                    g.cards.forEach { c ->
+                        if (c.key == "dash.vehicle_plate") {
+                            cards += LayoutCard(id = "${c.id}_model", key = "dash.vehicle_model")
+                        }
+                        cards += c
+                    }
+                    g.copy(cards = cards)
+                } else g
+            })
+        }
+        return config.copy(modules = modules)
     }
 
     private fun normalizeGroups(rawGroups: List<LayoutGroup>, usedCardIds: MutableSet<String>): List<LayoutGroup> {
@@ -626,7 +654,7 @@ object LayoutOps {
         val fixed = if (remaining.none { it.visible }) {
             remaining.mapIndexed { i, m -> if (i == 0) m.copy(visible = true) else m }
         } else remaining
-        return LayoutConfig(fixed)
+        return config.copy(modules = fixed)
     }
 
     fun addGroup(config: LayoutConfig, moduleId: String, title: String, groupId: String = ""): LayoutConfig {

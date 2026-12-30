@@ -175,6 +175,14 @@ data class ExtremeResult(
     val items: List<ExtremeItem> = emptyList()
 )
 
+/** 当前停车位置：由最近一次行程的终点坐标与地址推导，时间取行程结束时间 */
+data class ParkingPosition(
+    val lat: Double,
+    val lng: Double,
+    val address: String = "",
+    val time: Long? = null
+)
+
 data class DashboardData(
     val vehicle: VehicleInfo? = null,
     val status: StatusInfo = StatusInfo(),
@@ -183,6 +191,7 @@ data class DashboardData(
     val charges: List<ChargeRecord> = emptyList(),
     val trips: List<TripSummary> = emptyList(),
     val parking: String = "",
+    val parkingPosition: ParkingPosition? = null,
     val mileage: MileageData = MileageData(),
     val counts: List<Pair<String, Int>> = emptyList(),
     val cursor: com.ldstudio.micarassistant.data.sync.SyncCursor = com.ldstudio.micarassistant.data.sync.SyncCursor()

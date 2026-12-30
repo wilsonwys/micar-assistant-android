@@ -192,4 +192,27 @@ class DashboardInsightsTest {
         assertEquals(0.0, invalid.todayKm, 1e-6)
         assertEquals(0, invalid.monthChargeCount)
     }
+
+    @Test
+    fun lastTripEndTimeUsesLatestTripEnd() {
+        val data = DashboardData(
+            trips = listOf(
+                TripSummary(
+                    tripId = "a",
+                    tripStartTime = ms("2026-12-29 08:00:00"),
+                    tripEndTime = ms("2026-12-29 08:30:00"),
+                    mileageMeters = 5000.0
+                ),
+                TripSummary(
+                    tripId = "b",
+                    tripStartTime = ms("2026-12-30 17:00:00"),
+                    tripEndTime = ms("2026-12-30 17:45:00"),
+                    mileageMeters = 8000.0
+                )
+            )
+        )
+        val i = DashboardInsights.of(data, today)
+        assertEquals(ms("2026-12-30 17:45:00"), i.lastTripEndTime)
+        assertNull(DashboardInsights.of(DashboardData(), today).lastTripEndTime)
+    }
 }

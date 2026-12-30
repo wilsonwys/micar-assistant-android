@@ -9,6 +9,7 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Color as AndroidColor
 import android.graphics.Paint
 import android.graphics.drawable.BitmapDrawable
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -112,6 +113,28 @@ class AMapPublicTileSource : OnlineTileSourceBase(
     256,
     "",
     arrayOf("https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}")
+) {
+    override fun getTileURLString(pMapTileIndex: Long): String {
+        val z = MapTileIndex.getZoom(pMapTileIndex)
+        val x = MapTileIndex.getX(pMapTileIndex)
+        val y = MapTileIndex.getY(pMapTileIndex)
+        val sub = ((x + y) % 4 + 4) % 4 + 1
+        return baseUrl
+            .replace("{s}", sub.toString())
+            .replace("{x}", x.toString())
+            .replace("{y}", y.toString())
+            .replace("{z}", z.toString())
+    }
+}
+
+/** 高德公开路网瓦片（不含地名注记）：用于停车地图卡片的静态缩略图；scl=2 返回 2 倍分辨率瓦片 */
+class AMapRoadNoLabelTileSource : OnlineTileSourceBase(
+    "高德公开路网（无注记）",
+    1,
+    18,
+    512,
+    "",
+    arrayOf("https://wprd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scl=2&style=7&x={x}&y={y}&z={z}")
 ) {
     override fun getTileURLString(pMapTileIndex: Long): String {
         val z = MapTileIndex.getZoom(pMapTileIndex)
@@ -327,6 +350,8 @@ fun MicarMap(
     replayPoint: TrackPoint? = null,
     height: Int = 260,
     allowFullscreen: Boolean = true,
+    /** 起终点标记气泡是否加「起点：/终点：」前缀；停车地图等单点场景传 false 直接显示原名 */
+    markerPrefix: Boolean = true,
     /** 手指按在未全屏地图上时回调 true，抬起/取消时回调 false；页面据此暂时禁用整页滚动 */
     onTouchActive: ((Boolean) -> Unit)? = null
 ) {
@@ -391,7 +416,8 @@ fun MicarMap(
             replayPoint = replayPoint,
             onMarkerClick = handleMarkerClick,
             controls = embeddedControls,
-            modifier = interactiveModifier
+            modifier = interactiveModifier,
+            markerPrefix = markerPrefix
         )
         val emptyText = when {
             regionFootprint != null -> if (regionFootprint.allRegions.isEmpty()) "暂无足迹区域" else null
@@ -437,7 +463,8 @@ fun MicarMap(
                     replayPoint = replayPoint,
                     onMarkerClick = handleMarkerClick,
                     controls = fullscreenControls,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize(),
+                    markerPrefix = markerPrefix
                 )
                 val fullEmptyText = when {
                     regionFootprint != null -> if (regionFootprint.allRegions.isEmpty()) "暂无足迹区域" else null
@@ -590,7 +617,8 @@ private fun MicarMapCanvas(
     replayPoint: TrackPoint?,
     onMarkerClick: (String) -> Unit,
     controls: MutableState<MapControlActions?>,
-    modifier: Modifier
+    modifier: Modifier,
+    markerPrefix: Boolean = true
 ) {
     val useAmap = mapProvider == "amap" && amapKey.isNotBlank() && amapPrivacyAgreed
     if (useAmap) {
@@ -601,7 +629,8 @@ private fun MicarMapCanvas(
             replayPoint = replayPoint,
             onMarkerClick = onMarkerClick,
             controls = controls,
-            modifier = modifier
+            modifier = modifier,
+            markerPrefix = markerPrefix
         )
     } else {
         OSMDroidComposable(
@@ -610,7 +639,8 @@ private fun MicarMapCanvas(
             replayPoint = replayPoint,
             onMarkerClick = onMarkerClick,
             controls = controls,
-            modifier = modifier
+            modifier = modifier,
+            markerPrefix = markerPrefix
         )
     }
 }
@@ -622,7 +652,8 @@ private fun OSMDroidComposable(
     replayPoint: TrackPoint?,
     onMarkerClick: (String) -> Unit,
     controls: MutableState<MapControlActions?>,
-    modifier: Modifier
+    modifier: Modifier,
+    markerPrefix: Boolean = true
 ) {
     val context = LocalContext.current
     val colors = LocalMicarColors.current
@@ -760,8 +791,8 @@ private fun OSMDroidComposable(
                                 map.overlays.add(poly)
                                 holder.geometryOverlays.add(poly)
                             }
-                            val startTitle = if (line.startLabel.isBlank()) "起点" else "起点：${line.startLabel}"
-                            val endTitle = if (line.endLabel.isBlank()) "终点" else "终点：${line.endLabel}"
+                            val startTitle = markerTitle(line.startLabel, "起点", markerPrefix)
+                            val endTitle = markerTitle(line.endLabel, "终点", markerPrefix)
                             val startMarker = newOsmMarker(map, line.start, startTitle, "#2F7CF6", ENDPOINT_DOT_DP) {
                                 markerClick.value(it)
                             }
@@ -825,6 +856,12 @@ private fun OSMDroidComposable(
     )
 }
 
+private fun markerTitle(label: String, defaultLabel: String, withPrefix: Boolean): String = when {
+    !withPrefix -> label.ifBlank { defaultLabel }
+    label.isBlank() -> defaultLabel
+    else -> "$defaultLabel：$label"
+}
+
 private fun fitOsm(map: OsmMapView, holder: OsmOverlayHolder) {
     val points = holder.pendingFit ?: return
     // 首次 update 时地图可能尚未完成布局（宽高为 0），此时必须保留 pendingFit，
@@ -882,7 +919,8 @@ private fun AMapComposable(
     replayPoint: TrackPoint?,
     onMarkerClick: (String) -> Unit,
     controls: MutableState<MapControlActions?>,
-    modifier: Modifier
+    modifier: Modifier,
+    markerPrefix: Boolean = true
 ) {
     val context = LocalContext.current
     val dark = LocalMicarColors.current.isDark
@@ -1009,8 +1047,8 @@ private fun AMapComposable(
                                         .geodesic(true)
                                 )
                             }
-                            val startTitle = if (line.startLabel.isBlank()) "起点" else "起点：${line.startLabel}"
-                            val endTitle = if (line.endLabel.isBlank()) "终点" else "终点：${line.endLabel}"
+                            val startTitle = markerTitle(line.startLabel, "起点", markerPrefix)
+                            val endTitle = markerTitle(line.endLabel, "终点", markerPrefix)
                             map.addMarker(
                                 MarkerOptions()
                                     .position(LatLng(line.start.lat, line.start.lng))
@@ -1214,5 +1252,217 @@ private fun addAmapRegionPolygons(
         )
         holder.regionOverlays.add(poly)
         holder.regionLevelOverlays.getOrPut(region.level) { mutableListOf() }.add(poly)
+    }
+}
+
+/**
+ * 停车地图卡片：静态缩略图，展示当前停车位置点与无地名路网。
+ * 卡片内地图不可拖动/缩放、不显示地名；点击进入全屏地图（显示地名与停车位置，右下角控制栏与其它地图一致）。
+ */
+@Composable
+fun MicarParkingMapCard(
+    title: String,
+    point: TrackPoint?,
+    markerLabel: String,
+    mapEnabled: Boolean,
+    mapProvider: String,
+    amapKey: String,
+    amapPrivacyAgreed: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val c = LocalMicarColors.current
+    var fullscreen by remember { mutableStateOf(false) }
+    Box(modifier = modifier.clip(PanelShape).background(c.surface2)) {
+        when {
+            !mapEnabled -> ParkingMapMessage("地图已在设置中关闭")
+            point == null -> ParkingMapMessage("暂无停车位置")
+            else -> {
+                ParkingPreviewMap(point, Modifier.matchParentSize())
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .clickable { fullscreen = true }
+                )
+            }
+        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodySmall,
+            color = c.text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(6.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(c.surface.copy(alpha = 0.86f))
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+        )
+    }
+    if (fullscreen && point != null && mapEnabled) {
+        MicarParkingMapDialog(
+            point = point,
+            markerLabel = markerLabel,
+            mapProvider = mapProvider,
+            amapKey = amapKey,
+            amapPrivacyAgreed = amapPrivacyAgreed,
+            onDismiss = { fullscreen = false }
+        )
+    }
+}
+
+@Composable
+private fun ParkingMapMessage(text: String) {
+    val c = LocalMicarColors.current
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(text, style = MaterialTheme.typography.bodySmall, color = c.muted)
+    }
+}
+
+/** 卡片内静态缩略图：只用 osmdroid + 无注记公开瓦片，禁用一切触摸手势 */
+@Composable
+private fun ParkingPreviewMap(point: TrackPoint, modifier: Modifier = Modifier) {
+    val colors = LocalMicarColors.current
+    val dark = colors.isDark
+    val bgArgb = colors.surface2.toArgb()
+    val holder = remember { OsmOverlayHolder() }
+    val latestPoint by rememberUpdatedState(point)
+    AndroidView(
+        modifier = modifier,
+        factory = { ctx ->
+            initOsmConfig(ctx)
+            val map = object : OsmMapView(ctx) {
+                override fun dispatchTouchEvent(ev: MotionEvent?): Boolean = false
+                override fun onTouchEvent(event: MotionEvent?): Boolean = false
+            }
+            map.setTileSource(AMapRoadNoLabelTileSource())
+            runCatching {
+                val tinted = TintedTilesOverlay(map.tileProvider, ctx, dark)
+                map.overlayManager.setTilesOverlay(tinted)
+                holder.tilesOverlay = tinted
+                holder.lastDark = dark
+            }
+            map.setBackgroundColor(bgArgb)
+            holder.lastBg = bgArgb
+            map.setMultiTouchControls(false)
+            map.setBuiltInZoomControls(false)
+            map.zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
+            map.setTilesScaledToDpi(false)
+            map.controller.setZoom(14.0)
+            map.controller.setCenter(GeoPoint(latestPoint.lat, latestPoint.lng))
+            map.layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            holder.mapView = map
+            holder.geometryOverlays.add(newParkingMarker(map, latestPoint))
+            map.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                if (v.width > 0 && v.height > 0) {
+                    map.controller.setCenter(GeoPoint(latestPoint.lat, latestPoint.lng))
+                }
+            }
+            runCatching { map.onResume() }
+            map
+        },
+        update = { map ->
+            runCatching {
+                if (holder.lastDark != dark) {
+                    holder.tilesOverlay?.setDarkMode(dark)
+                    holder.lastDark = dark
+                    map.invalidate()
+                }
+                if (holder.lastBg != bgArgb) {
+                    map.setBackgroundColor(bgArgb)
+                    holder.lastBg = bgArgb
+                }
+                val marker = holder.geometryOverlays.firstOrNull() as? Marker
+                val pos = GeoPoint(latestPoint.lat, latestPoint.lng)
+                if (marker != null && (marker.position.latitude != latestPoint.lat || marker.position.longitude != latestPoint.lng)) {
+                    marker.position = pos
+                    map.controller.setCenter(pos)
+                    map.invalidate()
+                }
+            }
+        },
+        onRelease = { map ->
+            holder.mapView = null
+            holder.tilesOverlay = null
+            runCatching {
+                map.onPause()
+                map.onDetach()
+            }
+        }
+    )
+}
+
+private fun newParkingMarker(map: OsmMapView, point: TrackPoint): Marker {
+    val marker = Marker(map)
+    marker.position = GeoPoint(point.lat, point.lng)
+    marker.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+    marker.icon = BitmapDrawable(map.resources, dotBitmap(map.context, "#2F7CF6", 12)).apply {
+        setBounds(0, 0, intrinsicWidth, intrinsicHeight)
+    }
+    return marker
+}
+
+/** 停车地图全屏视图：正常显示地名与车辆位置，右下角提供放大/缩小/重置/退出控制 */
+@Composable
+fun MicarParkingMapDialog(
+    point: TrackPoint,
+    markerLabel: String,
+    mapProvider: String,
+    amapKey: String,
+    amapPrivacyAgreed: Boolean,
+    onDismiss: () -> Unit
+) {
+    val c = LocalMicarColors.current
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        val controls = remember { mutableStateOf<MapControlActions?>(null) }
+        var markerInfo by remember { mutableStateOf<String?>(null) }
+        val line = remember(point.lat, point.lng, markerLabel) {
+            TrackLine(
+                tripId = "parking",
+                points = listOf(point),
+                start = point,
+                end = point,
+                startLabel = markerLabel,
+                endLabel = markerLabel
+            )
+        }
+        Box(modifier = Modifier.fillMaxSize().background(c.bg)) {
+            MicarMapCanvas(
+                lines = listOf(line),
+                regionFootprint = null,
+                mapProvider = mapProvider,
+                amapKey = amapKey,
+                amapPrivacyAgreed = amapPrivacyAgreed,
+                replayPoint = null,
+                onMarkerClick = { markerInfo = it },
+                controls = controls,
+                modifier = Modifier.fillMaxSize(),
+                markerPrefix = false
+            )
+            MapControlBar(
+                controls = controls,
+                allowFullscreen = true,
+                isFullscreen = true,
+                resetLabel = "重置视图，定位停车位置",
+                onToggleFullscreen = onDismiss,
+                modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
+            )
+            markerInfo?.let { info ->
+                MapMarkerBubble(
+                    text = info,
+                    onDismiss = { markerInfo = null },
+                    modifier = Modifier.align(Alignment.TopCenter).systemBarsPadding()
+                )
+            }
+        }
     }
 }

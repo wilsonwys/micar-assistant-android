@@ -36,6 +36,7 @@ import com.ldstudio.micarassistant.domain.MonthStats
 import com.ldstudio.micarassistant.domain.PrivacyMask
 import com.ldstudio.micarassistant.domain.StatusCalculator
 import com.ldstudio.micarassistant.domain.StatusInfo
+import com.ldstudio.micarassistant.domain.TrackPoint
 import com.ldstudio.micarassistant.ui.components.BarChart
 import com.ldstudio.micarassistant.ui.components.EmptyBox
 import com.ldstudio.micarassistant.ui.components.InfoCard
@@ -48,6 +49,7 @@ import com.ldstudio.micarassistant.ui.components.MicarCard
 import com.ldstudio.micarassistant.ui.components.MileageChart
 import com.ldstudio.micarassistant.ui.components.NoteText
 import com.ldstudio.micarassistant.ui.components.PanelShape
+import com.ldstudio.micarassistant.ui.map.MicarParkingMapCard
 import com.ldstudio.micarassistant.ui.theme.LocalMicarColors
 
 /** 卡片渲染上下文：所有可组件化卡片共享同一份界面状态与跳转回调 */
@@ -286,16 +288,20 @@ fun LayoutCardContent(
             val name = d?.vehicle?.let { v -> v.carName.ifBlank { v.carModel } }?.ifBlank { "未绑定" } ?: "未绑定"
             InfoCard(title, name, modifier = modifier.fillMaxWidth())
         }
-        "dash.vehicle_plate" -> {
+        "dash.vehicle_model" -> {
             val d = env.state.dashboard
             val carModel = d?.vehicle?.carModel?.ifBlank { "—" } ?: "—"
+            InfoCard(title, carModel, modifier = modifier.fillMaxWidth())
+        }
+        "dash.vehicle_plate" -> {
+            val d = env.state.dashboard
             val rawPlate = d?.vehicle?.carPlate.orEmpty()
             val carPlate = when {
                 rawPlate.isBlank() -> "—"
                 env.privacyMode -> PrivacyMask.plate(rawPlate)
                 else -> rawPlate
             }
-            InfoCard(title, "$carModel\n$carPlate", maxLines = 2, modifier = modifier.fillMaxWidth())
+            InfoCard(title, carPlate, modifier = modifier.fillMaxWidth())
         }
         "dash.daily_km" -> {
             val d = env.state.dashboard
@@ -312,6 +318,35 @@ fun LayoutCardContent(
                 else -> d.parking
             }
             InfoCard(title, parkingText, modifier = modifier.fillMaxWidth())
+        }
+        "dash.parking_time" -> {
+            val endTime = env.insights.lastTripEndTime
+            InfoCard(
+                title,
+                if (env.state.dashboard != null) fmtShortDateTime(endTime) else "—",
+                modifier = modifier.fillMaxWidth()
+            )
+        }
+        "dash.parking_map" -> {
+            val parking = env.state.dashboard?.parkingPosition
+            val point = parking?.let { TrackPoint(it.lng, it.lat) }
+            val address = parking?.address.orEmpty()
+            val markerLabel = when {
+                address.isBlank() -> "停车位置"
+                env.privacyMode -> "停车位置：" + PrivacyMask.address(address)
+                else -> "停车位置：$address"
+            }
+            val settings = env.state.settings
+            MicarParkingMapCard(
+                title = title,
+                point = point,
+                markerLabel = markerLabel,
+                mapEnabled = settings.mapEnabled,
+                mapProvider = settings.mapProvider,
+                amapKey = settings.amapKey,
+                amapPrivacyAgreed = settings.amapPrivacyAgreed,
+                modifier = modifier.fillMaxWidth().heightIn(min = 81.dp)
+            )
         }
         // ---------- 总览：图表 ----------
         "dash.mileage_curve" -> {

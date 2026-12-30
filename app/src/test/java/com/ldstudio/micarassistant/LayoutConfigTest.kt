@@ -298,4 +298,66 @@ class LayoutConfigTest {
         assertEquals(LayoutConfig.default(), LayoutCodec.decode(""))
         assertNull(LayoutCodec.decodeOrNull("[]"))
     }
+
+    @Test
+    fun vehicleAndParkingCardsArePresentInDefault() {
+        assertEquals("车型", CardCatalog.find("dash.vehicle_model")?.title)
+        assertEquals("车牌", CardCatalog.find("dash.vehicle_plate")?.title)
+        assertEquals("停车时间", CardCatalog.find("dash.parking_time")?.title)
+        assertEquals("停车地图", CardCatalog.find("dash.parking_map")?.title)
+        assertEquals(
+            com.ldstudio.micarassistant.domain.CardSize.Info,
+            CardCatalog.find("dash.parking_map")?.size
+        )
+        val vehicleGroup = LayoutConfig.default().modules.first { it.id == "dashboard" }
+            .groups.first { it.id == "dash_vehicle" }
+        assertEquals(
+            listOf(
+                "dash.vehicle_name", "dash.vehicle_model", "dash.vehicle_plate",
+                "dash.daily_km", "dash.parking", "dash.parking_time", "dash.parking_map"
+            ),
+            vehicleGroup.cards.map { it.key }
+        )
+    }
+
+    @Test
+    fun legacyVehiclePlateCardIsSplitOnceIntoModelAndPlate() {
+        // 旧版本布局（schema=0）里的「车型与车牌」卡片
+        val legacy = LayoutConfig(
+            schema = 0,
+            modules = listOf(
+                com.ldstudio.micarassistant.domain.LayoutModule(
+                    id = "dashboard",
+                    title = "总览",
+                    builtIn = "dashboard",
+                    groups = listOf(
+                        com.ldstudio.micarassistant.domain.LayoutGroup(
+                            id = "dash_vehicle",
+                            title = "车辆信息",
+                            cards = listOf(
+                                com.ldstudio.micarassistant.domain.LayoutCard(
+                                    id = "def_dash.vehicle_plate", key = "dash.vehicle_plate", title = "爱车"
+                                ),
+                                com.ldstudio.micarassistant.domain.LayoutCard(id = "def_dash.parking", key = "dash.parking")
+                            )
+                        )
+                    )
+                )
+            )
+        )
+        val migrated = LayoutOps.normalize(legacy)
+        assertEquals(LayoutConfig.SCHEMA_VERSION, migrated.schema)
+        val cards = migrated.modules.first { it.id == "dashboard" }.groups.first().cards
+        assertEquals(listOf("dash.vehicle_model", "dash.vehicle_plate", "dash.parking"), cards.map { it.key })
+        // 车牌卡片保留原实例 id 与自定义标题，新车型卡片排在前面
+        assertEquals("def_dash.vehicle_plate", cards[1].id)
+        assertEquals("爱车", cards[1].title)
+        assertEquals("车型", cards[0].displayTitle)
+        // 归一化后再归一化不会重复插入
+        val again = LayoutOps.normalize(migrated)
+        assertEquals(migrated, again)
+        assertEquals(1, again.modules.first { it.id == "dashboard" }.groups.first().cards.count { it.key == "dash.vehicle_model" })
+        // 编解码后仍保持拆分结果
+        assertEquals(migrated, LayoutCodec.decode(LayoutCodec.encode(migrated)))
+    }
 }

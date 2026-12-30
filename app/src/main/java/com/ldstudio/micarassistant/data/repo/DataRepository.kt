@@ -24,6 +24,7 @@ import com.ldstudio.micarassistant.domain.ExtremesCalculator
 import com.ldstudio.micarassistant.domain.ImportResult
 import com.ldstudio.micarassistant.domain.MileageCalculator
 import com.ldstudio.micarassistant.domain.MonthStats
+import com.ldstudio.micarassistant.domain.ParkingPosition
 import com.ldstudio.micarassistant.domain.StatusCalculator
 import com.ldstudio.micarassistant.domain.StatusInfo
 import com.ldstudio.micarassistant.domain.TrackPoint
@@ -149,6 +150,7 @@ class DataRepository(
         )
         val parkingRow = rawDao.bySource(Sources.PARKING, 1).firstOrNull()
         val parking = parkingRow?.let { parseObj(it.rawJson)?.str("parkingSpotNumber") } ?: ""
+        val parkingPosition = resolveParkingPosition(trips.firstOrNull())
         val totalMileage = status.totalMileage ?: summary.totalMileage
         val mileage = MileageCalculator.compute(months, totalMileage)
 
@@ -160,9 +162,40 @@ class DataRepository(
             charges = charges,
             trips = trips,
             parking = parking,
+            parkingPosition = parkingPosition,
             mileage = mileage,
             counts = counts,
             cursor = cursor
+        )
+    }
+
+    /**
+     * 当前停车位置：最近一次行程的终点坐标。优先取行程详情中的终点经纬度，
+     * 缺失时回退到该行程轨迹的最后一个点；仅使用最近一条行程，避免详情未同步时误用更早的位置。
+     */
+    private suspend fun resolveParkingPosition(latestTrip: TripSummary?): ParkingPosition? {
+        val tripId = latestTrip?.tripId?.takeIf { it.isNotBlank() } ?: return null
+        val detailObj = rawDao.byKey(Sources.TRIP_DETAIL, tripId)?.let { parseObj(it.rawJson) }
+        val detail = detailObj?.let { DataParsers.parseTripDetail(it) }
+        var lat = detail?.endLat
+        var lng = detail?.endLng
+        if (lat == null || lng == null) {
+            val trackObj = rawDao.byKey(Sources.TRIP_TRACK, tripId)?.let { parseObj(it.rawJson) }
+            val last = trackObj?.let { DataParsers.parseTrackPoints(it).lastOrNull() }
+            if (last != null) {
+                lat = last.lat
+                lng = last.lng
+            }
+        }
+        if (lat == null || lng == null) return null
+        if (!lat.isFinite() || !lng.isFinite()) return null
+        if (lat !in -90.0..90.0 || lng !in -180.0..180.0) return null
+        if (lat == 0.0 && lng == 0.0) return null
+        return ParkingPosition(
+            lat = lat,
+            lng = lng,
+            address = detail?.endLocation?.ifBlank { latestTrip.endLocation } ?: latestTrip.endLocation,
+            time = detail?.endTime ?: latestTrip.tripEndTime
         )
     }
 

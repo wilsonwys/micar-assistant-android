@@ -24,6 +24,8 @@ data class DashboardInsights(
     val longestTripDay: String = "",
     val maxSpeed: Double? = null,
     val maxSpeedDay: String = "",
+    /** 最近一次行程的结束时间（停车时间） */
+    val lastTripEndTime: Long? = null,
     val adMileage: Double? = null,
     val adPercent: Double? = null,
     // 充电
@@ -107,6 +109,10 @@ data class DashboardInsights(
             val fastest = d.trips
                 .filter { (it.maxSpeed ?: 0.0) > 0 }
                 .maxByOrNull { it.maxSpeed ?: 0.0 }
+            val lastTripEndTime = d.trips
+                .mapNotNull { it.tripEndTime }
+                .filter { it > 0 }
+                .maxOrNull()
 
             val totalMileage = d.status.totalMileage ?: d.summary.totalMileage
             val adMileage = d.summary.adMileage?.takeIf { it > 0 }
@@ -143,6 +149,7 @@ data class DashboardInsights(
                 longestTripDay = longest?.let { TimeUtil.dayKey(it.tripStartTime ?: it.tripEndTime) }.orEmpty(),
                 maxSpeed = fastest?.maxSpeed,
                 maxSpeedDay = fastest?.let { TimeUtil.dayKey(it.tripStartTime ?: it.tripEndTime) }.orEmpty(),
+                lastTripEndTime = lastTripEndTime,
                 adMileage = adMileage,
                 adPercent = adPercent,
                 todayChargeCount = todayCharges.size,
