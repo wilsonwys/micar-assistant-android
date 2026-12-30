@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.1.0",
-            commit = "PENDING",
+            commit = "1ad3034",
             date = "2026-12-31",
             changes = listOf(
                 "实时状态轮询改为请求全部车况 iid（与全量车况一致，单次请求覆盖电量、续航、车速、档位、门窗、胎压、定位、空调/座舱、哨兵、远程启动与定时充电），所有实时状态卡片同步刷新",
