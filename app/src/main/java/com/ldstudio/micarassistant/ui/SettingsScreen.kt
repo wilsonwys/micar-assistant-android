@@ -56,9 +56,13 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -138,6 +142,17 @@ private fun formatSyncInterval(minutes: Long): String = when {
     else -> "$minutes 分钟"
 }
 
+/** 周期标题行：显示「刷新间隔 3秒」这类当前生效值，数值部分强调显示 */
+@Composable
+private fun IntervalCaption(label: String, value: Long, unit: String): AnnotatedString {
+    val c = LocalMicarColors.current
+    return buildAnnotatedString {
+        withStyle(SpanStyle(color = c.muted)) { append("$label ") }
+        withStyle(SpanStyle(color = c.text, fontWeight = FontWeight.SemiBold)) { append("$value") }
+        withStyle(SpanStyle(color = c.muted)) { append(unit) }
+    }
+}
+
 @Composable
 fun SettingsScreen(
     state: AppUiState,
@@ -158,8 +173,9 @@ fun SettingsScreen(
     var showSourceCounts by remember { mutableStateOf(false) }
     var showDebug by remember { mutableStateOf(false) }
     var showManualConfig by remember { mutableStateOf(false) }
-    var customSyncInput by remember { mutableStateOf("") }
-    var customRealtimeInput by remember { mutableStateOf("") }
+    // 输入框始终回显当前生效间隔；切换预设、应用自定义值或恢复设置后同步刷新
+    var customSyncInput by remember(settings.syncIntervalMinutes) { mutableStateOf(settings.syncIntervalMinutes.toString()) }
+    var customRealtimeInput by remember(settings.realtimeIntervalSeconds) { mutableStateOf(settings.realtimeIntervalSeconds.toString()) }
     var notifGranted by remember { mutableStateOf(KeepAliveSupport.notificationsGranted(context)) }
     var batteryIgnored by remember { mutableStateOf(KeepAliveSupport.isIgnoringBatteryOptimizations(context)) }
     val notifPermissionLauncher = rememberLauncherForActivityResult(
@@ -334,7 +350,10 @@ fun SettingsScreen(
                 )
             }
             Spacer(Modifier.height(8.dp))
-            Text("自动同步周期", style = MaterialTheme.typography.labelMedium, color = c.muted)
+            Text(
+                IntervalCaption("自动同步周期", settings.syncIntervalMinutes, "分钟"),
+                style = MaterialTheme.typography.labelMedium
+            )
             Spacer(Modifier.height(4.dp))
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScrollCompat(),
@@ -362,6 +381,7 @@ fun SettingsScreen(
                     onValueChange = { customSyncInput = it.filter { ch -> ch.isDigit() }.take(5) },
                     label = { Text("自定义分钟") },
                     placeholder = { Text("15–1440", color = c.muted) },
+                    suffix = { Text("分钟", color = c.muted) },
                     singleLine = true,
                     modifier = Modifier.weight(1f),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -383,7 +403,6 @@ fun SettingsScreen(
                             vm.notify("请输入 ${RealtimePolicy.SYNC_MIN_INTERVAL_MINUTES}–${RealtimePolicy.SYNC_MAX_INTERVAL_MINUTES} 分钟")
                         } else {
                             vm.setSyncIntervalMinutes(v)
-                            customSyncInput = ""
                         }
                     }
                 )
@@ -492,7 +511,10 @@ fun SettingsScreen(
                 onCheckedChange = { vm.setRealtimeEnabled(it) }
             )
             Spacer(Modifier.height(8.dp))
-            Text("刷新间隔", style = MaterialTheme.typography.labelMedium, color = c.muted)
+            Text(
+                IntervalCaption("刷新间隔", settings.realtimeIntervalSeconds, "秒"),
+                style = MaterialTheme.typography.labelMedium
+            )
             Spacer(Modifier.height(4.dp))
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScrollCompat(),
@@ -520,6 +542,7 @@ fun SettingsScreen(
                     onValueChange = { customRealtimeInput = it.filter { ch -> ch.isDigit() }.take(4) },
                     label = { Text("自定义秒数") },
                     placeholder = { Text("1–3600", color = c.muted) },
+                    suffix = { Text("秒", color = c.muted) },
                     singleLine = true,
                     modifier = Modifier.weight(1f),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -541,7 +564,6 @@ fun SettingsScreen(
                             vm.notify("请输入 ${RealtimePolicy.MIN_INTERVAL_SECONDS}–${RealtimePolicy.MAX_INTERVAL_SECONDS} 秒")
                         } else {
                             vm.setRealtimeIntervalSeconds(v)
-                            customRealtimeInput = ""
                         }
                     }
                 )

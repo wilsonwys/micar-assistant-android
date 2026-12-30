@@ -25,6 +25,15 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.1.1",
+            commit = "PENDING",
+            date = "2026-12-31",
+            changes = listOf(
+                "修复自定义刷新间隔应用后看不到设置值：周期标题实时显示当前数值（如「刷新间隔 3秒」），自定义输入框回显生效值并在右侧显示单位（秒 / 分钟）",
+                "切换预设周期、应用自定义值或导入备份时，输入框与标题同步刷新"
+            )
+        ),
+        ChangelogEntry(
             version = "1.1.0",
             commit = "1ad3034",
             date = "2026-12-31",
