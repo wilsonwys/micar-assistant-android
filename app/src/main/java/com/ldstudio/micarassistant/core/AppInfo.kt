@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.54",
-            commit = "PENDING",
+            commit = "0774de5",
             date = "2026-12-30",
             changes = listOf(
                 "深色主题配色参考小米汽车 App：改为中性近黑底色、深灰卡片与白色文字，强调色由青绿改为小米蓝，指标数值改为白色，去除蓝黑/青绿偏色",
