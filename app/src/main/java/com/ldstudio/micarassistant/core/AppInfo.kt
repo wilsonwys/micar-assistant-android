@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.3.0",
-            commit = "PENDING",
+            commit = "9a67279",
             date = "2026-12-31",
             changes = listOf(
                 "行程轨迹速度着色改为按本次行程最高速度归一化：最快路段深绿（通畅）、最慢路段深红（拥堵），修复慢速行程最快段被误显示为绿色的问题",
