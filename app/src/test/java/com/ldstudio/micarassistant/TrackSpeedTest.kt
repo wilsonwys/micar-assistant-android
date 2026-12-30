@@ -111,6 +111,19 @@ class TrackSpeedTest {
     }
 
     @Test
+    fun sparseTrackKeepsSpeedingAfterDownsample() {
+        // 600 个点、每 20 秒一个，抽稀到 161 点后相邻间隔约 40~60 秒以上；
+        // 先全量算速度可避免抽稀后大量段超过 60 秒被误判无效而整体回退单色
+        val pts = constantTrack(100.0, 600, stepSec = 20L)
+        val track = TrackSpeed.build(pts)
+        assertNotNull(track)
+        track!!
+        assertTrue("抽稀后仍应保留有效速度", track.segmentSpeedsKmh.any { it > 80f })
+        assertEquals(100.0, track.maxKmh.toDouble(), 8.0)
+        assertEquals(brightGreen, track.pointColors().first())
+    }
+
+    @Test
     fun buildLimitsSegmentsAndKeepsTimes() {
         val pts = constantTrack(80.0, 1000, stepSec = 1L)
         val track = TrackSpeed.build(pts)

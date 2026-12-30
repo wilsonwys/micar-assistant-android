@@ -25,6 +25,15 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.4.2",
+            commit = "PENDING",
+            date = "2026-12-31",
+            changes = listOf(
+                "修复部分长行程轨迹着色失效、整条路线显示为默认橙色的问题：先抽稀再算速度会被拉长相邻点间隔，超过 60 秒的无效段过多导致回退单色",
+                "改为先在完整轨迹上计算逐段速度与 95 分位最高速度，再均匀抽稀并按区间聚合速度；归一化着色与亮绿色带保持不变"
+            )
+        ),
+        ChangelogEntry(
             version = "1.4.1",
             commit = "284950c",
             date = "2026-12-31",

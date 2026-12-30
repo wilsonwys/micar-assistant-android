@@ -15,6 +15,7 @@ import kotlin.math.sqrt
  *   最高速度归一化着色；最高速度取 95 分位并封顶 120 km/h（超过 120 时按 120 计算）；
  * - 归一化比例 0（拥堵）→ 1（通畅）映射六档色带：深红 → 红 → 橙 → 黄 → 浅绿 → 亮绿，
  *   停靠点间线性插值渐变；
+ * - 先在完整轨迹上计算速度与最高速度、再抽稀聚合，避免长行程抽稀后段间隔超过 60 秒被判无效；
  * - 轨迹缺少时间戳或有效段过少时返回 null，调用方回退到单色轨迹。
  */
 object TrackSpeed {
@@ -130,26 +131,39 @@ object TrackSpeed {
         return out
     }
 
-    /** 构建着色轨迹：点数超过 maxSegments + 1 时均匀抽稀，最高速度取 95 分位并封顶 120 km/h */
+    /**
+     * 构建着色轨迹：先在完整轨迹上计算逐段速度与 95 分位最高速度，点数超过 maxSegments + 1 时
+     * 再均匀抽稀，并把每个抽稀区间内的原始段速度取均值。避免先抽稀导致相邻点间隔被拉长后
+     * 超过 60 秒失效阈值，使长行程因有效段不足一半而整体回退单色。
+     */
     fun build(points: List<TrackPoint>, maxSegments: Int = 160): SpeedTrack? {
         if (points.size < 2) return null
-        val limit = maxSegments.coerceAtLeast(2) + 1
-        val pts: List<TrackPoint> = if (points.size <= limit) {
-            points
-        } else {
-            val out = ArrayList<TrackPoint>(limit)
-            val step = (points.size - 1).toDouble() / (limit - 1).toDouble()
-            for (i in 0 until limit) {
-                out.add(points[(i * step).roundToInt().coerceIn(0, points.lastIndex)])
-            }
-            out
-        }
-        val speeds = segmentSpeeds(pts) ?: return null
-        val sorted = speeds.sorted()
+        val fullSpeeds = segmentSpeeds(points) ?: return null
+        val sorted = fullSpeeds.sorted()
         val idx = ((sorted.size - 1) * 0.95).roundToInt().coerceIn(0, sorted.lastIndex)
         val peakKmh = sorted[idx].coerceAtLeast(1f)
         val maxKmh = minOf(peakKmh, NORMALIZED_MAX_KMH)
-        return SpeedTrack(pts, speeds, maxKmh, peakKmh)
+        val limit = maxSegments.coerceAtLeast(2) + 1
+        if (points.size <= limit) {
+            return SpeedTrack(points, fullSpeeds, maxKmh, peakKmh)
+        }
+        val indices = IntArray(limit) { i ->
+            (i.toDouble() * (points.size - 1) / (limit - 1)).roundToInt().coerceIn(0, points.lastIndex)
+        }
+        val pts = ArrayList<TrackPoint>(limit)
+        for (i in indices) pts.add(points[i])
+        val agg = FloatArray(limit - 1) { seg ->
+            val from = indices[seg]
+            val to = indices[seg + 1]
+            if (to <= from) {
+                fullSpeeds.getOrElse(from) { fullSpeeds.last() }
+            } else {
+                var sum = 0f
+                for (j in from until to) sum += fullSpeeds[j]
+                sum / (to - from)
+            }
+        }
+        return SpeedTrack(pts, agg, maxKmh, peakKmh)
     }
 
     fun maxSpeedKmh(points: List<TrackPoint>): Float? = build(points)?.maxKmh
