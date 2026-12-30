@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.53",
-            commit = "PENDING",
+            commit = "8464cca",
             date = "2026-12-30",
             changes = listOf(
                 "修复「我的位置」与停车位置相对实际位置整体偏移约 500m：系统定位与行程详情终点坐标统一由 WGS-84 转换为高德底图 GCJ-02，停车位置与轨迹终点完全一致",
