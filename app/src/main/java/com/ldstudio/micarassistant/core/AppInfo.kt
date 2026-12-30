@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.59",
-            commit = "PENDING",
+            commit = "7534d6e",
             date = "2026-12-30",
             changes = listOf(
                 "修复速度着色轨迹线过细：修正着色绘制时线宽被 Paint 默认值覆盖的问题，恢复为原来的轨迹粗细（选中 3dp、未选中 2dp）",
