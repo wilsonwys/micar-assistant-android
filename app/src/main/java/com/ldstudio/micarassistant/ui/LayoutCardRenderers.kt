@@ -19,7 +19,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,7 +47,6 @@ import com.ldstudio.micarassistant.ui.components.InfoItem
 import com.ldstudio.micarassistant.ui.components.InfoTone
 import com.ldstudio.micarassistant.ui.components.KpiCard
 import com.ldstudio.micarassistant.ui.components.ListMaxHeight
-import com.ldstudio.micarassistant.ui.components.LocalCardFillHeight
 import com.ldstudio.micarassistant.ui.components.MicarCard
 import com.ldstudio.micarassistant.ui.components.MileageChart
 import com.ldstudio.micarassistant.ui.components.NoteText
@@ -67,7 +65,7 @@ data class LayoutCardEnv(
 
 /**
  * 按卡片 key 渲染具体内容；小卡片填满所在网格单元，整行卡片填满宽度；titleOverride 支持卡片实例自定义名称。
- * width/height 为卡片实例的宽高档位（null 用目录默认）：低高度隐藏 KpiCard 第 3 行，全宽且高高度时把第 2、3 行合并到同一行。
+ * width/height 为解析后的宽度与内容高度档位：低高度隐藏 KpiCard 第 3 行，全宽且高高度时把第 2、3 行合并到同一行。
  */
 @Composable
 fun LayoutCardContent(
@@ -75,18 +73,24 @@ fun LayoutCardContent(
     env: LayoutCardEnv,
     modifier: Modifier = Modifier,
     titleOverride: String = "",
-    width: CardWidth? = null,
-    height: CardHeight? = null
+    width: CardWidth = CardWidth.Auto,
+    height: CardHeight = CardHeight.Auto
 ) {
     val title = titleOverride.ifBlank { CardCatalog.title(key) }
     val def = CardCatalog.find(key)
-    val widthMode = width ?: def?.let { CardCatalog.defaultWidth(it) } ?: CardWidth.Half
-    val heightMode = height ?: def?.let { CardCatalog.defaultHeight(it) } ?: CardHeight.Low
+    val widthMode = when (width) {
+        CardWidth.Auto -> if (def?.size == com.ldstudio.micarassistant.domain.CardSize.Wide) CardWidth.Full else CardWidth.Half
+        else -> width
+    }
+    val heightMode = if (height == CardHeight.Auto) {
+        def?.let { CardCatalog.naturalHeight(it) } ?: CardHeight.Low
+    } else {
+        height
+    }
     val isFullWidth = widthMode == CardWidth.Full
     val isLow = heightMode == CardHeight.Low
     val showSub = !isLow
     val inlineSub = isFullWidth && heightMode == CardHeight.High
-    CompositionLocalProvider(LocalCardFillHeight provides true) {
     when (key) {
         // ---------- 总览：核心指标 ----------
         "dash.battery" -> {
@@ -492,7 +496,6 @@ fun LayoutCardContent(
             WidePlaceholder("未知卡片", modifier)
         }
     }
-    }
 }
 
 @Composable
@@ -628,11 +631,9 @@ private fun statusSpec(key: String, st: StatusInfo?): StatusSpec {
         else -> InfoTone.Normal
     }
     return when (key) {
-        "status.battery" -> StatusSpec(fmtNum(st.batteryLevel, 0), "%", InfoTone.Data)
         "status.cltc_range" -> StatusSpec(fmtNum(st.cltcRange, 0), "km", InfoTone.Data)
         "status.wltc_range" -> StatusSpec(fmtNum(st.wltcRange, 0), "km", InfoTone.Data)
         "status.charge_port" -> StatusSpec(StatusCalculator.openCloseText(st.chargePort), tone = closedTone(st.chargePort))
-        "status.total_mileage" -> StatusSpec(fmtNum(st.totalMileage, 0), "km", InfoTone.Data)
         "status.speed" -> StatusSpec(fmtNum(st.speed, 0), "km/h", InfoTone.Data)
         "status.gear" -> StatusSpec(st.gearText)
         "status.timestamp" -> StatusSpec(st.timestamp?.let { TimeUtil.formatDateTime(it) } ?: "—")
@@ -673,18 +674,6 @@ private fun currentMonth(env: LayoutCardEnv): MonthStats? {
 private fun EfficiencyCard(key: String, env: LayoutCardEnv, title: String, modifier: Modifier = Modifier) {
     val data = env.state.efficiency
     when (key) {
-        "eff.monthly_mileage" -> {
-            if (data == null) {
-                WidePlaceholder("暂无月度统计，请先同步", modifier)
-            } else {
-                val monthsAsc = data.months.sortedBy { it.month }
-                val bars = monthsAsc.map { m ->
-                    val label = if (m.month.length >= 6) "${m.month.substring(2, 4)}/${m.month.substring(4, 6)}" else m.month
-                    label to (m.monthMileage ?: 0.0)
-                }
-                BarChart(items = bars, unit = " km", modifier = modifier.fillMaxWidth())
-            }
-        }
         "eff.month_list" -> {
             if (data == null) {
                 WidePlaceholder("暂无月度统计，请先同步", modifier)

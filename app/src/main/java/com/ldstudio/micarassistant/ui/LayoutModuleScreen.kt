@@ -63,6 +63,10 @@ import androidx.compose.ui.unit.dp
 import com.ldstudio.micarassistant.core.TimeUtil
 import com.ldstudio.micarassistant.domain.CardCatalog
 import com.ldstudio.micarassistant.domain.CardDef
+import com.ldstudio.micarassistant.domain.CardGridPlanner
+import com.ldstudio.micarassistant.domain.CardHeight
+import com.ldstudio.micarassistant.domain.CardWidth
+import com.ldstudio.micarassistant.domain.LayoutCard
 import com.ldstudio.micarassistant.domain.CardSize
 import com.ldstudio.micarassistant.domain.DashboardInsights
 import com.ldstudio.micarassistant.domain.LayoutConfig
@@ -422,14 +426,13 @@ fun LayoutModuleScreen(
                     }
                     .background(c.surface, RoundedCornerShape(16.dp))
             ) {
-                val dragDef = CardCatalog.find(draggingCard.key)
                 LayoutCardContent(
                     key = draggingCard.key,
                     env = env,
                     modifier = Modifier.fillMaxSize(),
                     titleOverride = draggingCard.displayTitle,
-                    width = dragDef?.let { draggingCard.width ?: CardCatalog.defaultWidth(it) },
-                    height = dragDef?.let { draggingCard.height ?: CardCatalog.defaultHeight(it) }
+                    width = draggingCard.width,
+                    height = draggingCard.height
                 )
             }
         }
@@ -526,8 +529,8 @@ fun LayoutModuleScreen(
             CardSizeDialog(
                 title = card.displayTitle,
                 def = def,
-                width = card.width ?: CardCatalog.defaultWidth(def),
-                height = card.height ?: CardCatalog.defaultHeight(def),
+                width = card.width,
+                height = card.height,
                 onDismiss = { resizeCardTarget = null },
                 onConfirm = { w, h ->
                     vm.saveLayout(LayoutOps.setCardSize(layout, module.id, gid, card.id, w, h))
@@ -880,23 +883,31 @@ private fun CardPickerDialog(
                                 i += 1
                             }
                             item(key = "row_${rowDefs.joinToString("_") { it.key }}") {
+                                val synthetic = rowDefs.map { LayoutCard(id = it.key, key = it.key) }
+                                val rowPlan = CardGridPlanner.plan(synthetic).firstOrNull()
+                                val rowHeight = cardHeightDp(rowPlan?.rowHeight ?: CardHeight.Low)
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(rowHeight),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.Top
                                 ) {
-                                    rowDefs.forEach { d ->
+                                    rowDefs.forEachIndexed { idx, d ->
+                                        val cell = rowPlan?.cells?.getOrNull(idx)
                                         PickerCardPreview(
                                             def = d,
                                             env = env,
                                             status = statusOf(d.key),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(cardHeightDp(CardCatalog.defaultHeight(d))),
+                                            width = cell?.width ?: CardWidth.Auto,
+                                            height = cell?.contentHeight ?: CardHeight.Auto,
+                                            modifier = Modifier.weight(1f).fillMaxHeight(),
                                             onClick = { toggle(d.key) }
                                         )
                                     }
-                                    if (rowDefs.size == 1) Spacer(Modifier.weight(1f))
+                                    if (rowPlan?.cells?.size == 1 && rowPlan.cells.first().width == CardWidth.Half) {
+                                        Spacer(Modifier.weight(1f))
+                                    }
                                 }
                             }
                         }
@@ -922,6 +933,8 @@ private fun PickerCardPreview(
     env: LayoutCardEnv,
     status: PickerCardStatus,
     modifier: Modifier = Modifier,
+    width: CardWidth = CardWidth.Auto,
+    height: CardHeight = CardHeight.Auto,
     onClick: () -> Unit
 ) {
     val c = LocalMicarColors.current
@@ -945,7 +958,9 @@ private fun PickerCardPreview(
                 key = def.key,
                 env = env,
                 modifier = contentModifier,
-                titleOverride = def.title
+                titleOverride = def.title,
+                width = width,
+                height = height
             )
         }
         // 透明点击层覆盖在卡片上方，拦截卡片内部交互（图表、地图等），点击整卡切换添加/取消

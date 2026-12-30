@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.ldstudio.micarassistant.domain.CardCatalog
 import com.ldstudio.micarassistant.domain.CardDef
+import com.ldstudio.micarassistant.domain.CardGridPlanner
 import com.ldstudio.micarassistant.domain.CardHeight
 import com.ldstudio.micarassistant.domain.CardSize
 import com.ldstudio.micarassistant.domain.CardWidth
@@ -144,29 +145,21 @@ internal fun LayoutCardsGrid(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val cards = group.cards
-            var i = 0
-            while (i < cards.size) {
-                val card = cards[i]
-                val def = CardCatalog.find(card.key)
-                if (def == null) {
-                    i++
-                    continue
-                }
-                val widthMode = card.width ?: CardCatalog.defaultWidth(def)
-                // 整行卡片与设为「宽」的小卡片独占一行；整行图表卡片高度随内容，小卡片按所选高度档位固定
-                if (def.size == CardSize.Wide || widthMode == CardWidth.Full) {
-                    val cellModifier = if (def.size == CardSize.Wide) {
-                        Modifier.fillMaxWidth()
-                    } else {
-                        Modifier.fillMaxWidth().height(cardHeightDp(card.height ?: CardCatalog.defaultHeight(def)))
-                    }
+            val rows = remember(cards) { CardGridPlanner.plan(cards) }
+            rows.forEach { rowPlan ->
+                if (rowPlan.wide) {
+                    val cell = rowPlan.cells.first()
+                    val card = cards[cell.index]
+                    val def = CardCatalog.find(card.key) ?: return@forEach
                     Box(
-                        modifier = cellModifier.onGloballyPositioned {
-                            val rect = it.boundsInRoot()
-                            bounds[card.id] = rect
-                            onCardBounds(card.id, rect)
-                            if (card.id == draggingCardId) onDragSettled(card.id)
-                        }
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onGloballyPositioned {
+                                val rect = it.boundsInRoot()
+                                bounds[card.id] = rect
+                                onCardBounds(card.id, rect)
+                                if (card.id == draggingCardId) onDragSettled(card.id)
+                            }
                     ) {
                         GridCell(
                             card = card,
@@ -174,8 +167,10 @@ internal fun LayoutCardsGrid(
                             env = env,
                             editing = editing,
                             placeholder = editing && card.id == draggingCardId,
-                            canMoveUp = i > 0,
-                            canMoveDown = i < cards.lastIndex,
+                            width = cell.width,
+                            height = cell.contentHeight,
+                            canMoveUp = cell.index > 0,
+                            canMoveDown = cell.index < cards.lastIndex,
                             onMoveUp = { onCardMove(card.id, -1) },
                             onMoveDown = { onCardMove(card.id, 1) },
                             onRename = { onCardRename(card.id) },
@@ -184,62 +179,55 @@ internal fun LayoutCardsGrid(
                             onResize = { onCardResize(card.id) }
                         )
                     }
-                    i++
                 } else {
-                    val rowIdx = mutableListOf<Int>()
-                    var j = i
-                    while (j < cards.size && rowIdx.size < 2) {
-                        val d = CardCatalog.find(cards[j].key) ?: break
-                        if (d.size == CardSize.Wide) break
-                        val wm = cards[j].width ?: CardCatalog.defaultWidth(d)
-                        if (wm == CardWidth.Full) break
-                        rowIdx += j
-                        j++
-                    }
-                    if (rowIdx.isEmpty()) {
-                        i++
-                        continue
-                    }
+                    val rowHeightMode = rowPlan.rowHeight ?: CardHeight.Low
+                    val rowHeight = cardHeightDp(rowHeightMode)
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(rowHeight),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.Top
                     ) {
-                        rowIdx.forEach { idx ->
-                            val item = cards[idx]
-                            val d = CardCatalog.find(item.key) ?: return@forEach
-                            val cellHeight = cardHeightDp(item.height ?: CardCatalog.defaultHeight(d))
+                        rowPlan.cells.forEach { cell ->
+                            val card = cards[cell.index]
+                            val def = CardCatalog.find(card.key) ?: return@forEach
+                            val cellModifier = if (cell.height == rowHeightMode) {
+                                Modifier.weight(1f).fillMaxHeight()
+                            } else {
+                                Modifier.weight(1f).height(cardHeightDp(cell.height))
+                            }
                             Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(cellHeight)
-                                    .onGloballyPositioned {
-                                        val rect = it.boundsInRoot()
-                                        bounds[item.id] = rect
-                                        onCardBounds(item.id, rect)
-                                        if (item.id == draggingCardId) onDragSettled(item.id)
-                                    }
+                                modifier = cellModifier.onGloballyPositioned {
+                                    val rect = it.boundsInRoot()
+                                    bounds[card.id] = rect
+                                    onCardBounds(card.id, rect)
+                                    if (card.id == draggingCardId) onDragSettled(card.id)
+                                }
                             ) {
                                 GridCell(
-                                    card = item,
-                                    def = d,
+                                    card = card,
+                                    def = def,
                                     env = env,
                                     editing = editing,
-                                    placeholder = editing && item.id == draggingCardId,
-                                    canMoveUp = idx > 0,
-                                    canMoveDown = idx < cards.lastIndex,
-                                    onMoveUp = { onCardMove(item.id, -1) },
-                                    onMoveDown = { onCardMove(item.id, 1) },
-                                    onRename = { onCardRename(item.id) },
-                                    onRemove = { onCardRemove(item.id) },
-                                    onMoveToGroup = { onCardMoveToGroup(item.id) },
-                                    onResize = { onCardResize(item.id) }
+                                    placeholder = editing && card.id == draggingCardId,
+                                    width = cell.width,
+                                    height = cell.contentHeight,
+                                    canMoveUp = cell.index > 0,
+                                    canMoveDown = cell.index < cards.lastIndex,
+                                    onMoveUp = { onCardMove(card.id, -1) },
+                                    onMoveDown = { onCardMove(card.id, 1) },
+                                    onRename = { onCardRename(card.id) },
+                                    onRemove = { onCardRemove(card.id) },
+                                    onMoveToGroup = { onCardMoveToGroup(card.id) },
+                                    onResize = { onCardResize(card.id) }
                                 )
                             }
                         }
-                        if (rowIdx.size == 1) Spacer(Modifier.weight(1f))
+                        if (rowPlan.cells.size == 1 && rowPlan.cells.first().width == CardWidth.Half) {
+                            Spacer(Modifier.weight(1f))
+                        }
                     }
-                    i = j
                 }
             }
         }
@@ -252,7 +240,7 @@ internal val CardHeightHigh = 96.dp
 internal val CardHeightTall = 192.dp
 
 internal fun cardHeightDp(height: CardHeight) = when (height) {
-    CardHeight.Low -> CardHeightLow
+    CardHeight.Auto, CardHeight.Low -> CardHeightLow
     CardHeight.High -> CardHeightHigh
     CardHeight.Tall -> CardHeightTall
 }
@@ -264,6 +252,8 @@ private fun GridCell(
     env: LayoutCardEnv,
     editing: Boolean,
     placeholder: Boolean,
+    width: CardWidth,
+    height: CardHeight,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     onMoveUp: () -> Unit,
@@ -274,8 +264,6 @@ private fun GridCell(
     onResize: () -> Unit
 ) {
     val title = card.displayTitle
-    val widthMode = card.width ?: CardCatalog.defaultWidth(def)
-    val heightMode = card.height ?: CardCatalog.defaultHeight(def)
     val contentModifier = if (def.size == CardSize.Wide) Modifier.fillMaxWidth() else Modifier.fillMaxSize()
     when {
         !editing -> {
@@ -284,8 +272,8 @@ private fun GridCell(
                 env = env,
                 modifier = contentModifier,
                 titleOverride = title,
-                width = widthMode,
-                height = heightMode
+                width = width,
+                height = height
             )
         }
         placeholder -> {
@@ -297,8 +285,8 @@ private fun GridCell(
                     env = env,
                     modifier = contentModifier.graphicsLayer { alpha = 0f },
                     titleOverride = title,
-                    width = widthMode,
-                    height = heightMode
+                    width = width,
+                    height = height
                 )
                 Box(
                     modifier = Modifier
@@ -325,15 +313,15 @@ private fun GridCell(
                     env = env,
                     modifier = contentModifier,
                     titleOverride = title,
-                    width = widthMode,
-                    height = heightMode
+                    width = width,
+                    height = height
                 )
             }
         }
     }
 }
 
-/** 卡片尺寸设置对话框：宽度「窄 / 宽」、高度「低 / 高」（停车地图为低 = 标准 3 行、高 = 双倍 3 行） */
+/** 卡片尺寸设置对话框：宽度「自适应 / 窄 / 宽」、高度「自适应 / 低 / 高」（停车地图低 = 标准 3 行、高 = 双倍 3 行） */
 @Composable
 internal fun CardSizeDialog(
     title: String,
@@ -362,25 +350,33 @@ internal fun CardSizeDialog(
                 )
                 SizeOptionRow(
                     label = "宽度",
-                    options = CardCatalog.widthOptions().mapIndexed { index, option ->
-                        listOf("窄", "宽").getOrElse(index) { "" } to option
-                    },
+                    options = listOf(
+                        "自适应" to CardWidth.Auto,
+                        "窄" to CardWidth.Half,
+                        "宽" to CardWidth.Full
+                    ),
                     selected = selectedWidth,
                     onSelect = { selectedWidth = it }
                 )
                 SizeOptionRow(
                     label = "高度",
-                    options = heightOptions.mapIndexed { index, option ->
-                        listOf("低", "高").getOrElse(index) { "" } to option
+                    options = heightOptions.map { option ->
+                        val label = when (option) {
+                            CardHeight.Auto -> "自适应"
+                            CardHeight.Low -> "低"
+                            CardHeight.High -> if (def.key == CardCatalog.PARKING_MAP_KEY) "低" else "高"
+                            CardHeight.Tall -> "高"
+                        }
+                        label to option
                     },
                     selected = selectedHeight,
                     onSelect = { selectedHeight = it }
                 )
                 NoteText(
-                    if (def.key == CardCatalog.PARKING_MAP_KEY) {
+                    "自适应宽度在独占一行时铺满全宽，自适应高度与同一行最高的卡片对齐。" + if (def.key == CardCatalog.PARKING_MAP_KEY) {
                         "低为标准 3 行高度，高为双倍 3 行高度。"
                     } else {
-                        "低高度会隐藏第三行信息；宽卡片会把第二、三行合并到同一行。"
+                        "低高度会隐藏第三行信息；宽且高时把第二、三行合并到同一行。"
                     }
                 )
             }

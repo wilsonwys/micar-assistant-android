@@ -1,9 +1,11 @@
 package com.ldstudio.micarassistant
 
 import com.ldstudio.micarassistant.domain.CardCatalog
+import com.ldstudio.micarassistant.domain.CardGridPlanner
 import com.ldstudio.micarassistant.domain.CardHeight
 import com.ldstudio.micarassistant.domain.CardWidth
 import com.ldstudio.micarassistant.domain.LayoutCodec
+import com.ldstudio.micarassistant.domain.LayoutCard
 import com.ldstudio.micarassistant.domain.LayoutConfig
 import com.ldstudio.micarassistant.domain.LayoutDefaults
 import com.ldstudio.micarassistant.domain.LayoutOps
@@ -146,14 +148,14 @@ class LayoutConfigTest {
     fun sameCardCanBeAddedToDifferentGroupsButNotDuplicatedInOne() {
         var cfg = LayoutConfig.default()
         cfg = LayoutOps.addGroup(cfg, "dashboard", "常用", "g_fav")
-        cfg = LayoutOps.addCard(cfg, "dashboard", "g_fav", "status.battery", "c1")
-        cfg = LayoutOps.addCard(cfg, "dashboard", "g_fav", "status.battery", "c2")
-        assertEquals(listOf("status.battery"), cfg.modules.first().groups.last().cards.map { it.key })
+        cfg = LayoutOps.addCard(cfg, "dashboard", "g_fav", "dash.today_duration", "c1")
+        cfg = LayoutOps.addCard(cfg, "dashboard", "g_fav", "dash.today_duration", "c2")
+        assertEquals(listOf("dash.today_duration"), cfg.modules.first().groups.last().cards.map { it.key })
 
-        cfg = LayoutOps.addCard(cfg, "dashboard", "dash_core", "status.battery", "c3")
+        cfg = LayoutOps.addCard(cfg, "dashboard", "dash_core", "dash.today_duration", "c3")
         val core = cfg.modules.first().groups.first { it.id == "dash_core" }
         assertEquals(7, core.cards.size)
-        assertEquals("status.battery", core.cards.last().key)
+        assertEquals("dash.today_duration", core.cards.last().key)
 
         cfg = LayoutOps.removeCard(cfg, "dashboard", "dash_core", "c3")
         assertEquals(6, cfg.modules.first().groups.first { it.id == "dash_core" }.cards.size)
@@ -372,13 +374,15 @@ class LayoutConfigTest {
         val infoDef = CardCatalog.find("dash.today_km")!!
         val parkingDef = CardCatalog.find(CardCatalog.PARKING_MAP_KEY)!!
         val wideDef = CardCatalog.find("dash.mileage_curve")!!
-        // 默认档位：KPI 高/窄、普通小卡片低/窄、停车地图高/窄（可选高/超高）、整行卡片宽且不可调整
-        assertEquals(CardWidth.Half, CardCatalog.defaultWidth(batteryDef))
-        assertEquals(CardHeight.High, CardCatalog.defaultHeight(batteryDef))
-        assertEquals(CardHeight.Low, CardCatalog.defaultHeight(infoDef))
-        assertEquals(CardHeight.High, CardCatalog.defaultHeight(parkingDef))
-        assertEquals(listOf(CardHeight.High, CardHeight.Tall), CardCatalog.heightOptions(parkingDef))
-        assertEquals(listOf(CardHeight.Low, CardHeight.High), CardCatalog.heightOptions(infoDef))
+        // 默认档位：全部自适应，自然高度 KPI/停车地图为高（3 行）、普通小卡片为低（2 行）；整行卡片宽且不可调整
+        assertEquals(CardWidth.Auto, CardCatalog.defaultWidth(batteryDef))
+        assertEquals(CardHeight.Auto, CardCatalog.defaultHeight(batteryDef))
+        assertEquals(CardHeight.High, CardCatalog.naturalHeight(batteryDef))
+        assertEquals(CardHeight.Low, CardCatalog.naturalHeight(infoDef))
+        assertEquals(CardHeight.High, CardCatalog.naturalHeight(parkingDef))
+        assertEquals(listOf(CardWidth.Auto, CardWidth.Half, CardWidth.Full), CardCatalog.widthOptions())
+        assertEquals(listOf(CardHeight.Auto, CardHeight.High, CardHeight.Tall), CardCatalog.heightOptions(parkingDef))
+        assertEquals(listOf(CardHeight.Auto, CardHeight.Low, CardHeight.High), CardCatalog.heightOptions(infoDef))
         assertEquals(CardWidth.Full, CardCatalog.defaultWidth(wideDef))
         assertTrue(!CardCatalog.supportsResize(wideDef))
         assertTrue(CardCatalog.supportsResize(parkingDef))
@@ -400,12 +404,92 @@ class LayoutConfigTest {
         assertEquals(cfg, LayoutOps.setCardSize(cfg, "dashboard", "dash_vehicle", "def_dash.parking_map", CardWidth.Full, CardHeight.Low))
         assertEquals(cfg, LayoutOps.setCardSize(cfg, "dashboard", "dash_curve", "def_dash.mileage_curve", CardWidth.Half, CardHeight.Low))
 
-        // 异常数据归一化：停车地图非法高度回退默认
+        // 异常数据归一化：停车地图非法高度回退自适应
         val dirty = encoded.replace("\"height\":\"Tall\"", "\"height\":\"Low\"")
         val cleaned = LayoutCodec.decode(dirty)
         val p3 = cleaned.modules.first { it.id == "dashboard" }.groups.first { it.id == "dash_vehicle" }
             .cards.first { it.key == CardCatalog.PARKING_MAP_KEY }
-        assertNull(p3.height)
+        assertEquals(CardHeight.Auto, p3.height)
+
+        // 旧版 JSON 中 width/height 为 null 时按自适应解码
+        val legacyNull = LayoutCodec.decode(
+            """{"modules":[{"id":"dashboard","title":"总览","builtIn":"dashboard","groups":[{"id":"g","title":"G","cards":[{"id":"c","key":"dash.battery","width":null,"height":null}]}]}],"schema":3}"""
+        )
+        val nullCard = legacyNull.modules.first { it.id == "dashboard" }.groups.first().cards.single()
+        assertEquals(CardWidth.Auto, nullCard.width)
+        assertEquals(CardHeight.Auto, nullCard.height)
+    }
+
+    @Test
+    fun adaptiveGridPlannerAlignsRowsAndExpandsLoneCards() {
+        val battery = LayoutCard("a", "dash.battery")
+        val info = LayoutCard("b", "dash.today_km")
+        val rows = CardGridPlanner.plan(listOf(battery, info))
+        assertEquals(1, rows.size)
+        val row = rows.first()
+        assertEquals(CardHeight.High, row.rowHeight)
+        assertEquals(CardWidth.Half, row.cells[0].width)
+        assertEquals(CardWidth.Half, row.cells[1].width)
+        // 自适应高度都拉伸到同行最高，但内容仍按各自自然高度展示
+        assertEquals(CardHeight.High, row.cells[0].height)
+        assertEquals(CardHeight.High, row.cells[1].height)
+        assertEquals(CardHeight.High, row.cells[0].contentHeight)
+        assertEquals(CardHeight.Low, row.cells[1].contentHeight)
+
+        // 自适应宽度：独占一行时全宽；手动窄且独占时保持半宽
+        val loneAuto = CardGridPlanner.plan(listOf(LayoutCard("c", "dash.today_km"))).single()
+        assertEquals(CardWidth.Full, loneAuto.cells.single().width)
+        val loneHalf = CardGridPlanner.plan(listOf(LayoutCard("d", "dash.today_km", width = CardWidth.Half))).single()
+        assertEquals(CardWidth.Half, loneHalf.cells.single().width)
+
+        // 手动高度固定，不随同行拉伸；手动宽独占一行
+        val explicitLow = CardGridPlanner.plan(
+            listOf(LayoutCard("e", "dash.today_km", height = CardHeight.Low), LayoutCard("f", "dash.battery"))
+        ).single()
+        assertEquals(CardHeight.High, explicitLow.rowHeight)
+        assertEquals(CardHeight.Low, explicitLow.cells[0].height)
+        assertEquals(CardHeight.High, explicitLow.cells[1].height)
+        val full = CardGridPlanner.plan(listOf(LayoutCard("g", "dash.battery", width = CardWidth.Full))).single()
+        assertEquals(CardWidth.Full, full.cells.single().width)
+        // 整行图表卡片始终独占一行且高度随内容
+        val wide = CardGridPlanner.plan(
+            listOf(LayoutCard("h", "dash.mileage_curve"), LayoutCard("i", "dash.today_km"))
+        )
+        assertEquals(2, wide.size)
+        assertTrue(wide[0].wide)
+        assertEquals(CardWidth.Full, wide[1].cells.single().width)
+    }
+
+    @Test
+    fun legacyDuplicateCardsAreMergedIntoRicherVersions() {
+        val json = """
+            {"modules":[{"id":"dashboard","title":"总览","builtIn":"dashboard","groups":[
+              {"id":"g1","title":"G","cards":[
+                {"id":"old_battery","key":"status.battery","title":"电量"},
+                {"id":"old_mileage","key":"status.total_mileage"},
+                {"id":"old_trend","key":"eff.monthly_mileage"}
+              ]},
+              {"id":"g2","title":"H","cards":[
+                {"id":"new_battery","key":"dash.battery"},
+                {"id":"old_battery2","key":"status.battery"}
+              ]}
+            ]}],"schema":2}
+        """.trimIndent()
+        val cfg = LayoutCodec.decode(json)
+        assertTrue(CardCatalog.find("status.battery") == null)
+        assertTrue(CardCatalog.find("status.total_mileage") == null)
+        assertTrue(CardCatalog.find("eff.monthly_mileage") == null)
+        val dash = cfg.modules.first { it.id == "dashboard" }
+        val g1 = dash.groups.first { it.id == "g1" }.cards
+        assertEquals(listOf("dash.battery", "dash.total_mileage", "dash.monthly_mileage"), g1.map { it.key })
+        assertEquals("电量", g1[0].title)
+        // 组内已有新卡时丢弃旧卡，保留新卡实例
+        val g2 = dash.groups.first { it.id == "g2" }.cards
+        assertEquals(listOf("dash.battery"), g2.map { it.key })
+        assertEquals("new_battery", g2.single().id)
+        // 默认统计模块仍包含月度里程趋势
+        val eff = cfg.modules.first { it.id == "efficiency" }
+        assertEquals("dash.monthly_mileage", eff.groups.first { it.id == "eff_monthly" }.cards.single().key)
     }
 
     @Test

@@ -12,21 +12,21 @@ data class LayoutCard(
     val key: String,
     /** 卡片实例的自定义名称：空表示使用卡片目录默认标题 */
     val title: String = "",
-    /** 宽度覆盖：null 表示按卡片目录默认 */
-    val width: CardWidth? = null,
-    /** 高度覆盖：null 表示按卡片目录默认 */
-    val height: CardHeight? = null
+    /** 宽度档位：默认自适应（独占一行时铺满，否则半宽） */
+    val width: CardWidth = CardWidth.Auto,
+    /** 高度档位：默认自适应（与同一行最高的卡片对齐） */
+    val height: CardHeight = CardHeight.Auto
 ) {
     val displayTitle: String get() = title.ifBlank { CardCatalog.title(key) }
 }
 
-/** 卡片宽度档位：窄（半宽）/ 宽（全宽） */
+/** 卡片宽度档位：自适应（独占一行时全宽）/ 窄（半宽）/ 宽（全宽） */
 @Serializable
-enum class CardWidth { Half, Full }
+enum class CardWidth { Auto, Half, Full }
 
-/** 卡片高度档位：低（2 行）/ 高（3 行）/ 超高（停车地图的双倍 3 行高度） */
+/** 卡片高度档位：自适应（与同行最高卡片对齐）/ 低（2 行）/ 高（3 行）/ 超高（停车地图双倍 3 行） */
 @Serializable
-enum class CardHeight { Low, High, Tall }
+enum class CardHeight { Auto, Low, High, Tall }
 
 /** 模块内的卡片组：带标题，内部卡片按顺序排列 */
 @Serializable
@@ -61,8 +61,8 @@ data class LayoutConfig(
     val schema: Int = 0
 ) {
     companion object {
-        /** 2：车型与车牌拆分 */
-        const val SCHEMA_VERSION = 2
+        /** 2：车型与车牌拆分；3：合并重复卡片（剩余电量/累计里程/月度里程趋势）并引入自适应尺寸 */
+        const val SCHEMA_VERSION = 3
         fun default(): LayoutConfig = LayoutDefaults.default()
     }
 }
@@ -144,11 +144,9 @@ object CardCatalog {
         CardDef("dash.mileage_curve", "累计里程增长曲线", "总览", CardSize.Wide),
         CardDef("dash.monthly_mileage", "月度里程趋势", "总览", CardSize.Wide),
         // 车况：电量、续航与充电
-        CardDef("status.battery", "剩余电量", "车况", CardSize.Info),
         CardDef("status.cltc_range", "续航(CLTC)", "车况", CardSize.Info),
         CardDef("status.wltc_range", "续航(WLTC)", "车况", CardSize.Info),
         CardDef("status.charge_port", "充电口", "车况", CardSize.Info),
-        CardDef("status.total_mileage", "累计里程", "车况", CardSize.Info),
         CardDef("status.speed", "当前车速", "车况", CardSize.Info),
         CardDef("status.gear", "档位", "车况", CardSize.Info),
         CardDef("status.timestamp", "数据时间", "车况", CardSize.Info),
@@ -181,7 +179,6 @@ object CardCatalog {
         CardDef("status.scheduled_start", "定时充电开始", "车况", CardSize.Info),
         CardDef("status.scheduled_end", "定时充电结束", "车况", CardSize.Info),
         // 统计
-        CardDef("eff.monthly_mileage", "月度里程趋势", "统计", CardSize.Wide),
         CardDef("eff.month_list", "月度统计列表", "统计", CardSize.Wide),
         CardDef("eff.extreme_duration", "行程之最 · 里程与时长", "统计", CardSize.Wide),
         CardDef("eff.extreme_time", "行程之最 · 出发与抵达", "统计", CardSize.Wide),
@@ -198,12 +195,15 @@ object CardCatalog {
     /** 停车地图卡片：支持标准 3 行高度与双倍 3 行高度 */
     const val PARKING_MAP_KEY = "dash.parking_map"
 
-    /** 卡片默认宽度：整行卡片为宽，其余为窄 */
+    /** 卡片默认宽度：整行卡片为宽，其余自适应 */
     fun defaultWidth(def: CardDef): CardWidth =
-        if (def.size == CardSize.Wide) CardWidth.Full else CardWidth.Half
+        if (def.size == CardSize.Wide) CardWidth.Full else CardWidth.Auto
 
-    /** 卡片默认高度：KPI 与停车地图为高（3 行），其余为低（2 行） */
-    fun defaultHeight(def: CardDef): CardHeight = when {
+    /** 卡片默认高度：自适应 */
+    fun defaultHeight(def: CardDef): CardHeight = CardHeight.Auto
+
+    /** 卡片自身内容所需的标准高度：KPI 与停车地图为 3 行高度，其余为 2 行高度 */
+    fun naturalHeight(def: CardDef): CardHeight = when {
         def.key == PARKING_MAP_KEY -> CardHeight.High
         def.size == CardSize.Kpi -> CardHeight.High
         else -> CardHeight.Low
@@ -212,12 +212,12 @@ object CardCatalog {
     /** 整行图表类卡片不提供尺寸调整，其余小卡片可调整宽高 */
     fun supportsResize(def: CardDef): Boolean = def.size != CardSize.Wide
 
-    fun widthOptions(): List<CardWidth> = listOf(CardWidth.Half, CardWidth.Full)
+    fun widthOptions(): List<CardWidth> = listOf(CardWidth.Auto, CardWidth.Half, CardWidth.Full)
 
-    /** 可选高度：停车地图为高（标准 3 行）/ 超高（双倍 3 行），其余为低（2 行）/ 高（3 行） */
+    /** 可选高度：所有卡片默认自适应；停车地图另有标准 3 行 / 双倍 3 行，其余为低（2 行）/ 高（3 行） */
     fun heightOptions(def: CardDef): List<CardHeight> =
-        if (def.key == PARKING_MAP_KEY) listOf(CardHeight.High, CardHeight.Tall)
-        else listOf(CardHeight.Low, CardHeight.High)
+        if (def.key == PARKING_MAP_KEY) listOf(CardHeight.Auto, CardHeight.High, CardHeight.Tall)
+        else listOf(CardHeight.Auto, CardHeight.Low, CardHeight.High)
 
     /** 按出现顺序分组的卡片目录（总览 / 车况 / 统计） */
     fun grouped(): List<Pair<String, List<CardDef>>> =
@@ -388,7 +388,7 @@ object LayoutDefaults {
         builtIn = EFFICIENCY,
         icon = iconOf(EFFICIENCY),
         groups = listOf(
-            group("eff_monthly", "月度里程趋势", listOf(card("eff.monthly_mileage"))),
+            group("eff_monthly", "月度里程趋势", listOf(card("dash.monthly_mileage", id = "def_eff_dash.monthly_mileage"))),
             group("eff_month_list", "月度统计列表", listOf(card("eff.month_list"))),
             group(
                 "eff_extremes", "行程之最",
@@ -405,8 +405,16 @@ object LayoutDefaults {
 object LayoutOps {
     private val builtInSet = LayoutDefaults.BUILT_IN_KEYS.toSet()
 
+    /** 旧版重复卡片 key 到信息更丰富版本的映射 */
+    private val legacyCardKeys = mapOf(
+        "status.battery" to "dash.battery",
+        "status.total_mileage" to "dash.total_mileage",
+        "eff.monthly_mileage" to "dash.monthly_mileage"
+    )
+
     fun normalize(config: LayoutConfig): LayoutConfig {
-        val migrated = if (config.schema < 2) migrateVehicleSplit(config) else config
+        var migrated = if (config.schema < 2) migrateVehicleSplit(config) else config
+        if (config.schema < 3) migrated = migrateLegacyCards(migrated)
         val out = mutableListOf<LayoutModule>()
         val seenModuleIds = mutableSetOf<String>()
         val usedCardIds = mutableSetOf<String>()
@@ -473,6 +481,24 @@ object LayoutOps {
         return config.copy(modules = modules)
     }
 
+    /** 旧版本迁移：移除信息更少的重复卡片，同一卡片组内已有信息更丰富版本时直接丢弃旧卡 */
+    private fun migrateLegacyCards(config: LayoutConfig): LayoutConfig {
+        val modules = config.modules.map { m ->
+            if (m.isFixedContent) m else m.copy(groups = m.groups.map { g ->
+                val canonicalKeys = g.cards.map { it.key }.filter { it !in legacyCardKeys }.toSet()
+                val seen = mutableSetOf<String>()
+                val cards = g.cards.mapNotNull { c ->
+                    val mapped = legacyCardKeys[c.key] ?: c.key
+                    if (c.key in legacyCardKeys && mapped in canonicalKeys) return@mapNotNull null
+                    if (!seen.add(mapped)) return@mapNotNull null
+                    if (mapped == c.key) c else c.copy(key = mapped)
+                }
+                g.copy(cards = cards)
+            })
+        }
+        return config.copy(modules = modules)
+    }
+
     private fun normalizeGroups(rawGroups: List<LayoutGroup>, usedCardIds: MutableSet<String>): List<LayoutGroup> {
         val out = mutableListOf<LayoutGroup>()
         val seenGroupIds = mutableSetOf<String>()
@@ -499,12 +525,12 @@ object LayoutOps {
                         cid = "${gid}_card_$n"
                     } while (!usedCardIds.add(cid))
                 }
-                // 整行图表卡片忽略尺寸覆盖；高度不在可选档位时回退默认
-                val width = if (def.size == CardSize.Wide) null else c.width
+                // 整行图表卡片忽略尺寸覆盖；非法档位回退自适应
+                val width = if (def.size == CardSize.Wide) CardWidth.Auto else c.width
                 val height = when {
-                    def.size == CardSize.Wide -> null
-                    c.height != null && c.height in CardCatalog.heightOptions(def) -> c.height
-                    else -> null
+                    def.size == CardSize.Wide -> CardHeight.Auto
+                    c.height in CardCatalog.heightOptions(def) -> c.height
+                    else -> CardHeight.Auto
                 }
                 cards += LayoutCard(cid, c.key, c.title.trim(), width, height)
             }
@@ -782,14 +808,14 @@ object LayoutOps {
         }
     }
 
-    /** 调整卡片实例的宽高档位：整行卡片、越界高度或未变化时返回原配置 */
+    /** 调整卡片实例的宽高档位：整行卡片、越界档位或未变化时返回原配置 */
     fun setCardSize(
         config: LayoutConfig,
         moduleId: String,
         groupId: String,
         cardId: String,
-        width: CardWidth?,
-        height: CardHeight?
+        width: CardWidth,
+        height: CardHeight
     ): LayoutConfig {
         val module = config.modules.firstOrNull { it.id == moduleId } ?: return config
         if (module.isFixedContent) return config
@@ -797,8 +823,8 @@ object LayoutOps {
         val card = group.cards.firstOrNull { it.id == cardId } ?: return config
         val def = CardCatalog.find(card.key) ?: return config
         if (!CardCatalog.supportsResize(def)) return config
-        if (width != null && width !in CardCatalog.widthOptions()) return config
-        if (height != null && height !in CardCatalog.heightOptions(def)) return config
+        if (width !in CardCatalog.widthOptions()) return config
+        if (height !in CardCatalog.heightOptions(def)) return config
         val w = width
         val h = height
         if (w == card.width && h == card.height) return config

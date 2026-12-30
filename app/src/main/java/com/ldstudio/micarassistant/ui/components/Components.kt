@@ -26,7 +26,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -151,7 +150,7 @@ fun KpiCard(
                 horizontal = if (compact) 10.dp else 12.dp,
                 vertical = if (compact) 9.dp else 12.dp
             ),
-        verticalArrangement = if (inlineSub && subVisible) Arrangement.SpaceBetween else Arrangement.Top
+        verticalArrangement = Arrangement.Top
     ) {
         Text(
             text = label,
@@ -272,9 +271,6 @@ data class InfoItem(
     val maxLines: Int = 1
 )
 
-/** 布局网格内固定高度卡片的标记：InfoCard 在固定高度内垂直铺满（标题在顶、数值在底） */
-val LocalCardFillHeight = staticCompositionLocalOf { false }
-
 @Composable
 fun InfoCard(
     label: String,
@@ -285,7 +281,6 @@ fun InfoCard(
     maxLines: Int = 1
 ) {
     val c = LocalMicarColors.current
-    val fillHeight = LocalCardFillHeight.current
     val valueColor = when (tone) {
         InfoTone.Normal -> c.text
         InfoTone.Data -> c.data
@@ -299,7 +294,7 @@ fun InfoCard(
             .background(c.surface2)
             .heightIn(min = 58.dp)
             .padding(horizontal = 10.dp, vertical = 9.dp),
-        verticalArrangement = if (fillHeight) Arrangement.SpaceBetween else Arrangement.Top
+        verticalArrangement = Arrangement.Top
     ) {
         // 与 KpiCard 保持一致的标题字号与行间距（2 行 / 3 行卡片视觉节奏统一）
         Text(
