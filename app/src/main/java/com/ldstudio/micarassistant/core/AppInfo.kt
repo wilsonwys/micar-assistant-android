@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.0.48",
-            commit = "PENDING",
+            commit = "2ce9e5e",
             date = "2026-12-30",
             changes = listOf(
                 "编辑模式支持长按拖拽排序：卡片与底栏模块拖动时显示虚线框预占位，其余卡片/模块自动重排，松手后保存新顺序；原上移/下移菜单保留",
