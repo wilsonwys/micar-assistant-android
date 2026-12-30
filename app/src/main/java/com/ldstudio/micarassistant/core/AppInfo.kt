@@ -25,6 +25,16 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.55",
+            commit = "PENDING",
+            date = "2026-12-30",
+            changes = listOf(
+                "修复深色模式地图瓦片分辨率与缩放异常：移除解码期逐像素重着色，改回绘制时颜色矩阵滤镜，不改动位图本身与瓦片缓存，恢复清晰的瓦片与正常的放大缩小",
+                "深色地图改用近似蓝黑/蓝灰配色：灰度化 → 反相 → 统一蓝调（蓝黑底色、蓝灰水域与绿地、浅蓝灰注记），通道单调递增不再出现紫色偏色",
+                "停车地图小卡片与全屏/嵌入地图同步生效，深浅色切换即时刷新"
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.54",
             commit = "0774de5",
             date = "2026-12-30",
