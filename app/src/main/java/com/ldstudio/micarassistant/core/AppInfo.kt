@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.2.0",
-            commit = "PENDING",
+            commit = "8ab0577",
             date = "2026-12-31",
             changes = listOf(
                 "按用户当前备份（micar-backup-20261231）更新 App 默认布局，模块、卡片组与卡片顺序完全一致（共 61 张卡片，全部自适应尺寸）",
