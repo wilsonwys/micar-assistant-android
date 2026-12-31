@@ -25,6 +25,16 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.9.0",
+            commit = "PENDING",
+            date = "2026-12-31",
+            changes = listOf(
+                "底部导航改为贴底通栏样式，选中项只高亮图标与文字，不再显示胶囊底色",
+                "「驾驶方式」卡片改为占比样式，展示辅助驾驶与人驾的里程及蓝绿占比条",
+                "新增「近30天能耗」卡片，展示平均电耗、最佳电耗及与累计平均的对比"
+            )
+        ),
+        ChangelogEntry(
             version = "1.8.0",
             commit = "afdc747",
             date = "2026-12-31",

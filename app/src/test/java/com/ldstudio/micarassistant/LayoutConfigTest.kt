@@ -28,9 +28,9 @@ class LayoutConfigTest {
         assertTrue(cfg.modules.first { it.id == "charging" }.groups.isEmpty())
 
         val dash = cfg.modules.first { it.id == "dashboard" }
-        // 原「车况」模块的 4 个卡片组已并入总览
-        assertEquals(9, dash.groups.size)
-        assertTrue(dash.groups.map { it.id }.containsAll(listOf("status_doors", "status_cabin", "status_tire", "status_remote")))
+        // 原「车况」模块的 4 个卡片组已并入总览，并新增「近30天能耗」卡片组
+        assertEquals(10, dash.groups.size)
+        assertTrue(dash.groups.map { it.id }.containsAll(listOf("dash_energy", "status_doors", "status_cabin", "status_tire", "status_remote")))
         assertEquals(11, dash.groups.first().cards.size)
         cfg.modules.flatMap { it.groups }.forEach { g ->
             assertEquals(g.cards.size, g.cards.map { it.key }.toSet().size)
@@ -91,7 +91,7 @@ class LayoutConfigTest {
         assertEquals(moved, LayoutOps.moveModule(moved, "dashboard", -1))
 
         val gMoved = LayoutOps.moveGroup(cfg, "dashboard", "dash_curve", -1)
-        assertEquals("dash_curve", gMoved.modules.first().groups[3].id)
+        assertEquals("dash_curve", gMoved.modules.first().groups[4].id)
 
         val cMoved = LayoutOps.moveCard(cfg, "dashboard", "dash_core", "def_dash.charge_count", -1)
         val keys = cMoved.modules.first().groups[1].cards.map { it.key }
@@ -253,7 +253,7 @@ class LayoutConfigTest {
         var cfg = LayoutConfig.default()
         // 模块内拖动排序：把行车速览移到核心指标之前
         val briefIndex = cfg.modules.first { it.id == "dashboard" }.groups.indexOfFirst { it.id == "dash_brief" }
-        assertEquals(3, briefIndex)
+        assertEquals(4, briefIndex)
         cfg = LayoutOps.reorderGroup(cfg, "dashboard", "dash_brief", 0)
         assertEquals("dash_brief", cfg.modules.first { it.id == "dashboard" }.groups.first().id)
         assertEquals(2, cfg.modules.first { it.id == "dashboard" }.groups.indexOfFirst { it.id == "dash_core" })
@@ -304,7 +304,8 @@ class LayoutConfigTest {
         )
         assertTrue(decoded.modules.any { it.visible })
         val dash = decoded.modules.first { it.builtIn == "dashboard" }
-        assertEquals(1, dash.groups.size)
+        // 旧布局归一化后保留原卡片组，并补充「近30天能耗」卡片组
+        assertEquals(listOf("g1", "dash_energy"), dash.groups.map { it.id })
         assertEquals(listOf("dash.battery"), dash.groups.first().cards.map { it.key })
 
         assertEquals(LayoutConfig.default(), LayoutCodec.decode("{not-json"))
@@ -353,6 +354,7 @@ class LayoutConfigTest {
                         "dash.total_mileage", "dash.avg_energy", "dash.charge_count"
                     ),
                     "dash_drive" to listOf("dash.drive_mode"),
+                    "dash_energy" to listOf("dash.energy30"),
                     "dash_brief" to listOf(
                         "dash.today_trips", "dash.today_km", "dash.week_trips", "dash.week_km",
                         "dash.month_trips", "dash.month_km", "dash.trips30", "dash.km30",
@@ -390,8 +392,8 @@ class LayoutConfigTest {
         )
         // 卡片自定义名称与实例 id 与备份保持一致
         val cards = cfg.modules.flatMap { it.groups }.flatMap { it.cards }
-        assertEquals(61, cards.size)
-        assertEquals(61, cards.map { it.id }.toSet().size)
+        assertEquals(62, cards.size)
+        assertEquals(62, cards.map { it.id }.toSet().size)
         val parking = cards.first { it.key == "dash.parking" && it.title.isNotBlank() }
         assertEquals("车位号", parking.title)
         val remoteTime = cards.first { it.id == "def_status.remote_start_time" }
@@ -441,10 +443,44 @@ class LayoutConfigTest {
         assertEquals(listOf("dashboard", "trips", "efficiency", "charging"), migrated.modules.map { it.id })
         assertTrue(migrated.modules.none { it.builtIn == "status" })
         val dash = migrated.modules.first { it.id == "dashboard" }
-        assertEquals(listOf("dash_core", "status_doors"), dash.groups.map { it.id })
+        // 旧布局没有驾驶方式分组时，「近30天能耗」追加到总览末尾
+        assertEquals(listOf("dash_core", "status_doors", "dash_energy"), dash.groups.map { it.id })
         assertEquals("dash.battery", dash.groups[0].cards.single().key)
         assertEquals("status.lock", dash.groups[1].cards.single().key)
+        assertEquals("dash.energy30", dash.groups[2].cards.single().key)
         // 再次归一化保持稳定
+        assertEquals(migrated, LayoutOps.normalize(migrated))
+    }
+
+    @Test
+    fun legacyLayoutInsertsEnergyCardAfterDriveModeOnce() {
+        val legacy = LayoutConfig(
+            schema = 4,
+            modules = listOf(
+                com.ldstudio.micarassistant.domain.LayoutModule(
+                    id = "dashboard", title = "总览", builtIn = "dashboard",
+                    groups = listOf(
+                        com.ldstudio.micarassistant.domain.LayoutGroup(
+                            "g_core", "核心指标", listOf(LayoutCard("a", "dash.battery"))
+                        ),
+                        com.ldstudio.micarassistant.domain.LayoutGroup(
+                            "g_drive", "驾驶方式", listOf(LayoutCard("b", "dash.drive_mode"))
+                        ),
+                        com.ldstudio.micarassistant.domain.LayoutGroup(
+                            "g_curve", "里程曲线", listOf(LayoutCard("c", "dash.mileage_curve"))
+                        )
+                    )
+                )
+            )
+        )
+        val migrated = LayoutOps.normalize(legacy)
+        val dash = migrated.modules.first { it.id == "dashboard" }
+        assertEquals(listOf("g_core", "g_drive", "dash_energy", "g_curve"), dash.groups.map { it.id })
+        assertEquals("dash.energy30", dash.groups[2].cards.single().key)
+        assertEquals("近30天能耗", dash.groups[2].title)
+        // 旧布局缺少其他内置模块时按默认补齐，但不会重复插入能耗卡片
+        assertTrue(migrated.modules.any { it.id == "trips" })
+        assertEquals(1, migrated.modules.sumOf { m -> m.groups.sumOf { g -> g.cards.count { it.key == "dash.energy30" } } })
         assertEquals(migrated, LayoutOps.normalize(migrated))
     }
 

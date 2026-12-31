@@ -27,6 +27,7 @@ import com.ldstudio.micarassistant.domain.MileageCalculator
 import com.ldstudio.micarassistant.domain.MonthStats
 import com.ldstudio.micarassistant.domain.CoordTransform
 import com.ldstudio.micarassistant.domain.ParkingPosition
+import com.ldstudio.micarassistant.domain.RecentEnergyCalculator
 import com.ldstudio.micarassistant.domain.StatusCalculator
 import com.ldstudio.micarassistant.domain.StatusInfo
 import com.ldstudio.micarassistant.domain.TrackPoint
@@ -167,6 +168,20 @@ class DataRepository(
             ?.average()
         val totalMileage = status.totalMileage ?: summary.totalMileage
         val mileage = MileageCalculator.compute(months, totalMileage)
+        // 近 30 天能耗：只读取窗口内行程的详情，避免每次刷新都解析全部历史详情
+        val now = System.currentTimeMillis()
+        val recentTripDetails = trips
+            .filter { (it.tripStartTime ?: 0L) >= now - 30L * 86_400_000L }
+            .mapNotNull { s ->
+                rawDao.byKey(Sources.TRIP_DETAIL, s.tripId)
+                    ?.let { row -> parseObj(row.rawJson) }
+                    ?.let { DataParsers.parseTripDetail(it) }
+            }
+        val recentEnergy = RecentEnergyCalculator.compute(
+            details = recentTripDetails,
+            nowMs = now,
+            overallAvg = summary.avgEnergyConsumption
+        )
 
         return DashboardData(
             vehicle = vehicle,
@@ -178,6 +193,7 @@ class DataRepository(
             parking = parking,
             parkingPosition = parkingPosition,
             lastTripScore = lastTripScore,
+            recentEnergy = recentEnergy,
             mileage = mileage,
             counts = counts,
             cursor = cursor

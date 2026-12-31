@@ -216,6 +216,8 @@ data class DashboardData(
     val parkingPosition: ParkingPosition? = null,
     /** 最近一条行程详情里的驾驶评分平均分（0-100） */
     val lastTripScore: Double? = null,
+    /** 近 30 天能耗汇总（由本地行程详情聚合） */
+    val recentEnergy: RecentEnergy30 = RecentEnergy30(),
     val mileage: MileageData = MileageData(),
     val counts: List<Pair<String, Int>> = emptyList(),
     val cursor: com.ldstudio.micarassistant.data.sync.SyncCursor = com.ldstudio.micarassistant.data.sync.SyncCursor()

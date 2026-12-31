@@ -1,5 +1,6 @@
 package com.ldstudio.micarassistant.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -8,10 +9,12 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,6 +25,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -36,6 +42,7 @@ import com.ldstudio.micarassistant.domain.ExtremeItem
 import com.ldstudio.micarassistant.domain.ExtremeResult
 import com.ldstudio.micarassistant.domain.MonthStats
 import com.ldstudio.micarassistant.domain.PrivacyMask
+import com.ldstudio.micarassistant.domain.RecentEnergy30
 import com.ldstudio.micarassistant.domain.StatusCalculator
 import com.ldstudio.micarassistant.domain.StatusInfo
 import com.ldstudio.micarassistant.domain.TrackPoint
@@ -202,6 +209,15 @@ fun LayoutCardContent(
                 WidePlaceholder("暂无驾驶方式数据", modifier)
             } else {
                 DashDriveMode(d, modifier)
+            }
+        }
+        // ---------- 总览：近30天能耗 ----------
+        "dash.energy30" -> {
+            val d = env.state.dashboard
+            if (d == null || d.recentEnergy.tripCount == 0) {
+                WidePlaceholder("暂无近30天能耗数据", modifier)
+            } else {
+                DashEnergy30(d.recentEnergy, modifier)
             }
         }
         // ---------- 总览：行车速览 ----------
@@ -526,61 +542,213 @@ private fun chargeDurationParts(sec: Double?): Pair<String, String> {
     return if (sec >= 3600) fmtNum(sec / 3600.0, 1) to "小时" else fmtNum(sec / 60.0, 0) to "分钟"
 }
 
+/**
+ * 驾驶方式：参考小米汽车「行程占比」卡片。
+ * 上方左右两列为辅助驾驶 / 人驾里程，中间为蓝绿双色占比条，下方为对应名称与占比。
+ */
 @Composable
 private fun DashDriveMode(d: DashboardData, modifier: Modifier = Modifier) {
     val c = LocalMicarColors.current
     val totalMileage = d.status.totalMileage ?: d.summary.totalMileage
     val adKm = d.summary.adMileage?.takeIf { it > 0 }
     val adPct = d.summary.adMileagePercent.trim().trimEnd('%').toDoubleOrNull()
-    val manualKm = if (adKm != null && totalMileage != null && totalMileage >= adKm) totalMileage - adKm else null
-    val adRatio = adPct ?: if (adKm != null && totalMileage != null && totalMileage > 0) adKm / totalMileage * 100.0 else null
+    val adRatio = (adPct ?: if (adKm != null && totalMileage != null && totalMileage > 0) {
+        adKm / totalMileage * 100.0
+    } else null)?.coerceIn(0.0, 100.0)
     val manualRatio = adRatio?.let { (100.0 - it).coerceIn(0.0, 100.0) }
+    val manualKm = when {
+        adKm != null && totalMileage != null && totalMileage >= adKm -> totalMileage - adKm
+        adKm != null && adRatio != null && adRatio > 0 -> adKm * (100.0 - adRatio) / adRatio
+        else -> null
+    }
     if (adKm == null && adRatio == null) {
         WidePlaceholder("暂无辅助驾驶数据", modifier)
         return
     }
     Column(modifier = modifier.fillMaxWidth()) {
-        InfoGrid(
-            listOf(
-                InfoItem(
-                    "辅助驾驶",
-                    if (adRatio != null) "${fmtNum(adRatio, 0)}%" else "—",
-                    unit = adKm?.let { "${fmtNum(it, 0)} km" } ?: "",
-                    tone = InfoTone.Data
-                ),
-                InfoItem(
-                    "人驾",
-                    if (manualRatio != null) "${fmtNum(manualRatio, 0)}%" else "—",
-                    unit = manualKm?.let { "${fmtNum(it, 0)} km" } ?: "",
-                    tone = InfoTone.Data
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Bottom
+        ) {
+            DistanceValue(adKm, "km")
+            DistanceValue(manualKm, "km")
+        }
+        Spacer(Modifier.height(9.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(c.surface3)
+        ) {
+            if (adRatio != null && adRatio > 0.0) {
+                Box(
+                    modifier = Modifier
+                        .weight(adRatio.toFloat())
+                        .height(6.dp)
+                        .background(c.accent)
                 )
-            )
-        )
-        Spacer(Modifier.height(10.dp))
+            }
+            if (manualRatio != null && manualRatio > 0.0) {
+                Box(
+                    modifier = Modifier
+                        .weight(manualRatio.toFloat())
+                        .height(6.dp)
+                        .background(c.ok)
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text("辅助驾驶", style = MaterialTheme.typography.labelSmall, color = c.text2)
-            Text("人驾", style = MaterialTheme.typography.labelSmall, color = c.text2)
+            RatioLabel("辅助驾驶", adRatio)
+            RatioLabel("人驾", manualRatio)
         }
-        Spacer(Modifier.height(6.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(8.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(c.surface3)
+    }
+}
+
+/** 占比卡片顶部的里程数值：主数值 19sp 半粗白色，单位小号灰字基线对齐 */
+@Composable
+private fun DistanceValue(km: Double?, unit: String) {
+    val c = LocalMicarColors.current
+    Row(verticalAlignment = Alignment.Bottom) {
+        Text(
+            text = km?.let { fmtNum(it, 0) } ?: "—",
+            style = MaterialTheme.typography.headlineSmall,
+            color = c.text,
+            maxLines = 1
+        )
+        Spacer(Modifier.width(3.dp))
+        Text(
+            text = unit,
+            style = MaterialTheme.typography.labelSmall,
+            color = c.muted,
+            maxLines = 1,
+            modifier = Modifier.padding(bottom = 3.dp)
+        )
+    }
+}
+
+/** 占比卡片底部的名称与百分比：名称灰、百分比次级文字色 */
+@Composable
+private fun RatioLabel(label: String, ratio: Double?) {
+    val c = LocalMicarColors.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = c.muted, maxLines = 1)
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = if (ratio != null) "${fmtNum(ratio, 0)}%" else "—",
+            style = MaterialTheme.typography.labelSmall,
+            color = c.text2,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1
+        )
+    }
+}
+
+/**
+ * 近30天能耗：参考小米汽车「近30天能耗」卡片。
+ * 左侧为平均电耗与最佳电耗，右侧为近 30 天平均相对累计平均的对比环（本地无车友数据，改用个人累计均值对比）。
+ */
+@Composable
+private fun DashEnergy30(data: RecentEnergy30, modifier: Modifier = Modifier) {
+    val c = LocalMicarColors.current
+    val diff = data.diffVsOverallPct
+    val better = diff == null || diff >= 0.0
+    val ringColor = if (better) c.ok else c.warn
+    // 圆环表示与累计平均的接近程度：差距越大环越短，接近持平则接近整环
+    val ratio = if (diff == null) 0f else (1.0 - kotlin.math.abs(diff) / 100.0).coerceIn(0.0, 1.0).toFloat()
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            if (adRatio != null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(adRatio.coerceIn(0.0, 100.0).toFloat() / 100f)
-                        .height(8.dp)
-                        .background(c.data)
+            EnergyValue("平均电耗", data.avgKwhPer100, "kWh/100km")
+            EnergyValue("最佳电耗", data.bestKwhPer100, "kWh/100km")
+        }
+        Spacer(Modifier.width(12.dp))
+        Box(modifier = Modifier.size(92.dp), contentAlignment = Alignment.Center) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val stroke = 6.dp.toPx()
+                inset(stroke / 2f) {
+                    drawArc(
+                        color = c.surface3,
+                        startAngle = -90f,
+                        sweepAngle = 360f,
+                        useCenter = false,
+                        style = Stroke(width = stroke, cap = StrokeCap.Round)
+                    )
+                    if (ratio > 0f) {
+                        drawArc(
+                            color = ringColor,
+                            startAngle = -90f,
+                            sweepAngle = 360f * ratio,
+                            useCenter = false,
+                            style = Stroke(width = stroke, cap = StrokeCap.Round)
+                        )
+                    }
+                }
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = when {
+                        diff == null -> "—"
+                        else -> "${fmtNum(kotlin.math.abs(diff), 0)}%"
+                    },
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = c.text,
+                    maxLines = 1
+                )
+                Spacer(Modifier.height(1.dp))
+                Text(
+                    text = when {
+                        diff == null -> "较累计"
+                        diff > 0.5 -> "低于累计"
+                        diff < -0.5 -> "高于累计"
+                        else -> "与累计持平"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.muted,
+                    maxLines = 1
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun EnergyValue(label: String, value: Double?, unit: String) {
+    val c = LocalMicarColors.current
+    Column {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                text = value?.let { fmtNum(it, 1) } ?: "—",
+                style = MaterialTheme.typography.headlineSmall,
+                color = c.text,
+                maxLines = 1
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = unit,
+                style = MaterialTheme.typography.labelSmall,
+                color = c.muted,
+                maxLines = 1,
+                modifier = Modifier.padding(bottom = 3.dp)
+            )
+        }
+        Spacer(Modifier.height(1.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = c.muted,
+            maxLines = 1
+        )
     }
 }
 

@@ -51,7 +51,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -555,7 +554,7 @@ private fun MicarActionButton(
     ) { content() }
 }
 
-/** 底部悬浮胶囊导航：等比 4 项，选中项图标落入浅色胶囊、文字提亮，整体高度比默认底栏更矮 */
+/** 底部通栏导航（参考小米汽车 App）：贴底全宽、顶部细分割线，选中项仅高亮图标与文字，不加胶囊底色 */
 @Composable
 private fun MicarBottomBar(
     modules: List<LayoutModule>,
@@ -563,29 +562,22 @@ private fun MicarBottomBar(
     onSelect: (String) -> Unit
 ) {
     val c = LocalMicarColors.current
-    val shape = RoundedCornerShape(29.dp)
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
+            .background(c.surface)
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp)
-            .padding(top = 4.dp, bottom = 8.dp)
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(c.border)
+        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(58.dp)
-                .shadow(
-                    elevation = if (c.isDark) 16.dp else 12.dp,
-                    shape = shape,
-                    clip = false,
-                    ambientColor = if (c.isDark) Color.Black.copy(alpha = 0.6f) else Color(0x33101828),
-                    spotColor = if (c.isDark) Color.Black.copy(alpha = 0.8f) else Color(0x33101828)
-                )
-                .clip(shape)
-                .background(c.surface.copy(alpha = 0.96f))
-                .border(1.dp, c.border, shape)
-                .padding(horizontal = 6.dp),
+                .height(56.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             modules.forEach { module ->
@@ -594,30 +586,20 @@ private fun MicarBottomBar(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .clip(RoundedCornerShape(22.dp))
                         .clickable { onSelect(module.route) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .width(40.dp)
-                            .height(26.dp)
-                            .clip(RoundedCornerShape(13.dp))
-                            .background(if (selected) c.accentSoft else Color.Transparent),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = layoutModuleIcon(module),
-                            contentDescription = module.title,
-                            tint = if (selected) c.accent else c.muted,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-                    Spacer(Modifier.height(2.dp))
+                    Icon(
+                        imageVector = layoutModuleIcon(module),
+                        contentDescription = module.title,
+                        tint = if (selected) c.accent else c.muted,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(Modifier.height(3.dp))
                     Text(
                         text = module.title,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                         color = if (selected) c.accent else c.muted,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                         maxLines = 1,

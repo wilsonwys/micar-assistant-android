@@ -61,8 +61,8 @@ data class LayoutConfig(
     val schema: Int = 0
 ) {
     companion object {
-        /** 2：车型与车牌拆分；3：合并重复卡片并引入自适应尺寸；4：车况模块并入总览并调整内置模块顺序 */
-        const val SCHEMA_VERSION = 4
+        /** 2：车型与车牌拆分；3：合并重复卡片并引入自适应尺寸；4：车况模块并入总览并调整内置模块顺序；5：总览补充近 30 天能耗卡片 */
+        const val SCHEMA_VERSION = 5
         fun default(): LayoutConfig = LayoutDefaults.default()
     }
 }
@@ -183,6 +183,7 @@ object CardCatalog {
         CardDef("dash.parking_map", "停车地图", CardCategories.VEHICLE, CardSize.Info),
         // 图表与统计：整行卡片
         CardDef("dash.drive_mode", "驾驶方式", CardCategories.CHARTS, CardSize.Wide),
+        CardDef("dash.energy30", "近30天能耗", CardCategories.CHARTS, CardSize.Wide),
         CardDef("dash.mileage_curve", "累计里程增长曲线", CardCategories.CHARTS, CardSize.Wide),
         CardDef("dash.monthly_mileage", "月度里程趋势", CardCategories.CHARTS, CardSize.Wide),
         CardDef("eff.month_list", "月度统计列表", CardCategories.CHARTS, CardSize.Wide),
@@ -349,6 +350,12 @@ object LayoutDefaults {
                 )
             ),
             group(
+                "dash_energy", "近30天能耗",
+                listOf(
+                    card("dash.energy30")
+                )
+            ),
+            group(
                 "dash_brief", "行车速览",
                 listOf(
                     card("dash.today_trips"),
@@ -469,6 +476,7 @@ object LayoutOps {
         if (config.schema < 3) migrated = migrateLegacyCards(migrated)
         migrated = migrateMergeStatus(migrated)
         if (config.schema < 4) migrated = orderLegacyBuiltIns(migrated)
+        if (config.schema < 5) migrated = migrateAddEnergyCard(migrated)
         val out = mutableListOf<LayoutModule>()
         val seenModuleIds = mutableSetOf<String>()
         val usedCardIds = mutableSetOf<String>()
@@ -539,6 +547,41 @@ object LayoutOps {
             )
         }
         return config.copy(modules = result)
+    }
+
+    /** 旧版本迁移：总览补充「近30天能耗」整行卡片（已存在任意卡片组时跳过），紧跟「驾驶方式」之后 */
+    private fun migrateAddEnergyCard(config: LayoutConfig): LayoutConfig {
+        if (config.modules.any { m -> m.groups.any { g -> g.cards.any { it.key == "dash.energy30" } } }) {
+            return config
+        }
+        val dashIdx = config.modules.indexOfFirst { it.builtIn == LayoutDefaults.DASHBOARD }
+        if (dashIdx < 0) return config
+        val dash = config.modules[dashIdx]
+        val usedGroupIds = dash.groups.map { it.id }.toSet()
+        var gid = "dash_energy"
+        var gi = 1
+        while (gid in usedGroupIds) {
+            gid = "dash_energy_$gi"
+            gi += 1
+        }
+        val usedCardIds = config.modules.flatMap { it.groups }.flatMap { it.cards }.map { it.id }.toSet()
+        var cid = "def_dash.energy30"
+        var ci = 1
+        while (cid in usedCardIds) {
+            cid = "def_dash.energy30_$ci"
+            ci += 1
+        }
+        val group = LayoutGroup(
+            id = gid,
+            title = "近30天能耗",
+            cards = listOf(LayoutCard(id = cid, key = "dash.energy30"))
+        )
+        val groups = dash.groups.toMutableList()
+        val driveIdx = groups.indexOfFirst { g -> g.cards.any { it.key == "dash.drive_mode" } }
+        if (driveIdx >= 0) groups.add(driveIdx + 1, group) else groups.add(group)
+        val modules = config.modules.toMutableList()
+        modules[dashIdx] = dash.copy(groups = groups)
+        return config.copy(modules = modules)
     }
 
     /** 旧版内置模块顺序统一为：总览、行程、统计、充电；自定义模块保持原位置 */
