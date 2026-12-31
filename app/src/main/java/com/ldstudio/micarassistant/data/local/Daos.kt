@@ -38,6 +38,9 @@ interface RawRecordDao {
     @Query("SELECT * FROM raw_records WHERE source = :source ORDER BY occurred_on DESC, id DESC LIMIT :limit")
     suspend fun bySource(source: String, limit: Int): List<RawRecordEntity>
 
+    @Query("SELECT * FROM raw_records WHERE source = :source AND updated_at >= :since ORDER BY occurred_on DESC, id DESC LIMIT :limit")
+    suspend fun bySourceUpdatedSince(source: String, since: Long, limit: Int): List<RawRecordEntity>
+
     @Query("SELECT * FROM raw_records WHERE source = :source ORDER BY occurred_on DESC, id DESC LIMIT :limit OFFSET :offset")
     suspend fun bySourcePage(source: String, limit: Int, offset: Int): List<RawRecordEntity>
 

@@ -33,6 +33,8 @@ import com.ldstudio.micarassistant.data.auth.QrState
 import com.ldstudio.micarassistant.data.local.RawRecordEntity
 import com.ldstudio.micarassistant.data.remote.AuthExpiredException
 import com.ldstudio.micarassistant.data.remote.NotBoundException
+import com.ldstudio.micarassistant.data.repo.mergeTracks
+import com.ldstudio.micarassistant.data.repo.mergeTripDetails
 import com.ldstudio.micarassistant.data.realtime.RealtimeUiState
 import com.ldstudio.micarassistant.data.remote.XiaomiAuth
 import com.ldstudio.micarassistant.data.settings.UserSettings
@@ -55,6 +57,7 @@ import com.ldstudio.micarassistant.domain.StatusInfo
 import com.ldstudio.micarassistant.domain.TariffConfig
 import com.ldstudio.micarassistant.domain.TripDetailData
 import com.ldstudio.micarassistant.domain.TripsData
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -92,6 +95,11 @@ data class AppUiState(
     val statusLoading: Boolean = false,
     val trips: TripsData? = null,
     val tripsLoading: Boolean = false,
+    /** 首批行程已上屏，其余详情在后台分批解析合并 */
+    val tripsDetailsLoadingMore: Boolean = false,
+    /** 抽稀轨迹加载状态（足迹页按需加载，行程页空闲预热） */
+    val tripsTracksLoading: Boolean = false,
+    val tripsTracksLoaded: Boolean = false,
     val selectedTripId: String = "",
     val tripFocusDate: String = "",
     val selectedTripData: TripDetailData? = null,
@@ -131,6 +139,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private var syncJob: Job? = null
     private var detailJob: Job? = null
+    private var tripsJob: Job? = null
+    private var tracksJob: Job? = null
+    /** 全部行程详情/轨迹读取时的墙钟起点，用于同步后按 updated_at 增量刷新 */
+    private var tripsLoadedAt: Long = 0L
+    private var tracksLoadedAt: Long = 0L
+    /** 加载进行中收到刷新请求时置位，加载收尾时补一次增量读取 */
+    private var tripsRefreshPending: Boolean = false
+    private var tracksRefreshPending: Boolean = false
     /** 等待输入解压密码的备份文件 URI */
     private var pendingImportUri: Uri? = null
 
@@ -272,17 +288,163 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * 行程页首屏加载：只解析最近 [TRIPS_FIRST_BATCH] 条详情即可上屏，其余详情按 [TRIP_CHUNK] 分批读取并合并；
+     * 不再在打开页面时解析全部轨迹（轨迹由足迹页按需加载并在行程页空闲预热）。
+     */
     fun ensureTrips() {
-        if (_state.value.trips == null && !_state.value.tripsLoading) {
-            viewModelScope.launch(Dispatchers.IO) {
-                _state.update { it.copy(tripsLoading = true) }
-                runCatching { repo.loadTripsData() }
-                    .onSuccess { t -> _state.update { it.copy(trips = t, tripsLoading = false) } }
-                    .onFailure { e ->
-                        Diag.error("LOAD", "加载行程失败", e)
-                        _state.update { it.copy(tripsLoading = false, globalError = e.message) }
+        val s = _state.value
+        if (s.trips != null || s.tripsLoading || tripsJob?.isActive == true) return
+        tripsJob = viewModelScope.launch(Dispatchers.IO) {
+            _state.update { it.copy(tripsLoading = true) }
+            val loadStartedAt = System.currentTimeMillis()
+            try {
+                val first = repo.loadTripDetailsPage(TRIPS_FIRST_BATCH, 0)
+                _state.update { st ->
+                    st.copy(
+                        trips = TripsData(
+                            details = mergeTripDetails(st.trips?.details.orEmpty(), first),
+                            tracks = st.trips?.tracks ?: emptyMap()
+                        ),
+                        tripsLoading = false,
+                        tripsDetailsLoadingMore = first.size >= TRIPS_FIRST_BATCH
+                    )
+                }
+                if (first.size >= TRIPS_FIRST_BATCH) {
+                    var offset = TRIPS_FIRST_BATCH
+                    while (isActive) {
+                        val chunk = repo.loadTripDetailsPage(TRIP_CHUNK, offset)
+                        if (chunk.isEmpty()) break
+                        offset += chunk.size
+                        _state.update { st ->
+                            st.copy(
+                                trips = (st.trips ?: TripsData()).copy(
+                                    details = mergeTripDetails(st.trips?.details.orEmpty(), chunk)
+                                )
+                            )
+                        }
+                        if (chunk.size < TRIP_CHUNK) break
                     }
+                }
+                // 读取期间同步/导入写入的记录：按 updated_at 增量补齐
+                suspend fun catchUp() {
+                    val changed = repo.loadTripDetailsSince(loadStartedAt)
+                    if (changed.isNotEmpty()) {
+                        _state.update { st ->
+                            st.copy(
+                                trips = (st.trips ?: TripsData()).copy(
+                                    details = mergeTripDetails(st.trips?.details.orEmpty(), changed)
+                                )
+                            )
+                        }
+                    }
+                }
+                catchUp()
+                if (tripsRefreshPending) {
+                    tripsRefreshPending = false
+                    catchUp()
+                }
+                tripsLoadedAt = loadStartedAt
+                _state.update { it.copy(tripsDetailsLoadingMore = false) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Diag.error("LOAD", "加载行程失败", e)
+                _state.update {
+                    it.copy(tripsLoading = false, tripsDetailsLoadingMore = false, globalError = e.message)
+                }
             }
+        }
+    }
+
+    /** 足迹页按需加载抽稀轨迹；进入行程页后空闲预热也调用这里，重复调用安全 */
+    fun ensureTripsTracks() {
+        val s = _state.value
+        if (s.trips == null || s.tripsTracksLoaded || s.tripsTracksLoading || tracksJob?.isActive == true) return
+        tracksJob = viewModelScope.launch(Dispatchers.IO) {
+            _state.update { it.copy(tripsTracksLoading = true) }
+            val loadStartedAt = System.currentTimeMillis()
+            tracksLoadedAt = loadStartedAt
+            try {
+                val all = repo.loadSlimTracks(2000)
+                suspend fun catchUp() {
+                    val changed = repo.loadSlimTracksSince(loadStartedAt)
+                    if (changed.isNotEmpty()) {
+                        _state.update { st ->
+                            st.copy(
+                                trips = st.trips?.copy(
+                                    tracks = mergeTracks(st.trips?.tracks ?: emptyMap(), changed)
+                                ) ?: st.trips
+                            )
+                        }
+                    }
+                }
+                _state.update { st ->
+                    st.copy(
+                        trips = st.trips?.copy(
+                            tracks = mergeTracks(st.trips?.tracks ?: emptyMap(), all)
+                        ) ?: st.trips
+                    )
+                }
+                catchUp()
+                if (tracksRefreshPending) {
+                    tracksRefreshPending = false
+                    catchUp()
+                }
+                _state.update { it.copy(tripsTracksLoading = false, tripsTracksLoaded = true) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Diag.error("LOAD", "加载行程轨迹失败", e)
+                _state.update { it.copy(tripsTracksLoading = false) }
+            }
+        }
+    }
+
+    /** 同步/导入后刷新已加载的行程数据：只按 updated_at 增量解析有变化的记录 */
+    private suspend fun refreshTripsLoaded() {
+        if (_state.value.trips == null) return
+        // 行程详情：首次加载仍在进行时由加载任务收尾时补增量，不重复整包解析
+        if (tripsJob?.isActive == true) {
+            tripsRefreshPending = true
+        } else if (tripsLoadedAt > 0L) {
+            val since = tripsLoadedAt
+            val queryAt = System.currentTimeMillis()
+            runCatching { repo.loadTripDetailsSince(since) }
+                .onSuccess { changed ->
+                    tripsLoadedAt = queryAt
+                    if (changed.isNotEmpty()) {
+                        _state.update { st ->
+                            st.copy(
+                                trips = st.trips?.copy(
+                                    details = mergeTripDetails(st.trips?.details.orEmpty(), changed)
+                                ) ?: st.trips
+                            )
+                        }
+                    }
+                }
+                .onFailure { Diag.error("LOAD", "刷新行程失败", it) }
+        }
+        // 轨迹：已加载或正在加载时同样只增量补齐
+        if (tracksJob?.isActive == true) {
+            tracksRefreshPending = true
+        } else if (_state.value.tripsTracksLoaded && tracksLoadedAt > 0L) {
+            val since = tracksLoadedAt
+            val queryAt = System.currentTimeMillis()
+            runCatching { repo.loadSlimTracksSince(since) }
+                .onSuccess { changed ->
+                    tracksLoadedAt = queryAt
+                    if (changed.isNotEmpty()) {
+                        _state.update { st ->
+                            st.copy(
+                                trips = st.trips?.copy(
+                                    tracks = mergeTracks(st.trips?.tracks ?: emptyMap(), changed)
+                                ) ?: st.trips
+                            )
+                        }
+                    }
+                }
+                .onFailure { Diag.error("LOAD", "刷新行程轨迹失败", it) }
         }
     }
 
@@ -381,11 +543,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun reloadAllLoaded() {
         loadDashboardInternal()
         loadStatusInternal()
-        if (_state.value.trips != null) {
-            runCatching { repo.loadTripsData() }
-                .onSuccess { t -> _state.update { it.copy(trips = t) } }
-                .onFailure { Diag.error("LOAD", "刷新行程失败", it) }
-        }
+        refreshTripsLoaded()
         if (_state.value.charging != null) {
             runCatching { repo.loadCharging() }
                 .onSuccess { c -> _state.update { it.copy(charging = c) } }
@@ -1108,11 +1266,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { repo.clearData() }
                 .onSuccess {
+                    tripsJob?.cancel()
+                    tracksJob?.cancel()
+                    tripsLoadedAt = 0L
+                    tracksLoadedAt = 0L
+                    tripsRefreshPending = false
+                    tracksRefreshPending = false
                     _state.update {
                         it.copy(
                             busyMessage = null,
                             dashboard = null,
                             trips = null,
+                            tripsLoading = false,
+                            tripsDetailsLoadingMore = false,
+                            tripsTracksLoading = false,
+                            tripsTracksLoaded = false,
                             charging = null,
                             efficiency = null,
                             status = null,
@@ -1143,5 +1311,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     companion object {
         const val PAGE_SIZE = 50
+        /** 行程页首批详情条数：只解析这些即可上屏 */
+        const val TRIPS_FIRST_BATCH = 60
+        /** 其余详情的后台分批大小 */
+        const val TRIP_CHUNK = 200
     }
 }

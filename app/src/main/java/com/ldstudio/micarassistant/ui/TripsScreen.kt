@@ -97,6 +97,13 @@ import kotlinx.coroutines.withContext
 @Composable
 fun TripsScreen(state: AppUiState, vm: MainViewModel) {
     LaunchedEffect(Unit) { vm.ensureTrips() }
+    // 全部详情加载完后再空闲预热轨迹，进入足迹页即可秒开地图
+    LaunchedEffect(state.trips != null, state.tripsDetailsLoadingMore) {
+        if (state.trips != null && !state.tripsDetailsLoadingMore) {
+            delay(800)
+            vm.ensureTripsTracks()
+        }
+    }
     var subTab by rememberSaveable { mutableStateOf(0) }
     // 从能效页跳转行程时强制回到「行程」子页
     LaunchedEffect(state.tripFocusDate) {
@@ -124,7 +131,7 @@ fun TripsScreen(state: AppUiState, vm: MainViewModel) {
         } else if (subTab == 0) {
             TripsListTab(state = state, vm = vm, data = data)
         } else {
-            FootprintTab(state = state, data = data)
+            FootprintTab(state = state, vm = vm, data = data)
         }
     }
 }
@@ -379,6 +386,17 @@ private fun TripsListTab(state: AppUiState, vm: MainViewModel, data: TripsData) 
                         }
                     }
                 }
+            }
+        }
+        if (state.tripsDetailsLoadingMore) {
+            item {
+                Text(
+                    text = "正在加载更多行程…",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.muted,
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center
+                )
             }
         }
         item {
@@ -855,9 +873,11 @@ private fun FootprintDayRow(
 }
 
 @Composable
-private fun FootprintTab(state: AppUiState, data: TripsData) {
+private fun FootprintTab(state: AppUiState, vm: MainViewModel, data: TripsData) {
     val c = LocalMicarColors.current
     val details = data.details
+    // 足迹地图需要全量抽稀轨迹：进入足迹页时按需加载（行程页空闲预热命中后此处直接复用）
+    LaunchedEffect(Unit) { vm.ensureTripsTracks() }
     var mapTouching by remember { mutableStateOf(false) }
     var year by rememberSaveable { mutableStateOf("all") }
     var month by rememberSaveable { mutableStateOf("all") }
@@ -1002,6 +1022,7 @@ private fun FootprintTab(state: AppUiState, data: TripsData) {
                     regionLoadFailed -> "区域数据不可用"
                     else -> regionFootprint.summary()
                 }
+                state.tripsTracksLoading && data.tracks.isEmpty() -> "正在加载轨迹…"
                 else -> "已选 ${effectiveSelected.size} 天，${tracks.size} 条轨迹"
             }
             MicarCard(modifier = Modifier.fillMaxWidth(), padding = 11.dp) {

@@ -158,6 +158,42 @@ object DataParsers {
         }
     }
 
+    /**
+     * 直接按 [step] 抽稀解析轨迹：先只校验坐标筛出有效点索引，仅对保留下来的点解析经纬度与时间，
+     * 避免为全部轨迹点构造 TrackPoint 与解析时间（结果与 parseTrackPoints + slimTrack 一致）。
+     */
+    fun parseSlimTrack(raw: JsonObject, step: Int = Constants.FOOTPRINT_TRACK_STEP): List<TrackPoint> {
+        val arr = raw.arr("locationTrack")
+        if (arr.isEmpty()) return emptyList()
+        val validIdx = IntArray(arr.size)
+        var validCount = 0
+        for (i in arr.indices) {
+            val p = arr[i] as? JsonObject ?: continue
+            if (okCoord(p.str("longitude")) != null && okCoord(p.str("latitude")) != null) {
+                validIdx[validCount++] = i
+            }
+        }
+        if (validCount == 0) return emptyList()
+        fun parseAt(idx: Int): TrackPoint {
+            val p = arr[idx] as JsonObject
+            return TrackPoint(
+                lng = okCoord(p.str("longitude"))!!,
+                lat = okCoord(p.str("latitude"))!!,
+                timeMs = TimeUtil.parseTime(p.str("times") ?: p.str("time"))
+            )
+        }
+        if (validCount <= 8 || step <= 1) return (0 until validCount).map { parseAt(validIdx[it]) }
+        val out = ArrayList<TrackPoint>(validCount / step + 2)
+        var k = 0
+        while (k < validCount) {
+            out.add(parseAt(validIdx[k]))
+            k += step
+        }
+        val last = parseAt(validIdx[validCount - 1])
+        if (out.last() != last) out.add(last)
+        return out
+    }
+
     fun slimTrack(points: List<TrackPoint>, step: Int = Constants.FOOTPRINT_TRACK_STEP): List<TrackPoint> {
         if (points.size <= 8) return points
         val out = mutableListOf<TrackPoint>()

@@ -25,6 +25,16 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.9.3",
+            commit = "PENDING",
+            date = "2026-12-31",
+            changes = listOf(
+                "行程页打开更快：先显示最近 60 条行程，其余后台分批加载",
+                "足迹地图轨迹改为进入时按需加载，不再拖慢行程页打开",
+                "优化轨迹解析，同步后仅增量刷新有变化的行程与轨迹"
+            )
+        ),
+        ChangelogEntry(
             version = "1.9.2",
             commit = "1a17b28",
             date = "2026-12-31",

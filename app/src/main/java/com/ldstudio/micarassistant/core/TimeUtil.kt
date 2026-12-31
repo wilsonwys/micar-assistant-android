@@ -15,6 +15,18 @@ object TimeUtil {
     private val syncFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.CHINA)
     private val hmFmt = DateTimeFormatter.ofPattern("HH:mm", Locale.CHINA)
     private val weekdayNames = arrayOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
+    // 预编译正则：轨迹解析等高频路径会调用 parseTime 数万次，避免每次调用都构造 Regex
+    private val pureDigits = Regex("^\\d{10,}$")
+    private val isoWithZone = Regex(
+        "^\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?(Z|[+-]\\d{2}:?\\d{2})$",
+        RegexOption.IGNORE_CASE
+    )
+    private val dateTimePrefix = Regex("^(\\d{4})[-/](\\d{1,2})[-/](\\d{1,2})(?:[ T](\\d{1,2}):(\\d{2})(?::(\\d{2}))?)?")
+    private val dayPrefix = Regex("^\\d{4}-\\d{2}-\\d{2}")
+    private val compact8 = Regex("^\\d{8}$")
+    private val dayDashed = Regex("^\\d{4}-\\d{2}-\\d{2}$")
+    private val zoneSuffix = Regex("(Z|[+-]\\d{2}:?\\d{2})$", RegexOption.IGNORE_CASE)
+    private val clockHm = Regex("(\\d{1,2}):(\\d{2})")
 
     /**
      * 兼容小米接口的两种时间形态：
@@ -25,16 +37,18 @@ object TimeUtil {
     fun parseTime(value: String?): Long? {
         if (value.isNullOrBlank()) return null
         val s = value.trim()
-        if (s.matches(Regex("^\\d{10,}$"))) {
+        // 快速路径：最常见形态 "yyyy-MM-dd HH:mm:ss"（轨迹时间几乎全是该格式），免正则与分组分配
+        fastDateTime(s)?.let { return it }
+        if (pureDigits.matches(s)) {
             val n = s.toLongOrNull() ?: return null
             return if (n < 10_000_000_000L) n * 1000 else n
         }
-        if (s.matches(Regex("^\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?(Z|[+-]\\d{2}:?\\d{2})$", RegexOption.IGNORE_CASE))) {
+        if (isoWithZone.matches(s)) {
             val iso = s.replace(' ', 'T')
             runCatching { return Instant.parse(iso).toEpochMilli() }
             runCatching { return OffsetDateTime.parse(iso).toInstant().toEpochMilli() }
         }
-        val m = Regex("^(\\d{4})[-/](\\d{1,2})[-/](\\d{1,2})(?:[ T](\\d{1,2}):(\\d{2})(?::(\\d{2}))?)?").find(s)
+        val m = dateTimePrefix.find(s)
         if (m != null) {
             val g = m.groupValues
             val ldt = LocalDateTime.of(
@@ -46,6 +60,24 @@ object TimeUtil {
             return ldt.atZone(zone).toInstant().toEpochMilli()
         }
         return runCatching { Instant.parse(s).toEpochMilli() }.getOrNull()
+    }
+
+    /** 快速解析 "yyyy-MM-dd HH:mm:ss" 或 "yyyy-MM-ddTHH:mm:ss"；格式不符返回 null 走通用路径 */
+    private fun fastDateTime(s: String): Long? {
+        if (s.length != 19) return null
+        if (s[4] != '-' || s[7] != '-' || (s[10] != ' ' && s[10] != 'T') || s[13] != ':' || s[16] != ':') return null
+        for (i in 0 until 19) {
+            if (i == 4 || i == 7 || i == 10 || i == 13 || i == 16) continue
+            val ch = s[i]
+            if (ch < '0' || ch > '9') return null
+        }
+        return runCatching {
+            val ldt = LocalDateTime.of(
+                s.substring(0, 4).toInt(), s.substring(5, 7).toInt(), s.substring(8, 10).toInt(),
+                s.substring(11, 13).toInt(), s.substring(14, 16).toInt(), s.substring(17, 19).toInt()
+            )
+            ldt.atZone(zone).toInstant().toEpochMilli()
+        }.getOrNull()
     }
 
     fun parseTime(value: Long?): Long? = value
@@ -76,7 +108,7 @@ object TimeUtil {
     fun dayKey(value: String?): String {
         if (value.isNullOrBlank()) return ""
         val s = value.trim()
-        if (Regex("^\\d{4}-\\d{2}-\\d{2}").containsMatchIn(s)) return s.take(10)
+        if (dayPrefix.containsMatchIn(s)) return s.take(10)
         val t = parseTime(s) ?: return ""
         return formatDate(t)
     }
@@ -87,9 +119,9 @@ object TimeUtil {
     fun compactKey(value: String?): String {
         val s = value?.trim().orEmpty()
         if (s.isEmpty()) return ""
-        if (Regex("^\\d{8}$").matches(s)) return s
+        if (compact8.matches(s)) return s
         val day = dayKey(s)
-        if (Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(day)) return day.replace("-", "")
+        if (dayDashed.matches(day)) return day.replace("-", "")
         return ""
     }
 
@@ -101,8 +133,8 @@ object TimeUtil {
     fun hourMinute(value: String?): String {
         if (value.isNullOrBlank()) return "—"
         val s = value.trim()
-        if (!Regex("(Z|[+-]\\d{2}:?\\d{2})$", RegexOption.IGNORE_CASE).containsMatchIn(s)) {
-            val m = Regex("(\\d{1,2}):(\\d{2})").find(s)
+        if (!zoneSuffix.containsMatchIn(s)) {
+            val m = clockHm.find(s)
             if (m != null) return "${m.groupValues[1].padStart(2, '0')}:${m.groupValues[2]}"
         }
         val t = parseTime(s) ?: return "—"

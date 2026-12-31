@@ -110,21 +110,45 @@ class DataRepository(
         return out.sortedByDescending { it.tripStartTime ?: 0L }
     }
 
-    suspend fun loadDetails(limit: Int = 2000): List<TripDetail> {
-        return sortTripDetails(rawDao.bySource(Sources.TRIP_DETAIL, limit).mapNotNull { row ->
-            val obj = parseObj(row.rawJson) ?: return@mapNotNull null
-            val parsed = DataParsers.parseTripDetail(obj)
-            if (parsed.tripId.isBlank()) parsed.copy(tripId = row.bizKey) else parsed
-        })
+    private fun parseDetailRow(row: RawRecordEntity): TripDetail? {
+        val obj = parseObj(row.rawJson) ?: return null
+        val parsed = DataParsers.parseTripDetail(obj)
+        return if (parsed.tripId.isBlank()) parsed.copy(tripId = row.bizKey) else parsed
     }
 
-    private suspend fun loadSlimTracks(limit: Int = 2000): Map<String, List<TrackPoint>> {
+    suspend fun loadDetails(limit: Int = 2000): List<TripDetail> =
+        sortTripDetails(rawDao.bySource(Sources.TRIP_DETAIL, limit).mapNotNull { parseDetailRow(it) })
+
+    /** 按下标分页读取行程详情（行程页首批先上屏，其余分批加载） */
+    suspend fun loadTripDetailsPage(limit: Int, offset: Int): List<TripDetail> =
+        sortTripDetails(rawDao.bySourcePage(Sources.TRIP_DETAIL, limit, offset).mapNotNull { parseDetailRow(it) })
+
+    /** 同步/导入后只读取 updated_at 发生变化（新增或有更新）的行程详情 */
+    suspend fun loadTripDetailsSince(sinceMs: Long, limit: Int = 2000): List<TripDetail> =
+        sortTripDetails(rawDao.bySourceUpdatedSince(Sources.TRIP_DETAIL, sinceMs, limit).mapNotNull { parseDetailRow(it) })
+
+    private fun parseTrackRow(row: RawRecordEntity): Pair<String, List<TrackPoint>>? {
+        val obj = parseObj(row.rawJson) ?: return null
+        val tripId = obj.str("tripId") ?: row.bizKey
+        return tripId to DataParsers.parseSlimTrack(obj)
+    }
+
+    /** 全部轨迹的抽稀版本（仅足迹页与轨迹预热需要，列表页不依赖） */
+    suspend fun loadSlimTracks(limit: Int = 2000): Map<String, List<TrackPoint>> {
         val map = LinkedHashMap<String, List<TrackPoint>>()
         for (row in rawDao.bySource(Sources.TRIP_TRACK, limit)) {
-            val obj = parseObj(row.rawJson) ?: continue
-            val tripId = obj.str("tripId") ?: row.bizKey
-            val pts = DataParsers.parseTrackPoints(obj)
-            map[tripId] = DataParsers.slimTrack(pts)
+            val (tripId, pts) = parseTrackRow(row) ?: continue
+            map[tripId] = pts
+        }
+        return map
+    }
+
+    /** 同步/导入后只重解析 updated_at 发生变化的轨迹 */
+    suspend fun loadSlimTracksSince(sinceMs: Long, limit: Int = 2000): Map<String, List<TrackPoint>> {
+        val map = LinkedHashMap<String, List<TrackPoint>>()
+        for (row in rawDao.bySourceUpdatedSince(Sources.TRIP_TRACK, sinceMs, limit)) {
+            val (tripId, pts) = parseTrackRow(row) ?: continue
+            map[tripId] = pts
         }
         return map
     }
@@ -191,11 +215,8 @@ class DataRepository(
         return ParkingPosition(lat = lat, lng = lng, address = "", time = status.gpsTime)
     }
 
-    suspend fun loadTripsData(): TripsData {
-        val details = loadDetails(2000)
-        val tracks = loadSlimTracks(2000)
-        return TripsData(details = details, tracks = tracks)
-    }
+    /** 行程页首屏只加载详情；轨迹由足迹页按需加载（loadSlimTracks） */
+    suspend fun loadTripsData(): TripsData = TripsData(details = loadDetails(2000))
 
     suspend fun loadTripDetail(tripId: String): TripDetailData {
         val detailRow = rawDao.byKey(Sources.TRIP_DETAIL, tripId)
@@ -339,6 +360,27 @@ class DataRepository(
         vehicleDao.clear()
         db.syncStateDao().clear()
     }
+}
+
+/** 合并行程详情：新数据按 tripId 覆盖旧数据，再统一按出发时间倒序去重 */
+internal fun mergeTripDetails(existing: List<TripDetail>, incoming: List<TripDetail>): List<TripDetail> {
+    if (incoming.isEmpty()) return existing
+    val map = LinkedHashMap<String, TripDetail>(existing.size + incoming.size)
+    existing.forEach { map[it.tripId] = it }
+    incoming.forEach { map[it.tripId] = it }
+    return sortTripDetails(map.values.toList())
+}
+
+/** 合并轨迹：新增/更新的行程轨迹覆盖旧值，其余保持不变 */
+internal fun mergeTracks(
+    existing: Map<String, List<TrackPoint>>,
+    incoming: Map<String, List<TrackPoint>>
+): Map<String, List<TrackPoint>> {
+    if (incoming.isEmpty()) return existing
+    val map = LinkedHashMap<String, List<TrackPoint>>(existing.size + incoming.size)
+    map.putAll(existing)
+    map.putAll(incoming)
+    return map
 }
 
 /** 行程详情按出发时间倒序（缺开始时间时回退结束时间，仍缺失排最后）；同刻按结束时间、tripId 稳定排序并去重 */

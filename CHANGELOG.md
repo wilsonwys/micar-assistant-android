@@ -2,6 +2,14 @@
 
 本项目版本记录与 App 内「关于 → 更新日志」保持一致，最新版本位于最上方。
 
+## 1.9.3
+
+- 行程页加载优化：打开时不再串行解析全部行程详情与全部轨迹。首屏只解析最近 60 条详情即可上屏（`loadTripDetailsPage`），其余详情按 200 条分批读取合并并显示「正在加载更多行程…」（`tripsDetailsLoadingMore`），筛选与统计随合并实时更新。
+- 轨迹按需加载：`loadTripsData` 只返回详情；抽稀轨迹仅在进入「足迹」子页时调用 `loadSlimTracks` 加载，行程页在全部详情加载完成后再空闲预热（延迟 800ms），列表地图继续复用选中行程的详情轨迹。足迹地图加载中显示「正在加载轨迹…」。
+- 解析性能：`DataParsers.parseSlimTrack` 先筛选有效坐标索引，再按 `FOOTPRINT_TRACK_STEP` 只对保留下来的点解析经纬度与时间（结果与 `parseTrackPoints + slimTrack` 一致）；`TimeUtil.parseTime` 正则改为预编译常量并为 `yyyy-MM-dd HH:mm:ss` 增加无正则快速路径。
+- 同步/导入增量刷新：`reloadAllLoaded` 不再整包重解析行程，`refreshTripsLoaded` 通过 `raw_records.updated_at` 增量读取变化的详情与轨迹（`loadTripDetailsSince` / `loadSlimTracksSince`）并按 `tripId` 合并覆盖；加载进行中收到刷新请求时在任务收尾补一次增量。
+- 新增 `TripLoadOptimizationTest`，覆盖抽稀解析等价性、详情/轨迹合并与时间快速路径。
+
 ## 1.9.2
 
 - 恢复 `status.wltc_range` 卡片名称为「续航(WLTC)」，数据源恢复为 `StatusInfo.wltcRange`（仍取 `4.4.3`，与 v1.9.0 及更早版本一致）；车况页同步恢复「续航(WLTC)」项。
