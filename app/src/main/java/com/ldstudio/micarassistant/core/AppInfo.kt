@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.6.1",
-            commit = "PENDING",
+            commit = "fe98d61",
             date = "2026-12-31",
             changes = listOf(
                 "优化卡片时间显示：当年时间省略年份与秒（MM-dd HH:mm），跨年保留年份；长文本单行数值自动缩小字号（13–20sp）完整显示，不再截断日期时间",
