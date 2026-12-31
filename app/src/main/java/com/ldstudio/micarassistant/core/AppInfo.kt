@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.6.2",
-            commit = "PENDING",
+            commit = "9636488",
             date = "2026-12-31",
             changes = listOf(
                 "实时状态「最近刷新」时间卡片精确到秒（MM-dd HH:mm:ss），其余时间卡片保持紧凑格式不变",
