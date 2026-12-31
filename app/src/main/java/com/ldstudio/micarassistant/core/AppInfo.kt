@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.6.0",
-            commit = "PENDING",
+            commit = "b17e5e9",
             date = "2026-12-31",
             changes = listOf(
                 "导出备份新增「脱敏导出」选项：默认不脱敏导出可再导入恢复的完整备份；开启后导出仅供开发者分析问题的脱敏备份，文件名带 masked 标识",
