@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.9.3",
-            commit = "PENDING",
+            commit = "6fd0377",
             date = "2026-12-31",
             changes = listOf(
                 "行程页打开更快：先显示最近 60 条行程，其余后台分批加载",
