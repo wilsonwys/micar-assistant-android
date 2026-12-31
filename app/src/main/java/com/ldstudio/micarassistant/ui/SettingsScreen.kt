@@ -598,7 +598,7 @@ fun SettingsScreen(
                 listOf(
                     InfoItem(
                         "最近刷新",
-                        fmtShortDateTime(state.realtime.lastSuccessAt ?: state.status?.timestamp)
+                        fmtShortDateTimeWithSeconds(state.realtime.lastSuccessAt ?: state.status?.timestamp)
                     ),
                     InfoItem(
                         "轮询状态",

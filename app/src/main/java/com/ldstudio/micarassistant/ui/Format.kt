@@ -35,6 +35,14 @@ fun fmtShortDateTime(value: String?): String = compactCardTime(TimeUtil.formatDa
 
 fun fmtShortDateTime(ms: Long?): String = compactCardTime(TimeUtil.formatDateTime(ms))
 
+/** 需要精确到秒的卡片时间（实时状态「最近刷新」）：当年 MM-dd HH:mm:ss，跨年保留年份 */
+fun fmtShortDateTimeWithSeconds(ms: Long?): String {
+    val full = TimeUtil.formatDateTime(ms)
+    if (full.length < 19) return full
+    val year = full.substring(0, 4)
+    return if (year == TimeUtil.todayCst().take(4)) full.substring(5, 19) else full
+}
+
 private fun compactCardTime(full: String): String {
     if (full.length < 16) return full
     val year = full.substring(0, 4)
