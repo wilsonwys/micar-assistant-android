@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Visibility
@@ -93,14 +95,14 @@ fun MicarRoot(vm: MainViewModel = viewModel()) {
                     contentAlignment = Alignment.Center
                 ) { LoadingBox("正在启动…") }
                 !state.bound && !state.hasLocalData -> LoginScreen(state = state, vm = vm)
-                else -> MainScaffold(state = state, vm = vm)
+                else -> MainScaffold(state = state, vm = vm, darkTheme = darkTheme)
             }
         }
     }
 }
 
 @Composable
-private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
+private fun MainScaffold(state: AppUiState, vm: MainViewModel, darkTheme: Boolean) {
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
     val routePattern = backStack?.destination?.route ?: "start"
@@ -172,7 +174,6 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
         editing -> "编辑布局"
         currentModule != null -> when (currentModule.builtIn) {
             LayoutDefaults.DASHBOARD -> "总览"
-            LayoutDefaults.STATUS -> "车况"
             LayoutDefaults.TRIPS -> "行程与足迹"
             LayoutDefaults.EFFICIENCY -> "统计"
             LayoutDefaults.CHARGING -> "充电"
@@ -206,6 +207,8 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
                 onTogglePrivacy = { vm.togglePrivacyMode() },
                 privacyMode = state.settings.privacyMode,
                 onSettings = { navController.navigate("settings") },
+                darkTheme = darkTheme,
+                onToggleTheme = { vm.setTheme(if (darkTheme) "light" else "dark") },
                 syncRunning = state.syncState.running,
                 editing = editing,
                 canEdit = isTop,
@@ -359,18 +362,6 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel) {
                         onGroupDropHover = { groupDropTarget = it }
                     )
                 }
-                composable("status") {
-                    LayoutModuleScreen(
-                        state = state,
-                        vm = vm,
-                        moduleId = LayoutDefaults.STATUS,
-                        editing = editing,
-                        onOpenSettings = { navController.navigate("settings") },
-                        onOpenTrip = openTrip,
-                        chipBounds = editBarChipBounds,
-                        onGroupDropHover = { groupDropTarget = it }
-                    )
-                }
                 composable(
                     route = "module/{moduleId}",
                     arguments = listOf(navArgument("moduleId") { type = NavType.StringType })
@@ -443,6 +434,8 @@ private fun MicarTopBar(
     onTogglePrivacy: () -> Unit,
     privacyMode: Boolean,
     onSettings: () -> Unit,
+    darkTheme: Boolean,
+    onToggleTheme: () -> Unit,
     syncRunning: Boolean,
     editing: Boolean,
     canEdit: Boolean,
@@ -521,6 +514,13 @@ private fun MicarTopBar(
                             "隐私模式已关闭，点击脱敏车牌与地址"
                         },
                         tint = if (privacyMode) c.accent else c.text2
+                    )
+                }
+                // 深浅色快捷切换：浅色显示月亮（切深色），深色显示太阳（切浅色）
+                IconButton(onClick = onToggleTheme) {
+                    Icon(
+                        imageVector = if (darkTheme) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                        contentDescription = if (darkTheme) "切换到浅色模式" else "切换到深色模式"
                     )
                 }
                 IconButton(onClick = onSettings) {

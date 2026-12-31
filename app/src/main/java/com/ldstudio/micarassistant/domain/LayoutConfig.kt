@@ -37,7 +37,7 @@ data class LayoutGroup(
 )
 
 /**
- * 底栏模块：内置模块（dashboard / status / trips / efficiency / charging）不可删除，
+ * 底栏模块：内置模块（dashboard / trips / efficiency / charging）不可删除，
  * 自定义模块 builtIn 为空；行程与充电内容固定，不支持编辑内部卡片。
  */
 @Serializable
@@ -61,8 +61,8 @@ data class LayoutConfig(
     val schema: Int = 0
 ) {
     companion object {
-        /** 2：车型与车牌拆分；3：合并重复卡片（剩余电量/累计里程/月度里程趋势）并引入自适应尺寸 */
-        const val SCHEMA_VERSION = 3
+        /** 2：车型与车牌拆分；3：合并重复卡片并引入自适应尺寸；4：车况模块并入总览并调整内置模块顺序 */
+        const val SCHEMA_VERSION = 4
         fun default(): LayoutConfig = LayoutDefaults.default()
     }
 }
@@ -253,16 +253,14 @@ object ModuleIcons {
 
 object LayoutDefaults {
     const val DASHBOARD = "dashboard"
-    const val STATUS = "status"
     const val TRIPS = "trips"
     const val EFFICIENCY = "efficiency"
     const val CHARGING = "charging"
 
-    val BUILT_IN_KEYS: List<String> = listOf(DASHBOARD, STATUS, TRIPS, EFFICIENCY, CHARGING)
+    val BUILT_IN_KEYS: List<String> = listOf(DASHBOARD, TRIPS, EFFICIENCY, CHARGING)
 
     fun titleOf(builtIn: String): String = when (builtIn) {
         DASHBOARD -> "总览"
-        STATUS -> "车况"
         TRIPS -> "行程"
         EFFICIENCY -> "统计"
         CHARGING -> "充电"
@@ -271,28 +269,25 @@ object LayoutDefaults {
 
     fun iconOf(builtIn: String): String = when (builtIn) {
         DASHBOARD -> "dashboard"
-        STATUS -> "status"
         TRIPS -> "car"
         EFFICIENCY -> "insights"
         CHARGING -> "bolt"
         else -> ModuleIcons.DEFAULT
     }
 
-    // 默认布局与当前用户备份（micar-backup-20261231）保持一致：模块顺序、卡片组、卡片顺序与自定义名称均按备份
+    // 默认布局：总览（含原车况卡片组）→ 行程 → 统计 → 充电；模块顺序、卡片组、卡片顺序与自定义名称沿用当前布局
     fun default(): LayoutConfig = LayoutConfig(
         modules = listOf(
             defaultDashboard(),
-            defaultStatus(),
             defaultFixed(TRIPS),
-            defaultFixed(CHARGING),
-            defaultEfficiency()
+            defaultEfficiency(),
+            defaultFixed(CHARGING)
         ),
         schema = LayoutConfig.SCHEMA_VERSION
     )
 
     fun builtInModule(key: String): LayoutModule = when (key) {
         DASHBOARD -> defaultDashboard()
-        STATUS -> defaultStatus()
         TRIPS -> defaultFixed(TRIPS)
         EFFICIENCY -> defaultEfficiency()
         CHARGING -> defaultFixed(CHARGING)
@@ -374,15 +369,11 @@ object LayoutDefaults {
                     card("dash.mileage_curve")
                 )
             )
-        )
+        ) + defaultStatusGroups()
     )
 
-    private fun defaultStatus() = LayoutModule(
-        id = STATUS,
-        title = titleOf(STATUS),
-        builtIn = STATUS,
-        icon = iconOf(STATUS),
-        groups = listOf(
+    /** 原「车况」模块的卡片组，合并后并入总览默认布局 */
+    private fun defaultStatusGroups() = listOf(
             group(
                 "status_doors", "门舱与锁闭",
                 listOf(
@@ -429,7 +420,6 @@ object LayoutDefaults {
                     card("status.remote_start_time", title = "上次远程启动时间")
                 )
             )
-        )
     )
 
     private fun defaultEfficiency() = LayoutModule(
@@ -477,6 +467,8 @@ object LayoutOps {
     fun normalize(config: LayoutConfig): LayoutConfig {
         var migrated = if (config.schema < 2) migrateVehicleSplit(config) else config
         if (config.schema < 3) migrated = migrateLegacyCards(migrated)
+        migrated = migrateMergeStatus(migrated)
+        if (config.schema < 4) migrated = orderLegacyBuiltIns(migrated)
         val out = mutableListOf<LayoutModule>()
         val seenModuleIds = mutableSetOf<String>()
         val usedCardIds = mutableSetOf<String>()
@@ -522,6 +514,44 @@ object LayoutOps {
             out.mapIndexed { i, m -> if (i == 0) m.copy(visible = true) else m }
         } else out
         return LayoutConfig(fixed, LayoutConfig.SCHEMA_VERSION)
+    }
+
+    /** 旧版本迁移：把已取消的「车况」内置模块的卡片组并入总览，原车况模块移除；没有总览时由车况升级为总览 */
+    private fun migrateMergeStatus(config: LayoutConfig): LayoutConfig {
+        val statusIdx = config.modules.indexOfFirst { it.builtIn == "status" }
+        if (statusIdx < 0) return config
+        val status = config.modules[statusIdx]
+        val dashIdx = config.modules.indexOfFirst { it.builtIn == LayoutDefaults.DASHBOARD }
+        val result = config.modules.toMutableList()
+        if (dashIdx >= 0) {
+            val dash = result[dashIdx]
+            result[dashIdx] = dash.copy(
+                groups = dash.groups + status.groups,
+                visible = dash.visible || status.visible
+            )
+            result.removeAt(statusIdx)
+        } else {
+            result[statusIdx] = status.copy(
+                id = LayoutDefaults.DASHBOARD,
+                title = LayoutDefaults.titleOf(LayoutDefaults.DASHBOARD),
+                builtIn = LayoutDefaults.DASHBOARD,
+                icon = LayoutDefaults.iconOf(LayoutDefaults.DASHBOARD)
+            )
+        }
+        return config.copy(modules = result)
+    }
+
+    /** 旧版内置模块顺序统一为：总览、行程、统计、充电；自定义模块保持原位置 */
+    private fun orderLegacyBuiltIns(config: LayoutConfig): LayoutConfig {
+        val target = LayoutDefaults.BUILT_IN_KEYS
+        val builtIns = config.modules.filter { it.builtIn.isNotBlank() }
+        if (builtIns.isEmpty()) return config
+        val queue = ArrayDeque(builtIns.sortedBy { m ->
+            target.indexOf(m.builtIn).let { idx -> if (idx < 0) Int.MAX_VALUE else idx }
+        })
+        return config.copy(modules = config.modules.map { m ->
+            if (m.builtIn.isNotBlank()) queue.removeFirst() else m
+        })
     }
 
     /** 旧版本迁移：把「车型与车牌」卡片原位拆分为「车型」+「车牌」两张卡片，卡片实例与自定义名称保留在车牌卡片上 */

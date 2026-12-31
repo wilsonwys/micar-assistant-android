@@ -25,6 +25,15 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.7.0",
+            commit = "PENDING",
+            date = "2026-12-31",
+            changes = listOf(
+                "「车况」模块合并进「总览」，底部模块调整为：总览、行程、统计、充电",
+                "右上角新增深色 / 浅色主题切换按钮"
+            )
+        ),
+        ChangelogEntry(
             version = "1.6.2",
             commit = "9636488",
             date = "2026-12-31",
