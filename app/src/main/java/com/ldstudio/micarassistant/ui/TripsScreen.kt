@@ -1,9 +1,12 @@
 package com.ldstudio.micarassistant.ui
 
 import android.os.SystemClock
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,14 +48,21 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -197,6 +207,7 @@ private fun TripsListTab(state: AppUiState, vm: MainViewModel, data: TripsData) 
     val details = data.details
     var mapTouching by remember { mutableStateOf(false) }
     var tripFilter by rememberSaveable { mutableStateOf("all") }
+    var distanceKm by rememberSaveable { mutableStateOf(10) }
     var year by rememberSaveable { mutableStateOf("all") }
     var month by rememberSaveable { mutableStateOf("all") }
     var day by rememberSaveable { mutableStateOf("all") }
@@ -232,15 +243,16 @@ private fun TripsListTab(state: AppUiState, vm: MainViewModel, data: TripsData) 
         }
     }
 
-    val filtered = remember(details, tripFilter, year, month, day) {
+    val filtered = remember(details, tripFilter, distanceKm, year, month, day) {
+        val threshold = distanceKm.toDouble()
         details.filter { d ->
             val dk = d.dayKey
             val okDate = (year == "all" || dk.startsWith(year)) &&
                 (month == "all" || dk.substring(5, 7) == month) &&
                 (day == "all" || dk == day)
             val okType = when (tripFilter) {
-                "long" -> d.km >= 10.0
-                "short" -> d.km < 10.0
+                "long" -> d.km >= threshold
+                "short" -> d.km < threshold
                 else -> true
             }
             okDate && okType
@@ -333,8 +345,42 @@ private fun TripsListTab(state: AppUiState, vm: MainViewModel, data: TripsData) 
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     FilterChipButton("全部行程", tripFilter == "all", { tripFilter = "all" })
-                    FilterChipButton("长途 ≥10km", tripFilter == "long", { tripFilter = "long" })
-                    FilterChipButton("短途 <10km", tripFilter == "short", { tripFilter = "short" })
+                    FilterChipButton("长途 ≥${distanceKm}km", tripFilter == "long", { tripFilter = "long" })
+                    FilterChipButton("短途 <${distanceKm}km", tripFilter == "short", { tripFilter = "short" })
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "距离",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.muted
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    DistanceSlider(
+                        value = distanceKm,
+                        min = DIST_MIN_KM,
+                        max = DIST_MAX_KM,
+                        step = DIST_STEP_KM,
+                        onChange = { v ->
+                            distanceKm = v
+                            // 直接拖动滑块时自动进入「长途 ≥」筛选，无需再点选
+                            if (tripFilter == "all") tripFilter = "long"
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = "${distanceKm} km",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (tripFilter == "all") c.text2 else c.accent,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.width(52.dp),
+                        maxLines = 1
+                    )
                 }
             }
         }
@@ -402,6 +448,72 @@ private fun TripsListTab(state: AppUiState, vm: MainViewModel, data: TripsData) 
         item {
             NoteText("共 ${filtered.size} 条行程；接口保留最近 365 天，更早可导入备份查看。")
             Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+private const val DIST_MIN_KM = 5
+private const val DIST_MAX_KM = 500
+private const val DIST_STEP_KM = 5
+
+/** 紧致距离滑块：拖动/点击轨道按步长取值，样式与卡片内嵌控件一致 */
+@Composable
+private fun DistanceSlider(
+    value: Int,
+    min: Int,
+    max: Int,
+    step: Int,
+    onChange: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = LocalMicarColors.current
+    val density = LocalDensity.current
+    val padPx = with(density) { 8.dp.toPx() }
+    var widthPx by remember { mutableIntStateOf(1) }
+    val latestOnChange by rememberUpdatedState(onChange)
+    fun valueAt(x: Float): Int {
+        val usable = (widthPx - padPx * 2f).coerceAtLeast(1f)
+        val ratio = ((x - padPx) / usable).coerceIn(0f, 1f)
+        val raw = min + ratio * (max - min)
+        return (Math.round(raw / step) * step).coerceIn(min, max)
+    }
+    Box(
+        modifier = modifier
+            .height(30.dp)
+            .onSizeChanged { widthPx = it.width.coerceAtLeast(1) }
+            .pointerInput(min, max, step, widthPx) {
+                detectTapGestures { offset -> latestOnChange(valueAt(offset.x)) }
+            }
+            .pointerInput(min, max, step, widthPx) {
+                detectDragGestures { change, _ ->
+                    change.consume()
+                    latestOnChange(valueAt(change.position.x))
+                }
+            }
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val cy = size.height / 2f
+            val trackH = 4.dp.toPx()
+            val left = 8.dp.toPx()
+            val right = size.width - 8.dp.toPx()
+            val usable = (right - left).coerceAtLeast(1f)
+            val ratio = ((value - min).toFloat() / (max - min)).coerceIn(0f, 1f)
+            val cx = left + usable * ratio
+            val radius = 7.dp.toPx()
+            drawRoundRect(
+                color = c.surface3,
+                topLeft = Offset(left, cy - trackH / 2f),
+                size = Size(usable, trackH),
+                cornerRadius = CornerRadius(trackH / 2f)
+            )
+            drawRoundRect(
+                color = c.accent,
+                topLeft = Offset(left, cy - trackH / 2f),
+                size = Size((cx - left).coerceAtLeast(0f), trackH),
+                cornerRadius = CornerRadius(trackH / 2f)
+            )
+            drawCircle(color = c.surface, radius = radius + 2.dp.toPx(), center = Offset(cx, cy))
+            drawCircle(color = c.accent, radius = radius, center = Offset(cx, cy))
         }
     }
 }
@@ -876,7 +988,7 @@ private fun FootprintDayRow(
 private fun FootprintTab(state: AppUiState, vm: MainViewModel, data: TripsData) {
     val c = LocalMicarColors.current
     val details = data.details
-    // 足迹地图需要全量抽稀轨迹：进入足迹页时按需加载（行程页空闲预热命中后此处直接复用）
+    // 足迹地图需要完整轨迹点（先在完整点上计算速度再抽稀着色）：进入足迹页时按需加载（行程页空闲预热命中后此处直接复用）
     LaunchedEffect(Unit) { vm.ensureTripsTracks() }
     var mapTouching by remember { mutableStateOf(false) }
     var year by rememberSaveable { mutableStateOf("all") }

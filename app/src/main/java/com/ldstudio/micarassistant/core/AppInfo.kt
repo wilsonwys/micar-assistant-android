@@ -25,6 +25,15 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.9.4",
+            commit = "PENDING",
+            date = "2026-12-31",
+            changes = listOf(
+                "行程筛选支持自定义距离阈值：拖动滑块选择 5–500km，可切换长途 ≥ 或短途 <",
+                "修复足迹地图长途轨迹偏橙/红色：改为在完整轨迹上计算速度后再抽稀着色，与行程详情地图一致"
+            )
+        ),
+        ChangelogEntry(
             version = "1.9.3",
             commit = "6fd0377",
             date = "2026-12-31",

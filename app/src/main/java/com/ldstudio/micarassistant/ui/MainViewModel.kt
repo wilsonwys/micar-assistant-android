@@ -97,7 +97,7 @@ data class AppUiState(
     val tripsLoading: Boolean = false,
     /** 首批行程已上屏，其余详情在后台分批解析合并 */
     val tripsDetailsLoadingMore: Boolean = false,
-    /** 抽稀轨迹加载状态（足迹页按需加载，行程页空闲预热） */
+    /** 完整轨迹加载状态（足迹页按需加载，行程页空闲预热） */
     val tripsTracksLoading: Boolean = false,
     val tripsTracksLoaded: Boolean = false,
     val selectedTripId: String = "",
@@ -357,7 +357,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** 足迹页按需加载抽稀轨迹；进入行程页后空闲预热也调用这里，重复调用安全 */
+    /** 足迹页按需加载完整轨迹点（轨迹着色在完整点上计算后再抽稀）；进入行程页后空闲预热也调用这里，重复调用安全 */
     fun ensureTripsTracks() {
         val s = _state.value
         if (s.trips == null || s.tripsTracksLoaded || s.tripsTracksLoading || tracksJob?.isActive == true) return
@@ -366,9 +366,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val loadStartedAt = System.currentTimeMillis()
             tracksLoadedAt = loadStartedAt
             try {
-                val all = repo.loadSlimTracks(2000)
+                val all = repo.loadTracks(2000)
                 suspend fun catchUp() {
-                    val changed = repo.loadSlimTracksSince(loadStartedAt)
+                    val changed = repo.loadTracksSince(loadStartedAt)
                     if (changed.isNotEmpty()) {
                         _state.update { st ->
                             st.copy(
@@ -431,7 +431,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } else if (_state.value.tripsTracksLoaded && tracksLoadedAt > 0L) {
             val since = tracksLoadedAt
             val queryAt = System.currentTimeMillis()
-            runCatching { repo.loadSlimTracksSince(since) }
+            runCatching { repo.loadTracksSince(since) }
                 .onSuccess { changed ->
                     tracksLoadedAt = queryAt
                     if (changed.isNotEmpty()) {

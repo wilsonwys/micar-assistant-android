@@ -158,42 +158,6 @@ object DataParsers {
         }
     }
 
-    /**
-     * 直接按 [step] 抽稀解析轨迹：先只校验坐标筛出有效点索引，仅对保留下来的点解析经纬度与时间，
-     * 避免为全部轨迹点构造 TrackPoint 与解析时间（结果与 parseTrackPoints + slimTrack 一致）。
-     */
-    fun parseSlimTrack(raw: JsonObject, step: Int = Constants.FOOTPRINT_TRACK_STEP): List<TrackPoint> {
-        val arr = raw.arr("locationTrack")
-        if (arr.isEmpty()) return emptyList()
-        val validIdx = IntArray(arr.size)
-        var validCount = 0
-        for (i in arr.indices) {
-            val p = arr[i] as? JsonObject ?: continue
-            if (okCoord(p.str("longitude")) != null && okCoord(p.str("latitude")) != null) {
-                validIdx[validCount++] = i
-            }
-        }
-        if (validCount == 0) return emptyList()
-        fun parseAt(idx: Int): TrackPoint {
-            val p = arr[idx] as JsonObject
-            return TrackPoint(
-                lng = okCoord(p.str("longitude"))!!,
-                lat = okCoord(p.str("latitude"))!!,
-                timeMs = TimeUtil.parseTime(p.str("times") ?: p.str("time"))
-            )
-        }
-        if (validCount <= 8 || step <= 1) return (0 until validCount).map { parseAt(validIdx[it]) }
-        val out = ArrayList<TrackPoint>(validCount / step + 2)
-        var k = 0
-        while (k < validCount) {
-            out.add(parseAt(validIdx[k]))
-            k += step
-        }
-        val last = parseAt(validIdx[validCount - 1])
-        if (out.last() != last) out.add(last)
-        return out
-    }
-
     fun slimTrack(points: List<TrackPoint>, step: Int = Constants.FOOTPRINT_TRACK_STEP): List<TrackPoint> {
         if (points.size <= 8) return points
         val out = mutableListOf<TrackPoint>()
@@ -222,20 +186,25 @@ object GeoUtils {
             val day = d?.dayKey ?: ""
             if (days != null && !days.contains(day)) continue
             if (ptsRaw.isEmpty()) continue
-            val start = ptsRaw.first()
-            val end = ptsRaw.last()
             val selected = !selectedId.isNullOrBlank() && selectedId == id
+            // 足迹页轨迹量很大：先在完整轨迹上计算逐段速度与基准最高速度，再按 4 点步长抽稀聚合速度，
+            // 与行程详情页（TrackSpeed.build）一致，避免先抽稀导致相邻点间隔超过 60 秒被判无效而整条变色。
+            val maxSegments = ((ptsRaw.size - 1) / Constants.FOOTPRINT_TRACK_STEP).coerceAtLeast(2)
+            val speedTrack = TrackSpeed.build(ptsRaw, maxSegments)
+            val points = speedTrack?.points ?: DataParsers.slimTrack(ptsRaw)
+            if (points.isEmpty()) continue
             out.add(
                 TrackLine(
                     tripId = id,
-                    points = ptsRaw,
-                    start = start,
-                    end = end,
+                    points = points,
+                    start = points.first(),
+                    end = points.last(),
                     startLabel = d?.startLocation ?: "",
                     endLabel = d?.endLocation ?: "",
                     selected = selected,
                     weight = if (selected) 3f else 2f,
-                    opacity = if (selected) 1f else 0.75f
+                    opacity = if (selected) 1f else 0.75f,
+                    speedTrack = speedTrack
                 )
             )
         }

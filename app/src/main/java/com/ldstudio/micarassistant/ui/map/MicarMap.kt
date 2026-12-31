@@ -1101,7 +1101,7 @@ private fun OSMDroidComposable(
                             val pts = line.points.map { GeoPoint(it.lat, it.lng) }
                             if (pts.isEmpty()) continue
                             if (pts.size >= 2) {
-                                val speedTrack = TrackSpeed.build(line.points)
+                                val speedTrack = line.speedTrack ?: TrackSpeed.build(line.points)
                                 if (speedTrack != null) {
                                     val overlay = SpeedTrackOverlay(
                                         track = speedTrack,
@@ -1647,7 +1647,7 @@ private fun AMapComposable(
                             val pts = line.points.map { LatLng(it.lat, it.lng) }
                             if (pts.isEmpty()) continue
                             if (pts.size >= 2) {
-                                val speedTrack = TrackSpeed.build(line.points)
+                                val speedTrack = line.speedTrack ?: TrackSpeed.build(line.points)
                                 if (speedTrack != null) {
                                     val colors = speedTrack.pointColors()
                                     map.addPolyline(

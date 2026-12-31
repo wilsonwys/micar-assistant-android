@@ -4,47 +4,73 @@ import com.ldstudio.micarassistant.core.TimeUtil
 import com.ldstudio.micarassistant.data.repo.mergeTracks
 import com.ldstudio.micarassistant.data.repo.mergeTripDetails
 import com.ldstudio.micarassistant.domain.DataParsers
+import com.ldstudio.micarassistant.domain.GeoUtils
 import com.ldstudio.micarassistant.domain.TrackPoint
+import com.ldstudio.micarassistant.domain.TrackSpeed
 import com.ldstudio.micarassistant.domain.TripDetail
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TripLoadOptimizationTest {
-    private fun trackJson(count: Int, invalidEvery: Int = 0): String {
+    /** 生成以约 100 km/h 匀速北行的分段轨迹；stepSec 为相邻点时间间隔 */
+    private fun constantSpeedTrackJson(count: Int, stepSec: Int = 18, invalidEvery: Int = 0): String {
+        val speedMps = 100_000.0 / 3600.0
+        val dLat = speedMps * stepSec / 111194.9
+        val base = TimeUtil.parseTime("2026-01-05 08:00:00")!!
         val pts = (0 until count).joinToString(",") { i ->
-            when {
-                invalidEvery > 0 && i % invalidEvery == 3 ->
-                    """{"longitude":"null","latitude":"31.0$i","times":"2026-01-05 08:00:00"}"""
-                else ->
-                    """{"longitude":"117.0$i","latitude":"31.0$i","times":"2026-01-05 08:${(i / 60) % 60}:${(i % 60).toString().padStart(2, '0')}"}"""
+            if (invalidEvery > 0 && i % invalidEvery == 3) {
+                """{"longitude":"null","latitude":"31.0","times":"2026-01-05 08:00:00"}"""
+            } else {
+                val t = TimeUtil.formatDateTime(base + i * stepSec * 1000L)
+                val lat = 31.0 + dLat * i
+                """{"longitude":"117.0","latitude":"$lat","times":"$t"}"""
             }
         }
         return """{"tripId":"t1","locationTrack":[$pts]}"""
     }
 
     @Test
-    fun parseSlimTrackMatchesFullParseThenSlim() {
-        val obj = Json.parseToJsonElement(trackJson(37, invalidEvery = 7)).jsonObject
-        val expected = DataParsers.slimTrack(DataParsers.parseTrackPoints(obj))
-        val actual = DataParsers.parseSlimTrack(obj)
-        assertEquals(expected, actual)
-        assertTrue(actual.size < 37)
-        assertEquals(expected.first(), actual.first())
-        assertEquals(expected.last(), actual.last())
+    fun footprintColorsFromFullTrackThenDecimates() {
+        val obj = Json.parseToJsonElement(constantSpeedTrackJson(37)).jsonObject
+        val full = DataParsers.parseTrackPoints(obj)
+        val slim = DataParsers.slimTrack(full)
+        // 先抽稀到 4 点步长后相邻点间隔 72 秒，超过 60 秒有效阈值 → 速度着色失效（足迹页原先的 bug）
+        assertNull(TrackSpeed.build(slim))
+
+        val line = GeoUtils.buildTrackLines(
+            details = listOf(TripDetail(tripId = "t1")),
+            tracks = mapOf("t1" to full)
+        ).single()
+        val speed = line.speedTrack
+        assertNotNull(speed)
+        // 绘制点仍然抽稀到约 1/4，避免足迹页线条过重
+        assertTrue(line.points.size <= 12)
+        assertEquals(100f, speed!!.maxKmh, 3f)
+        assertTrue(speed.segmentSpeedsKmh.all { it > 90f })
+        // 100 km/h 相对基准最高速度应落在通畅色带（亮绿），非红/橙
+        assertEquals(TrackSpeed.colorFor(100f, speed.maxKmh), speed.segmentColor(0))
     }
 
     @Test
-    fun parseSlimTrackKeepsAllShortTracksAndDropsInvalid() {
-        val shortObj = Json.parseToJsonElement(trackJson(8, invalidEvery = 4)).jsonObject
-        val expected = DataParsers.slimTrack(DataParsers.parseTrackPoints(shortObj))
-        val actual = DataParsers.parseSlimTrack(shortObj)
-        assertEquals(expected, actual)
-        assertEquals(6, actual.size)
-        val empty = Json.parseToJsonElement("""{"locationTrack":[{"longitude":"null","latitude":"31.0"}]}""").jsonObject
-        assertTrue(DataParsers.parseSlimTrack(empty).isEmpty())
+    fun footprintFallsBackToSlimGeometryWithoutTimes() {
+        val json = """{"locationTrack":[
+            {"longitude":"117.0","latitude":"31.0"},
+            {"longitude":"117.0","latitude":"31.1"},
+            {"longitude":"117.0","latitude":"31.2"}
+        ]}"""
+        val obj = Json.parseToJsonElement(json).jsonObject
+        val pts = DataParsers.parseTrackPoints(obj)
+        val line = GeoUtils.buildTrackLines(
+            details = listOf(TripDetail(tripId = "t1")),
+            tracks = mapOf("t1" to pts)
+        ).single()
+        assertNull(line.speedTrack)
+        assertEquals(3, line.points.size)
     }
 
     @Test

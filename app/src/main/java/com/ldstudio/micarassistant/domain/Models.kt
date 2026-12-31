@@ -170,7 +170,9 @@ data class TrackLine(
     val endLabel: String = "",
     val selected: Boolean = false,
     val weight: Float = 2f,
-    val opacity: Float = 0.75f
+    val opacity: Float = 0.75f,
+    /** 足迹页预先在完整轨迹上算好的速度着色（抽稀后）；为空时地图自行按 points 计算 */
+    val speedTrack: TrackSpeed.SpeedTrack? = null
 )
 
 data class MileageData(

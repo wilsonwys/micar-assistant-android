@@ -99,9 +99,11 @@
 ## 行程加载
 
 - 行程页首屏只解析最近 60 条行程详情（`loadTripDetailsPage`），其余详情按 200 条分批解析合并（`tripsDetailsLoadingMore`），打开页面无需等待全量解析；列表页地图仅用选中行程自身的轨迹（`loadTripDetail`）。
-- 抽稀轨迹仅在足迹页与轨迹预热需要：进入足迹页按需加载（`loadSlimTracks`），行程页在详情加载完成后空闲预热（延迟 800ms）；加载中足迹地图标注「正在加载轨迹…」。
-- `DataParsers.parseSlimTrack` 先筛有效坐标索引，再按步长只解析保留点的经纬度与时间（结果与 `parseTrackPoints + slimTrack` 等价）；`TimeUtil.parseTime` 正则预编译，并为最常见的 `yyyy-MM-dd HH:mm:ss` 提供无正则快速路径。
-- 同步/导入后 `refreshTripsLoaded` 按 `raw_records.updated_at` 增量读取变化的详情与轨迹（`loadTripDetailsSince` / `loadSlimTracksSince`）并按 `tripId` 合并覆盖，不整包重解析；加载进行中收到刷新请求时在任务收尾补一次增量。
+- 完整轨迹点仅在足迹页与轨迹预热需要：进入足迹页按需加载（`loadTracks`），行程页在详情加载完成后空闲预热（延迟 800ms）；加载中足迹地图标注「正在加载轨迹…」。
+- 足迹着色与 v1.4.2 行程详情修复一致：`GeoUtils.buildTrackLines` 先在完整轨迹上调用 `TrackSpeed.build(pts, maxSegments = (n-1)/FOOTPRINT_TRACK_STEP)` 计算逐段速度与 95 分位基准最高速度，再抽稀并把区间内原始段速度取均值；结果通过 `TrackLine.speedTrack` 传给地图复用，`TrackLine.points` 为抽稀后的轻量几何（无时间戳轨迹回退 `DataParsers.slimTrack`），区域模式仍按抽稀点计算。避免先抽稀使长行程相邻点间隔超过 60 秒、有效段不足一半而整条回退单色。
+- `TimeUtil.parseTime` 正则预编译，并为最常见的 `yyyy-MM-dd HH:mm:ss` 提供无正则快速路径。
+- 同步/导入后 `refreshTripsLoaded` 按 `raw_records.updated_at` 增量读取变化的详情与轨迹（`loadTripDetailsSince` / `loadTracksSince`）并按 `tripId` 合并覆盖，不整包重解析；加载进行中收到刷新请求时在任务收尾补一次增量。
+- 行程筛选：行程页顶部卡片支持年份/月份/日期与距离筛选；距离默认 10km，滑块范围 5–500km、步长 5km，可在「长途 ≥ 阈值」与「短途 < 阈值」间切换（「全部行程」时拖动滑块自动切到长途 ≥），chip 文案与统计随阈值实时更新；从「行程之最」跳转时重置为全部行程。
 
 ## 地图
 

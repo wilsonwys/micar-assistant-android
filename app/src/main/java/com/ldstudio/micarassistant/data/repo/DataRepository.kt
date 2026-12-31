@@ -130,11 +130,12 @@ class DataRepository(
     private fun parseTrackRow(row: RawRecordEntity): Pair<String, List<TrackPoint>>? {
         val obj = parseObj(row.rawJson) ?: return null
         val tripId = obj.str("tripId") ?: row.bizKey
-        return tripId to DataParsers.parseSlimTrack(obj)
+        // 足迹页需要在完整轨迹上先算速度再抽稀（否则长行程段间隔超过 60s 会失效回退单色）
+        return tripId to DataParsers.parseTrackPoints(obj)
     }
 
-    /** 全部轨迹的抽稀版本（仅足迹页与轨迹预热需要，列表页不依赖） */
-    suspend fun loadSlimTracks(limit: Int = 2000): Map<String, List<TrackPoint>> {
+    /** 全部完整轨迹点（仅足迹页与轨迹预热需要，列表页不依赖） */
+    suspend fun loadTracks(limit: Int = 2000): Map<String, List<TrackPoint>> {
         val map = LinkedHashMap<String, List<TrackPoint>>()
         for (row in rawDao.bySource(Sources.TRIP_TRACK, limit)) {
             val (tripId, pts) = parseTrackRow(row) ?: continue
@@ -144,7 +145,7 @@ class DataRepository(
     }
 
     /** 同步/导入后只重解析 updated_at 发生变化的轨迹 */
-    suspend fun loadSlimTracksSince(sinceMs: Long, limit: Int = 2000): Map<String, List<TrackPoint>> {
+    suspend fun loadTracksSince(sinceMs: Long, limit: Int = 2000): Map<String, List<TrackPoint>> {
         val map = LinkedHashMap<String, List<TrackPoint>>()
         for (row in rawDao.bySourceUpdatedSince(Sources.TRIP_TRACK, sinceMs, limit)) {
             val (tripId, pts) = parseTrackRow(row) ?: continue
@@ -215,7 +216,7 @@ class DataRepository(
         return ParkingPosition(lat = lat, lng = lng, address = "", time = status.gpsTime)
     }
 
-    /** 行程页首屏只加载详情；轨迹由足迹页按需加载（loadSlimTracks） */
+    /** 行程页首屏只加载详情；轨迹由足迹页按需加载（loadTracks） */
     suspend fun loadTripsData(): TripsData = TripsData(details = loadDetails(2000))
 
     suspend fun loadTripDetail(tripId: String): TripDetailData {
