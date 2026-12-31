@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.9.1",
-            commit = "PENDING",
+            commit = "936345c",
             date = "2026-12-31",
             changes = listOf(
                 "修复「近30天能耗」数值错误：改用与官方一致的平均 / 最佳电耗",
