@@ -25,6 +25,17 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.9.1",
+            commit = "PENDING",
+            date = "2026-12-31",
+            changes = listOf(
+                "修复「近30天能耗」数值错误：改用与官方一致的平均 / 最佳电耗",
+                "近30天能耗圆环改为展示超越车友百分比与省份文案（如「超越安徽车友」）",
+                "修复「动态续航」显示为 CLTC 的问题，改为读取车辆实时动态续航",
+                "「续航(WLTC)」卡片更名为「续航(动态)」"
+            )
+        ),
+        ChangelogEntry(
             version = "1.9.0",
             commit = "bf77be6",
             date = "2026-12-31",

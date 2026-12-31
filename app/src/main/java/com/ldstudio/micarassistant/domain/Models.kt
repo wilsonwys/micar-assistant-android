@@ -11,6 +11,7 @@ data class VehicleInfo(
 
 data class StatusInfo(
     val batteryLevel: Double? = null,
+    /** 可行驶续航：优先动态续航（4.4.3），缺失时回退 CLTC（4.4.18） */
     val remainingRange: Double? = null,
     val totalMileage: Double? = null,
     val speed: Double? = null,
@@ -26,8 +27,10 @@ data class StatusInfo(
     val trunk: Int? = null,
     val chargePort: Int? = null,
     val sentry: Int? = null,
+    /** 动态续航（4.4.3，按近期能耗估算） */
+    val dynamicRange: Double? = null,
+    /** CLTC 续航（4.4.18） */
     val cltcRange: Double? = null,
-    val wltcRange: Double? = null,
     val rearDefrost: Int? = null,
     val scheduledCharge: Int? = null,
     val scheduledStart: String? = null,
@@ -216,8 +219,6 @@ data class DashboardData(
     val parkingPosition: ParkingPosition? = null,
     /** 最近一条行程详情里的驾驶评分平均分（0-100） */
     val lastTripScore: Double? = null,
-    /** 近 30 天能耗汇总（由本地行程详情聚合） */
-    val recentEnergy: RecentEnergy30 = RecentEnergy30(),
     val mileage: MileageData = MileageData(),
     val counts: List<Pair<String, Int>> = emptyList(),
     val cursor: com.ldstudio.micarassistant.data.sync.SyncCursor = com.ldstudio.micarassistant.data.sync.SyncCursor()
@@ -230,6 +231,8 @@ data class DataPageSummary(
     val bestEnergyConsumption: Double? = null,
     val energyTitle: String = "",
     val energyRank: String = "",
+    /** 排名所在省份（data_page.energyStat.province），用于「超越xx车友」 */
+    val energyProvince: String = "",
     val adMileagePercent: String = "",
     val adMileage: Double? = null
 )

@@ -36,13 +36,14 @@ import com.ldstudio.micarassistant.domain.CardCatalog
 import com.ldstudio.micarassistant.domain.CardHeight
 import com.ldstudio.micarassistant.domain.CardWidth
 import com.ldstudio.micarassistant.domain.DashboardData
+import com.ldstudio.micarassistant.domain.DataPageSummary
 import com.ldstudio.micarassistant.domain.DashboardInsights
 import com.ldstudio.micarassistant.domain.EfficiencyData
 import com.ldstudio.micarassistant.domain.ExtremeItem
 import com.ldstudio.micarassistant.domain.ExtremeResult
 import com.ldstudio.micarassistant.domain.MonthStats
 import com.ldstudio.micarassistant.domain.PrivacyMask
-import com.ldstudio.micarassistant.domain.RecentEnergy30
+import com.ldstudio.micarassistant.domain.EnergyShare
 import com.ldstudio.micarassistant.domain.StatusCalculator
 import com.ldstudio.micarassistant.domain.StatusInfo
 import com.ldstudio.micarassistant.domain.TrackPoint
@@ -122,7 +123,7 @@ fun LayoutCardContent(
                 label = title,
                 value = d?.status?.remainingRange?.let { fmtNum(it, 0) } ?: "—",
                 unit = "km",
-                sub = "预估可行驶里程",
+                sub = "按近期能耗估算",
                 modifier = modifier.fillMaxWidth(),
                 dataAccent = true,
                 showSub = showSub,
@@ -213,11 +214,11 @@ fun LayoutCardContent(
         }
         // ---------- 总览：近30天能耗 ----------
         "dash.energy30" -> {
-            val d = env.state.dashboard
-            if (d == null || d.recentEnergy.tripCount == 0) {
+            val sum = env.state.dashboard?.summary
+            if (sum == null || (sum.avgEnergyConsumption == null && sum.bestEnergyConsumption == null)) {
                 WidePlaceholder("暂无近30天能耗数据", modifier)
             } else {
-                DashEnergy30(d.recentEnergy, modifier)
+                DashEnergy30(sum, modifier)
             }
         }
         // ---------- 总览：行车速览 ----------
@@ -651,16 +652,14 @@ private fun RatioLabel(label: String, ratio: Double?) {
 
 /**
  * 近30天能耗：参考小米汽车「近30天能耗」卡片。
- * 左侧为平均电耗与最佳电耗，右侧为近 30 天平均相对累计平均的对比环（本地无车友数据，改用个人累计均值对比）。
+ * 数据直接取自 data_page 的 energyStat（官方 App 同源）：平均 / 最佳电耗、排名百分比与省份。
+ * 左侧展示平均与最佳电耗，右侧圆环展示「超越xx车友」的百分比（绿色弧长即百分比）。
  */
 @Composable
-private fun DashEnergy30(data: RecentEnergy30, modifier: Modifier = Modifier) {
+private fun DashEnergy30(sum: DataPageSummary, modifier: Modifier = Modifier) {
     val c = LocalMicarColors.current
-    val diff = data.diffVsOverallPct
-    val better = diff == null || diff >= 0.0
-    val ringColor = if (better) c.ok else c.warn
-    // 圆环表示与累计平均的接近程度：差距越大环越短，接近持平则接近整环
-    val ratio = if (diff == null) 0f else (1.0 - kotlin.math.abs(diff) / 100.0).coerceIn(0.0, 1.0).toFloat()
+    val percent = EnergyShare.percent(sum.energyRank)
+    val ratio = (percent ?: 0) / 100f
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
@@ -669,8 +668,8 @@ private fun DashEnergy30(data: RecentEnergy30, modifier: Modifier = Modifier) {
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            EnergyValue("平均电耗", data.avgKwhPer100, "kWh/100km")
-            EnergyValue("最佳电耗", data.bestKwhPer100, "kWh/100km")
+            EnergyValue("平均电耗", sum.avgEnergyConsumption, "kWh/100km")
+            EnergyValue("最佳电耗", sum.bestEnergyConsumption, "kWh/100km")
         }
         Spacer(Modifier.width(12.dp))
         Box(modifier = Modifier.size(92.dp), contentAlignment = Alignment.Center) {
@@ -685,9 +684,10 @@ private fun DashEnergy30(data: RecentEnergy30, modifier: Modifier = Modifier) {
                         style = Stroke(width = stroke, cap = StrokeCap.Round)
                     )
                     if (ratio > 0f) {
+                        // 与官方一致：从底部/左侧顺时针绘制，绿色弧长代表超越百分比
                         drawArc(
-                            color = ringColor,
-                            startAngle = -90f,
+                            color = c.ok,
+                            startAngle = 90f,
                             sweepAngle = 360f * ratio,
                             useCenter = false,
                             style = Stroke(width = stroke, cap = StrokeCap.Round)
@@ -697,22 +697,14 @@ private fun DashEnergy30(data: RecentEnergy30, modifier: Modifier = Modifier) {
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = when {
-                        diff == null -> "—"
-                        else -> "${fmtNum(kotlin.math.abs(diff), 0)}%"
-                    },
+                    text = percent?.let { "$it%" } ?: "—",
                     style = MaterialTheme.typography.headlineSmall,
                     color = c.text,
                     maxLines = 1
                 )
                 Spacer(Modifier.height(1.dp))
                 Text(
-                    text = when {
-                        diff == null -> "较累计"
-                        diff > 0.5 -> "低于累计"
-                        diff < -0.5 -> "高于累计"
-                        else -> "与累计持平"
-                    },
+                    text = EnergyShare.subtitle(sum.energyProvince),
                     style = MaterialTheme.typography.labelSmall,
                     color = c.muted,
                     maxLines = 1
@@ -804,7 +796,7 @@ private fun statusSpec(key: String, st: StatusInfo?): StatusSpec {
     }
     return when (key) {
         "status.cltc_range" -> StatusSpec(fmtNum(st.cltcRange, 0), "km", InfoTone.Data)
-        "status.wltc_range" -> StatusSpec(fmtNum(st.wltcRange, 0), "km", InfoTone.Data)
+        "status.wltc_range" -> StatusSpec(fmtNum(st.dynamicRange, 0), "km", InfoTone.Data)
         "status.charge_port" -> StatusSpec(StatusCalculator.openCloseText(st.chargePort), tone = closedTone(st.chargePort))
         "status.speed" -> StatusSpec(fmtNum(st.speed, 0), "km/h", InfoTone.Data)
         "status.gear" -> StatusSpec(st.gearText)

@@ -93,7 +93,7 @@ fun StatusScreen(state: AppUiState, vm: MainViewModel) {
             cells = listOf(
                 StatusCell("剩余电量", fmtNum(st.batteryLevel, 0), "%", InfoTone.Data),
                 StatusCell("续航(CLTC)", fmtNum(st.cltcRange, 0), "km", InfoTone.Data),
-                StatusCell("续航(WLTC)", fmtNum(st.wltcRange, 0), "km", InfoTone.Data),
+                StatusCell("动态续航", fmtNum(st.dynamicRange, 0), "km", InfoTone.Data),
                 StatusCell("充电口", StatusCalculator.openCloseText(st.chargePort), tone = closedTone(st.chargePort)),
                 StatusCell("累计里程", fmtNum(st.totalMileage, 0), "km", InfoTone.Data),
                 StatusCell("当前车速", fmtNum(st.speed, 0), "km/h", InfoTone.Data),

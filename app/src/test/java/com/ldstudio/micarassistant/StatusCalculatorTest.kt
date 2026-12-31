@@ -90,8 +90,9 @@ class StatusCalculatorTest {
         assertTrue(s.hasData)
         assertEquals(65.0, s.batteryLevel!!, 0.01)
         assertEquals(498.0, s.cltcRange!!, 0.01)
-        assertEquals(365.0, s.wltcRange!!, 0.01)
-        assertEquals(498.0, s.remainingRange!!, 0.01)
+        assertEquals(365.0, s.dynamicRange!!, 0.01)
+        // 动态续航优先，CLTC 仅作兜底
+        assertEquals(365.0, s.remainingRange!!, 0.01)
         assertEquals("已锁车", StatusCalculator.lockText(s.lock))
         assertEquals("P档", s.gearText)
         assertEquals("已关闭", StatusCalculator.openCloseText(s.frunk))
@@ -109,6 +110,19 @@ class StatusCalculatorTest {
         assertEquals("已关闭", StatusCalculator.onOff(s.remoteStart))
         // 10 位秒级时间戳统一转毫秒
         assertEquals(1_780_521_078_000L, s.lastRemoteStart)
+    }
+
+    @Test
+    fun dynamicRangeFallsBackToCltcWhenMissing() {
+        val raw = buildJsonObject {
+            put("iids", buildJsonArray {
+                add(iid("4.4.18", 484))
+            })
+        }
+        val s = StatusCalculator.parse(raw)
+        assertEquals(484.0, s.cltcRange!!, 0.01)
+        assertNull(s.dynamicRange)
+        assertEquals(484.0, s.remainingRange!!, 0.01)
     }
 
     @Test

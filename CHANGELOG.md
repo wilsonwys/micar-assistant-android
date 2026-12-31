@@ -2,6 +2,14 @@
 
 本项目版本记录与 App 内「关于 → 更新日志」保持一致，最新版本位于最上方。
 
+## 1.9.1
+
+- 修复「近30天能耗」卡片数值错误：不再由本地行程详情自行聚合（此前把 `tripEnergyConsumption` 字段当 kWh 直接相加，导致平均电耗出现 723.8、圆环出现 3131%），改为直接读取 `data_page.energyStat`——平均电耗 `avyEnergyConsumption`（22.4）、最佳电耗 `bestEnergyConsumption`（12.9），与小米汽车 App 同源。
+- 「近30天能耗」圆环改为官方口径：圆环数值取 `energyStat.rank` 作为「超越车友百分比」（如 33%），绿色弧长即该百分比，下方文案为「超越{province}车友」（如「超越安徽车友」，无省份时回退「超越同城车友」）；`DataPageSummary` 新增 `energyProvince` 解析 `energyStat.province`。
+- 新增 `EnergyShare`（百分比解析与省份文案构造）替换原 `RecentEnergyCalculator`，同时移除 `DataRepository.loadDashboard` 中读取近 30 天行程详情的开销；`DashboardData.recentEnergy` 移除。
+- 修复「动态续航」一直显示 CLTC 的问题：实测 `4.4.3` 才是动态续航（68% 电量时 381 km、63% 时 355 km，与车机一致），`4.4.18` 为 CLTC（63% 时 484 km）。`StatusInfo` 新增 `dynamicRange`（`4.4.3`），`remainingRange` 改为优先动态续航、缺失时回退 CLTC；「动态续航」卡片副标题改为「按近期能耗估算」。
+- 卡片 `status.wltc_range` 更名「续航(WLTC)」→「续航(动态)」（key 不变以兼容旧布局与备份），车况页对应项改为「动态续航」。
+
 ## 1.9.0
 
 - 底部导航改为参考小米汽车 App 的贴底通栏样式：全宽、顶部 1dp 细分割线、高度 56dp，去除悬浮胶囊与投影；选中项仅将图标与文字提亮为强调蓝并加半粗，不再使用胶囊底色。

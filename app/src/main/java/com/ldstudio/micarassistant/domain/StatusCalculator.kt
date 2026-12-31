@@ -40,10 +40,10 @@ object StatusCalculator {
 
         return StatusInfo(
             batteryLevel = numOrNull("4.4.1"),
-            // 优先 CLTC 续航(4.4.18)，旧字段 4.4.3 作为 WLTC/兜底
-            remainingRange = numOrNull("4.4.18") ?: numOrNull("4.4.3"),
+            // 4.4.3 为动态续航（按近期能耗估算），4.4.18 为 CLTC；可行驶续航优先动态值
+            remainingRange = numOrNull("4.4.3") ?: numOrNull("4.4.18"),
+            dynamicRange = numOrNull("4.4.3"),
             cltcRange = numOrNull("4.4.18"),
-            wltcRange = numOrNull("4.4.3"),
             totalMileage = numOrNull("13.2.1"),
             speed = numOrNull("13.3.1"),
             gear = intOrNull("13.6.1"),
