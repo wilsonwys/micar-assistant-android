@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.9.4",
-            commit = "PENDING",
+            commit = "32cc221",
             date = "2026-12-31",
             changes = listOf(
                 "行程筛选支持自定义距离阈值：拖动滑块选择 5–500km，可切换长途 ≥ 或短途 <",
