@@ -63,7 +63,7 @@ fun StatusScreen(state: AppUiState, vm: MainViewModel) {
             1 -> InfoTone.Warn
             else -> InfoTone.Normal
         }
-        // 状态配色统一：正常/关闭/锁车=绿色，打开/解锁/开启=橙色，恰好与 Data 数值色区分
+        // 状态配色收敛：正常/关闭/锁车=绿色，打开/解锁/开启=琥珀色，数值统一主文字色
         fun closedTone(v: Int?): InfoTone = when (v) {
             1 -> InfoTone.Warn
             0, 2 -> InfoTone.Ok
@@ -84,7 +84,7 @@ fun StatusScreen(state: AppUiState, vm: MainViewModel) {
             0 -> InfoTone.Ok
             else -> InfoTone.Warn
         }
-        fun tireTone(v: Int?): InfoTone = if (StatusCalculator.tireWarn(v)) InfoTone.Warn else InfoTone.Data
+        fun tireTone(v: Int?): InfoTone = if (StatusCalculator.tireWarn(v)) InfoTone.Warn else InfoTone.Ok
 
         // 卡片顺序：电量续航与充电（最高频）→ 门舱与锁闭 → 空调与座舱 → 胎压 → 远程与定时（低频）
         StatusGroup(
@@ -150,7 +150,7 @@ fun StatusScreen(state: AppUiState, vm: MainViewModel) {
             )
         )
 
-        NoteText("绿色=已锁车/关闭，橙色=已解锁/打开或实时数据")
+        NoteText("绿色=正常/已锁/关闭，琥珀色=开启/打开或需留意")
         Spacer(Modifier.height(4.dp))
         NoteText("标题前绿点表示实时状态卡片，按「设置 → 实时状态」的周期自动刷新。")
         Spacer(Modifier.height(4.dp))

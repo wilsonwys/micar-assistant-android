@@ -24,8 +24,8 @@ android {
         applicationId = "com.ldstudio.micarassistant"
         minSdk = 26
         targetSdk = 36
-        versionCode = 72
-        versionName = "1.4.2"
+        versionCode = 73
+        versionName = "1.5.0"
         vectorDrawables { useSupportLibrary = true }
     }
 

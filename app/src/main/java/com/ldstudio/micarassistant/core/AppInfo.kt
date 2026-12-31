@@ -25,6 +25,17 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.5.0",
+            commit = "PENDING",
+            date = "2026-12-31",
+            changes = listOf(
+                "悬浮通知适配：通知开启且悬浮渠道保持高重要级别时发送悬浮通知，否则自动降级为普通通知渠道；设置页新增悬浮通知权限状态与申请入口",
+                "优化小卡片样式：颜色收敛为中性主文字色 + 绿（正常）/琥珀（提醒）/红（异常）三种语义色，数值不再统一使用橙色强调",
+                "小卡片主状态数值统一放大为 20sp，标题保持 12sp、说明与单位保持 11.5sp；压缩内边距保持默认卡片高度不变",
+                "状态页胎压正常改为绿色语义并更新颜色说明文案"
+            )
+        ),
+        ChangelogEntry(
             version = "1.4.2",
             commit = "5db992b",
             date = "2026-12-31",

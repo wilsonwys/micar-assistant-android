@@ -628,7 +628,7 @@ private fun statusSpec(key: String, st: StatusInfo?): StatusSpec {
         0 -> InfoTone.Ok
         else -> InfoTone.Warn
     }
-    fun tireTone(v: Int?): InfoTone = if (StatusCalculator.tireWarn(v)) InfoTone.Warn else InfoTone.Data
+    fun tireTone(v: Int?): InfoTone = if (StatusCalculator.tireWarn(v)) InfoTone.Warn else InfoTone.Ok
     val lockTone = when (st.lock) {
         2 -> InfoTone.Ok
         1 -> InfoTone.Warn

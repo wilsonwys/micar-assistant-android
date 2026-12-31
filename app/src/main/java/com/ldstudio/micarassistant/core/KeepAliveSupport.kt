@@ -54,6 +54,21 @@ object KeepAliveSupport {
             .onFailure { Diag.log("NOTIFY", "打开通知设置失败: ${it.message}") }
     }
 
+    /** 打开异常提醒（悬浮）渠道通知设置，便于用户开启系统「悬浮通知」开关 */
+    fun openHeadsUpSettings(context: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val intent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                .putExtra(Settings.EXTRA_CHANNEL_ID, VehicleNotifications.CHANNEL_ALERTS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { context.startActivity(intent) }
+                .recoverCatching { openNotificationSettings(context) }
+                .onFailure { Diag.log("NOTIFY", "打开悬浮通知设置失败: ${it.message}") }
+        } else {
+            openNotificationSettings(context)
+        }
+    }
+
     /** 尝试打开厂商自启动管理页（小米优先），没有匹配入口时退回应用详情页 */
     fun openAutoStartSettings(context: Context) {
         val candidates = listOf(

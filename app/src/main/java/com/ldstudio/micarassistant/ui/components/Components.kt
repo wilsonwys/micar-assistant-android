@@ -188,7 +188,7 @@ fun KpiCard(
                 Text(
                     text = value,
                     style = MaterialTheme.typography.headlineSmall,
-                    color = if (dataAccent) c.data else c.text,
+                    color = c.text,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
@@ -199,7 +199,7 @@ fun KpiCard(
                     Spacer(Modifier.width(3.dp))
                     Text(
                         text = unit,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.labelSmall,
                         color = c.muted,
                         maxLines = 1,
                         modifier = Modifier.alignByBaseline()
@@ -237,7 +237,7 @@ data class KpiItem(
     val value: String,
     val sub: String = "",
     val unit: String = "",
-    /** 统一规则：核心量化指标用强调色 c.data；状态/非量化信息用中性色 c.text */
+    /** 保留字段以兼容调用方；数值统一使用主文字色，减少颜色数量 */
     val dataAccent: Boolean = true
 )
 
@@ -303,9 +303,9 @@ fun InfoCard(
     live: Boolean = false
 ) {
     val c = LocalMicarColors.current
+    // 颜色收敛为中性 + 三种语义状态：数值统一主文字色，仅正常/提醒/异常着色
     val valueColor = when (tone) {
-        InfoTone.Normal -> c.text
-        InfoTone.Data -> c.data
+        InfoTone.Normal, InfoTone.Data -> c.text
         InfoTone.Ok -> c.ok
         InfoTone.Warn -> c.warn
         InfoTone.Danger -> c.danger
@@ -315,7 +315,7 @@ fun InfoCard(
             .clip(PanelShape)
             .background(c.surface2)
             .heightIn(min = 58.dp)
-            .padding(horizontal = 10.dp, vertical = 9.dp),
+            .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalArrangement = Arrangement.Top
     ) {
         // 与 KpiCard 保持一致的标题字号与行间距（2 行 / 3 行卡片视觉节奏统一）
@@ -341,24 +341,26 @@ fun InfoCard(
                 modifier = Modifier.weight(1f, fill = false)
             )
         }
-        Spacer(Modifier.height(4.dp))
-        Row(verticalAlignment = Alignment.Bottom) {
+        Spacer(Modifier.height(3.dp))
+        Row(modifier = Modifier.fillMaxWidth()) {
             Text(
                 text = value.ifBlank { "—" },
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.headlineSmall,
                 color = valueColor,
                 maxLines = maxLines,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
+                modifier = Modifier
+                    .alignByBaseline()
+                    .weight(1f, fill = false)
             )
             if (unit.isNotBlank() && value.isNotBlank() && value != "—") {
-                Spacer(Modifier.width(2.dp))
+                Spacer(Modifier.width(3.dp))
                 Text(
                     text = unit,
                     style = MaterialTheme.typography.labelSmall,
                     color = c.muted,
                     maxLines = 1,
-                    modifier = Modifier.padding(bottom = 2.dp)
+                    modifier = Modifier.alignByBaseline()
                 )
             }
         }

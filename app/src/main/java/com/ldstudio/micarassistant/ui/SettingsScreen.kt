@@ -80,6 +80,7 @@ import com.ldstudio.micarassistant.core.KeepAliveSupport
 import com.ldstudio.micarassistant.core.Sources
 import com.ldstudio.micarassistant.core.SyncPhases
 import com.ldstudio.micarassistant.core.TimeUtil
+import com.ldstudio.micarassistant.core.VehicleNotifications
 import com.ldstudio.micarassistant.domain.AlertCategory
 import com.ldstudio.micarassistant.domain.RealtimePolicy
 import com.ldstudio.micarassistant.ui.components.EmptyBox
@@ -178,16 +179,24 @@ fun SettingsScreen(
     var customRealtimeInput by remember(settings.realtimeIntervalSeconds) { mutableStateOf(settings.realtimeIntervalSeconds.toString()) }
     var notifGranted by remember { mutableStateOf(KeepAliveSupport.notificationsGranted(context)) }
     var batteryIgnored by remember { mutableStateOf(KeepAliveSupport.isIgnoringBatteryOptimizations(context)) }
+    var headsUpGranted by remember { mutableStateOf(VehicleNotifications.headsUpAllowed(context)) }
+    var pendingHeadsUp by remember { mutableStateOf(false) }
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) {
         notifGranted = KeepAliveSupport.notificationsGranted(context)
+        headsUpGranted = VehicleNotifications.headsUpAllowed(context)
+        if (pendingHeadsUp) {
+            pendingHeadsUp = false
+            if (notifGranted) KeepAliveSupport.openHeadsUpSettings(context)
+        }
     }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 notifGranted = KeepAliveSupport.notificationsGranted(context)
+                headsUpGranted = VehicleNotifications.headsUpAllowed(context)
                 batteryIgnored = KeepAliveSupport.isIgnoringBatteryOptimizations(context)
             }
         }
@@ -202,6 +211,19 @@ fun SettingsScreen(
             notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
             KeepAliveSupport.openNotificationSettings(context)
+        }
+    }
+    fun requestHeadsUpAccess() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingHeadsUp = true
+            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else if (!notifGranted) {
+            KeepAliveSupport.openNotificationSettings(context)
+        } else {
+            KeepAliveSupport.openHeadsUpSettings(context)
         }
     }
     var showExportPassword by remember { mutableStateOf(false) }
@@ -619,6 +641,27 @@ fun SettingsScreen(
                 )
             }
             Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("悬浮通知权限", style = MaterialTheme.typography.titleMedium, color = c.text)
+                    NoteText(
+                        when {
+                            !notifGranted -> "未授予通知权限，无法发送提醒"
+                            headsUpGranted -> "已开启，异常提醒将以悬浮通知弹出"
+                            else -> "未开启，异常提醒将以普通通知显示"
+                        }
+                    )
+                }
+                SecondaryButton(
+                    text = if (headsUpGranted) "悬浮通知设置" else "申请悬浮通知",
+                    onClick = { requestHeadsUpAccess() }
+                )
+            }
+            Spacer(Modifier.height(8.dp))
             SettingsSwitchRow(
                 title = "异常通知总开关",
                 desc = "未锁车、门舱/车窗未关、胎压异常时发送通知",
@@ -678,7 +721,8 @@ fun SettingsScreen(
             InfoGrid(
                 listOf(
                     InfoItem("电池优化", if (batteryIgnored) "已忽略" else "未忽略"),
-                    InfoItem("通知权限", if (notifGranted) "已授予" else "未授予")
+                    InfoItem("通知权限", if (notifGranted) "已授予" else "未授予"),
+                    InfoItem("悬浮通知", if (headsUpGranted) "已开启" else "未开启")
                 )
             )
             Spacer(Modifier.height(8.dp))
