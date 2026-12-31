@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.5.0",
-            commit = "PENDING",
+            commit = "36f3971",
             date = "2026-12-31",
             changes = listOf(
                 "悬浮通知适配：通知开启且悬浮渠道保持高重要级别时发送悬浮通知，否则自动降级为普通通知渠道；设置页新增悬浮通知权限状态与申请入口",
