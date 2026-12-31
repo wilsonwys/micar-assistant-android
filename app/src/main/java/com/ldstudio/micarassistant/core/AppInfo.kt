@@ -25,6 +25,15 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.6.1",
+            commit = "PENDING",
+            date = "2026-12-31",
+            changes = listOf(
+                "优化卡片时间显示：当年时间省略年份与秒（MM-dd HH:mm），跨年保留年份；长文本单行数值自动缩小字号（13–20sp）完整显示，不再截断日期时间",
+                "调整小卡片垂直对齐：2 行 / 3 行卡片内容改为垂直居中，消除文字与卡片底部距离过大的不协调感，卡片默认尺寸保持不变"
+            )
+        ),
+        ChangelogEntry(
             version = "1.6.0",
             commit = "b17e5e9",
             date = "2026-12-31",

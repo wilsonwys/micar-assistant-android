@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -154,7 +155,7 @@ fun KpiCard(
                 horizontal = if (compact) 10.dp else 12.dp,
                 vertical = if (compact) 9.dp else 12.dp
             ),
-        verticalArrangement = Arrangement.Top
+        verticalArrangement = Arrangement.Center
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -316,7 +317,7 @@ fun InfoCard(
             .background(c.surface2)
             .heightIn(min = 58.dp)
             .padding(horizontal = 10.dp, vertical = 7.dp),
-        verticalArrangement = Arrangement.Top
+        verticalArrangement = Arrangement.Center
     ) {
         // 与 KpiCard 保持一致的标题字号与行间距（2 行 / 3 行卡片视觉节奏统一）
         Row(
@@ -348,6 +349,12 @@ fun InfoCard(
                 style = MaterialTheme.typography.headlineSmall,
                 color = valueColor,
                 maxLines = maxLines,
+                // 单行长文本（如跨年日期时间）自动缩小字号以完整显示，短文本保持 20sp
+                autoSize = if (maxLines == 1) {
+                    TextAutoSize.StepBased(minFontSize = 13.sp, maxFontSize = 20.sp, stepSize = 1.sp)
+                } else {
+                    null
+                },
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .alignByBaseline()

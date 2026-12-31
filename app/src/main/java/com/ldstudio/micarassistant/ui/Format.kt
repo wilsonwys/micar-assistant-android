@@ -27,13 +27,16 @@ fun fmtChargeDuration(sec: Double): String {
     return if (sec >= 3600) fmtNum(sec / 3600.0, 1) + " 小时" else fmtNum(sec / 60.0, 0) + " 分钟"
 }
 
-/** 卡片内紧凑时间：MM-dd HH:mm（省略年份与秒，避免半宽卡片折行/截断） */
-fun fmtShortDateTime(value: String?): String {
-    val full = TimeUtil.formatDateTime(value)
-    return if (full.length >= 16) full.substring(5, 16) else full
-}
+/**
+ * 卡片内紧凑时间：当年省略年份与秒（MM-dd HH:mm），跨年保留年份（yyyy-MM-dd HH:mm）。
+ * 避免半宽卡片里 "yyyy-MM-dd HH:mm" 被截断；跨年文本由卡片自动缩放字号保证完整显示。
+ */
+fun fmtShortDateTime(value: String?): String = compactCardTime(TimeUtil.formatDateTime(value))
 
-fun fmtShortDateTime(ms: Long?): String {
-    val full = TimeUtil.formatDateTime(ms)
-    return if (full.length >= 16) full.substring(5, 16) else full
+fun fmtShortDateTime(ms: Long?): String = compactCardTime(TimeUtil.formatDateTime(ms))
+
+private fun compactCardTime(full: String): String {
+    if (full.length < 16) return full
+    val year = full.substring(0, 4)
+    return if (year == TimeUtil.todayCst().take(4)) full.substring(5, 16) else full.substring(0, 16)
 }

@@ -327,7 +327,7 @@ fun SettingsScreen(
             Spacer(Modifier.height(8.dp))
             InfoGrid(
                 listOf(
-                    InfoItem("最后同步", TimeUtil.formatSync(state.syncState.lastOk ?: dashboard?.cursor?.lastOk)),
+                    InfoItem("最后同步", fmtShortDateTime(state.syncState.lastOk ?: dashboard?.cursor?.lastOk)),
                     InfoItem("当前阶段", SyncPhases.label(state.syncState.phase.ifBlank { dashboard?.cursor?.phase })),
                     InfoItem("原始记录", "${dashboard?.counts?.sumOf { it.second } ?: 0} 条")
                 )
@@ -598,7 +598,7 @@ fun SettingsScreen(
                 listOf(
                     InfoItem(
                         "最近刷新",
-                        TimeUtil.formatDateTime(state.realtime.lastSuccessAt ?: state.status?.timestamp)
+                        fmtShortDateTime(state.realtime.lastSuccessAt ?: state.status?.timestamp)
                     ),
                     InfoItem(
                         "轮询状态",
