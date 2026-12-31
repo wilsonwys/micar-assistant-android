@@ -14,6 +14,7 @@ import com.ldstudio.micarassistant.core.BackupArchive
 import com.ldstudio.micarassistant.core.BackupFormatException
 import com.ldstudio.micarassistant.core.BackupPasswordRequiredException
 import com.ldstudio.micarassistant.core.BackupWrongPasswordException
+import com.ldstudio.micarassistant.data.settings.BackupSanitizer
 import com.ldstudio.micarassistant.core.Constants
 import com.ldstudio.micarassistant.core.CrashStore
 import com.ldstudio.micarassistant.core.DebugArchive
@@ -926,23 +927,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // 导入导出
-    /** 导出备份为 zip：password 非空时 AES-256 加密，留空仅普通压缩（内含与网页版兼容的 JSON） */
-    fun exportTo(uri: Uri, password: String? = null) {
+    /**
+     * 导出备份为 zip：password 非空时 AES-256 加密，留空仅普通压缩（内含与网页版兼容的 JSON）。
+     * sanitized=true 时导出脱敏分析备份（隐藏车牌、VIN、地址、坐标等，不能导入恢复）。
+     */
+    fun exportTo(uri: Uri, password: String? = null, sanitized: Boolean = false) {
         val encrypt = !password.isNullOrBlank()
-        _state.update { it.copy(busyMessage = if (encrypt) "正在加密导出备份…" else "正在压缩导出备份…") }
+        _state.update {
+            it.copy(
+                busyMessage = when {
+                    sanitized -> "正在生成脱敏分析备份…"
+                    encrypt -> "正在加密导出备份…"
+                    else -> "正在压缩导出备份…"
+                }
+            )
+        }
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
                 val app = getApplication<Application>()
-                val text = repo.exportJson(settingsRepo.exportBackupJson())
+                val raw = repo.exportJson(settingsRepo.exportBackupJson())
+                val text = if (sanitized) BackupSanitizer.sanitizeJson(raw) else raw
                 val bytes = BackupArchive.pack(text, password)
                 app.contentResolver.openOutputStream(uri)?.use { out ->
                     out.write(bytes)
                     out.flush()
                 } ?: throw IllegalStateException("无法写入目标文件")
-                Diag.log("BACKUP", "export zip bytes=${bytes.size} encrypted=$encrypt")
+                Diag.log("BACKUP", "export zip bytes=${bytes.size} encrypted=$encrypt sanitized=$sanitized")
             }.onSuccess {
                 _state.update { it.copy(busyMessage = null) }
-                toast(if (encrypt) "加密备份已导出（请妥善保存解压密码）" else "备份已导出")
+                toast(
+                    when {
+                        sanitized -> "脱敏分析备份已导出（仅供分析，不能导入恢复）"
+                        encrypt -> "加密备份已导出（请妥善保存解压密码）"
+                        else -> "备份已导出"
+                    }
+                )
             }.onFailure { e ->
                 _state.update { it.copy(busyMessage = null) }
                 Diag.error("BACKUP", "导出备份失败", e)
@@ -968,6 +987,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val bytes = app.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                     ?: throw IllegalStateException("无法读取文件")
                 val text = BackupArchive.unpack(bytes, password)
+                if (BackupSanitizer.isSanitized(text)) {
+                    throw BackupFormatException("这是脱敏分析备份，不能导入恢复，请使用未脱敏的完整备份")
+                }
                 val res = repo.importJson(text)
                 val settingsRestored = settingsRepo.importBackupJson(text)
                 Triple(res, settingsRestored, settingsRepo.current())

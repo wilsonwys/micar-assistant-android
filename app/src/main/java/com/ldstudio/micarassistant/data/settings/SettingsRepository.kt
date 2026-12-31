@@ -195,6 +195,7 @@ class SettingsRepository(private val context: Context) {
     /** 从备份 JSON 文本恢复本地设置；没有 settings 节点或解析失败时返回 false */
     suspend fun importBackupJson(text: String): Boolean {
         val root = runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: return false
+        if (BackupSanitizer.isSanitized(root)) return false
         val next = SettingsBackup.decode(root, current()) ?: return false
         context.micarDataStore.edit { p ->
             p[Keys.theme] = next.theme

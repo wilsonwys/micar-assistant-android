@@ -97,7 +97,7 @@ fun PrivacyAssuranceCard(
             AssuranceRow(
                 badge = "调试",
                 title = "调试信息导出前自动脱敏",
-                desc = "导出前脱敏 token、车牌、手机号、地址、坐标、VIN 等；日志仅留最近 ${Constants.DIAG_RETENTION_DAYS} 天。"
+                desc = "导出前脱敏 token、车牌、手机号、地址、坐标、VIN 等；备份导出可选脱敏分析版（不可导入恢复）；日志仅留最近 ${Constants.DIAG_RETENTION_DAYS} 天。"
             )
         }
         if (showDebugNote) {

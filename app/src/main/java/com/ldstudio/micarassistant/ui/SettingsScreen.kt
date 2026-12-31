@@ -228,7 +228,9 @@ fun SettingsScreen(
     }
     var showExportPassword by remember { mutableStateOf(false) }
     var exportPassword by remember { mutableStateOf("") }
+    var exportSanitized by remember { mutableStateOf(false) }
     var pendingExportPassword by remember { mutableStateOf<String?>(null) }
+    var pendingExportSanitized by remember { mutableStateOf(false) }
     var importPassword by remember { mutableStateOf("") }
     val saveQr = rememberSaveQrAction { vm.saveQrToGallery() }
     val startQr = rememberQrStartAction(vm)
@@ -237,8 +239,9 @@ fun SettingsScreen(
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip")
     ) { uri ->
-        if (uri != null) vm.exportTo(uri, pendingExportPassword)
+        if (uri != null) vm.exportTo(uri, pendingExportPassword, pendingExportSanitized)
         pendingExportPassword = null
+        pendingExportSanitized = false
     }
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -749,13 +752,14 @@ fun SettingsScreen(
         MicarCard(modifier = Modifier.fillMaxWidth()) {
             SectionTitle("备份与数据")
             Spacer(Modifier.height(8.dp))
-            NoteText("导出 zip（可选密码加密），含全部记录与本地设置（电价、实际电费、图标、布局等，不含登录凭据）；导入按记录去重合并并恢复设置。")
+            NoteText("导出 zip（可选密码加密），含全部记录与本地设置（电价、实际电费、图标、布局等，不含登录凭据）；导出时可选择是否脱敏（脱敏版仅供开发者分析，不能导入恢复）；导入按记录去重合并并恢复设置。")
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SecondaryButton(
                     text = "导出备份",
                     onClick = {
                         exportPassword = ""
+                        exportSanitized = false
                         showExportPassword = true
                     },
                     modifier = Modifier.weight(1f)
@@ -1143,6 +1147,23 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.text2
                     )
+                    SettingsSwitchRow(
+                        title = "脱敏导出",
+                        desc = if (exportSanitized) {
+                            "仅用于提供给开发者分析问题，不能导入恢复"
+                        } else {
+                            "关闭：导出可再次导入恢复的完整备份"
+                        },
+                        checked = exportSanitized,
+                        onCheckedChange = { exportSanitized = it }
+                    )
+                    if (exportSanitized) {
+                        NoteText(
+                            "脱敏内容：车牌保留省份与字母；VIN、车架标识、设备号、车辆与用户标识匿名化；" +
+                                "行程地址仅保留省市区；轨迹与起终点坐标平移为相对位置；停车位与实时定位隐藏；" +
+                                "高德 Key 隐藏。里程、时长、速度、能耗等分析字段保留。"
+                        )
+                    }
                     OutlinedTextField(
                         value = exportPassword,
                         onValueChange = { exportPassword = it },
@@ -1166,12 +1187,25 @@ fun SettingsScreen(
             confirmButton = {
                 TextButton(onClick = {
                     val pwd = exportPassword.takeIf { it.isNotBlank() }
+                    val masked = exportSanitized
                     showExportPassword = false
                     pendingExportPassword = pwd
+                    pendingExportSanitized = masked
                     exportPassword = ""
-                    val name = "micar-backup-" + TimeUtil.todayCst().replace("-", "") + ".zip"
+                    exportSanitized = false
+                    val date = TimeUtil.todayCst().replace("-", "")
+                    val name = if (masked) "micar-backup-masked-$date.zip" else "micar-backup-$date.zip"
                     exportLauncher.launch(name)
-                }) { Text(if (exportPassword.isNotBlank()) "加密导出" else "导出（不加密）", color = c.accent) }
+                }) {
+                    Text(
+                        when {
+                            exportSanitized -> "导出脱敏备份"
+                            exportPassword.isNotBlank() -> "加密导出"
+                            else -> "导出（不加密）"
+                        },
+                        color = c.accent
+                    )
+                }
             },
             dismissButton = {
                 TextButton(onClick = {

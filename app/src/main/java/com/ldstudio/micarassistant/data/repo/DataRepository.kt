@@ -13,6 +13,7 @@ import com.ldstudio.micarassistant.data.local.RawRecordEntity
 import com.ldstudio.micarassistant.data.local.SourceCount
 import com.ldstudio.micarassistant.data.local.VehicleEntity
 import com.ldstudio.micarassistant.data.remote.XiaomiClient
+import com.ldstudio.micarassistant.data.settings.BackupSanitizer
 import com.ldstudio.micarassistant.data.sync.SyncEngine
 import com.ldstudio.micarassistant.domain.ChargeRecord
 import com.ldstudio.micarassistant.domain.ChargingData
@@ -262,6 +263,9 @@ class DataRepository(
     suspend fun importJson(text: String): ImportResult {
         val root = runCatching { client.parseElement(text) }.getOrNull()
             ?: return ImportResult(message = "文件不是有效的 JSON")
+        if (root is JsonObject && BackupSanitizer.isSanitized(root)) {
+            return ImportResult(message = "这是脱敏分析备份，不能导入恢复，请使用未脱敏的完整备份")
+        }
         val records: List<JsonElement> = when (root) {
             is JsonObject -> root.arr("records")
             is JsonArray -> root.toList()
