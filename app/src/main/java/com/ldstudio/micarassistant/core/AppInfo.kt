@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.9.2",
-            commit = "PENDING",
+            commit = "1a17b28",
             date = "2026-12-31",
             changes = listOf(
                 "恢复「续航(WLTC)」卡片名称与数据",
