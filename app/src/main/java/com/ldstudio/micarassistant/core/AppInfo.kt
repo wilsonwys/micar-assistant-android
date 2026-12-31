@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.9.0",
-            commit = "PENDING",
+            commit = "bf77be6",
             date = "2026-12-31",
             changes = listOf(
                 "底部导航改为贴底通栏样式，选中项只高亮图标与文字，不再显示胶囊底色",
