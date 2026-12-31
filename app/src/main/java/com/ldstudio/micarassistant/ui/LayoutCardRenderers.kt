@@ -796,7 +796,7 @@ private fun statusSpec(key: String, st: StatusInfo?): StatusSpec {
     }
     return when (key) {
         "status.cltc_range" -> StatusSpec(fmtNum(st.cltcRange, 0), "km", InfoTone.Data)
-        "status.wltc_range" -> StatusSpec(fmtNum(st.dynamicRange, 0), "km", InfoTone.Data)
+        "status.wltc_range" -> StatusSpec(fmtNum(st.wltcRange, 0), "km", InfoTone.Data)
         "status.charge_port" -> StatusSpec(StatusCalculator.openCloseText(st.chargePort), tone = closedTone(st.chargePort))
         "status.speed" -> StatusSpec(fmtNum(st.speed, 0), "km/h", InfoTone.Data)
         "status.gear" -> StatusSpec(st.gearText)

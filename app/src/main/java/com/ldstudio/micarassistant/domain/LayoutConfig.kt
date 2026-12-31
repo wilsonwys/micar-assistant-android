@@ -94,7 +94,7 @@ object CardCatalog {
         CardDef("dash.range", "动态续航", CardCategories.REALTIME, CardSize.Kpi),
         CardDef("dash.total_mileage", "累计里程", CardCategories.REALTIME, CardSize.Kpi),
         CardDef("status.cltc_range", "续航(CLTC)", CardCategories.REALTIME, CardSize.Info),
-        CardDef("status.wltc_range", "续航(动态)", CardCategories.REALTIME, CardSize.Info),
+        CardDef("status.wltc_range", "续航(WLTC)", CardCategories.REALTIME, CardSize.Info),
         CardDef("status.charge_port", "充电口", CardCategories.REALTIME, CardSize.Info),
         CardDef("status.speed", "当前车速", CardCategories.REALTIME, CardSize.Info),
         CardDef("status.gear", "档位", CardCategories.REALTIME, CardSize.Info),

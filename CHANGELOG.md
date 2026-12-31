@@ -2,6 +2,11 @@
 
 本项目版本记录与 App 内「关于 → 更新日志」保持一致，最新版本位于最上方。
 
+## 1.9.2
+
+- 恢复 `status.wltc_range` 卡片名称为「续航(WLTC)」，数据源恢复为 `StatusInfo.wltcRange`（仍取 `4.4.3`，与 v1.9.0 及更早版本一致）；车况页同步恢复「续航(WLTC)」项。
+- 「动态续航」卡片（`dash.range`，名称保持「动态续航」）继续展示动态续航值（`remainingRange` 优先 `4.4.3`）。
+
 ## 1.9.1
 
 - 修复「近30天能耗」卡片数值错误：不再由本地行程详情自行聚合（此前把 `tripEnergyConsumption` 字段当 kWh 直接相加，导致平均电耗出现 723.8、圆环出现 3131%），改为直接读取 `data_page.energyStat`——平均电耗 `avyEnergyConsumption`（22.4）、最佳电耗 `bestEnergyConsumption`（12.9），与小米汽车 App 同源。

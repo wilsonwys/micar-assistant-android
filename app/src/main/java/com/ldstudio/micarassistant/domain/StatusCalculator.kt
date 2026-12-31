@@ -44,6 +44,7 @@ object StatusCalculator {
             remainingRange = numOrNull("4.4.3") ?: numOrNull("4.4.18"),
             dynamicRange = numOrNull("4.4.3"),
             cltcRange = numOrNull("4.4.18"),
+            wltcRange = numOrNull("4.4.3"),
             totalMileage = numOrNull("13.2.1"),
             speed = numOrNull("13.3.1"),
             gear = intOrNull("13.6.1"),

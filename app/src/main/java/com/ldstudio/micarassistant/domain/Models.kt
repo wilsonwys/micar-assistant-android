@@ -31,6 +31,8 @@ data class StatusInfo(
     val dynamicRange: Double? = null,
     /** CLTC 续航（4.4.18） */
     val cltcRange: Double? = null,
+    /** WLTC 续航（沿用历史 4.4.3 取值，保持与旧版一致） */
+    val wltcRange: Double? = null,
     val rearDefrost: Int? = null,
     val scheduledCharge: Int? = null,
     val scheduledStart: String? = null,

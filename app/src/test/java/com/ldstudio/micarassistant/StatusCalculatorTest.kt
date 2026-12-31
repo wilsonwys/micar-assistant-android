@@ -91,6 +91,7 @@ class StatusCalculatorTest {
         assertEquals(65.0, s.batteryLevel!!, 0.01)
         assertEquals(498.0, s.cltcRange!!, 0.01)
         assertEquals(365.0, s.dynamicRange!!, 0.01)
+        assertEquals(365.0, s.wltcRange!!, 0.01)
         // 动态续航优先，CLTC 仅作兜底
         assertEquals(365.0, s.remainingRange!!, 0.01)
         assertEquals("已锁车", StatusCalculator.lockText(s.lock))
@@ -122,6 +123,7 @@ class StatusCalculatorTest {
         val s = StatusCalculator.parse(raw)
         assertEquals(484.0, s.cltcRange!!, 0.01)
         assertNull(s.dynamicRange)
+        assertNull(s.wltcRange)
         assertEquals(484.0, s.remainingRange!!, 0.01)
     }
 
