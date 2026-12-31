@@ -74,16 +74,17 @@ fun MicarTheme(
         )
     }
 
+    // 紧凑型字阶：卡片标签小而灰、数值稍小但保持半粗、行距收紧，降低"字大而重"的粗糙感
     val typography = Typography(
-        displaySmall = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold, lineHeight = 32.sp),
-        headlineSmall = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold, lineHeight = 26.sp),
-        titleLarge = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold, lineHeight = 25.sp),
-        titleMedium = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 21.sp),
+        displaySmall = TextStyle(fontSize = 24.sp, fontWeight = FontWeight.Bold, lineHeight = 29.sp, letterSpacing = (-0.5).sp),
+        headlineSmall = TextStyle(fontSize = 19.sp, fontWeight = FontWeight.SemiBold, lineHeight = 24.sp, letterSpacing = (-0.2).sp),
+        titleLarge = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, lineHeight = 23.sp, letterSpacing = (-0.2).sp),
+        titleMedium = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold, lineHeight = 18.sp, letterSpacing = 0.1.sp),
         bodyLarge = TextStyle(fontSize = 14.sp, lineHeight = 21.sp),
-        bodyMedium = TextStyle(fontSize = 13.5.sp, lineHeight = 20.sp),
-        bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 17.sp),
-        labelMedium = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.Medium, lineHeight = 17.sp),
-        labelSmall = TextStyle(fontSize = 11.5.sp, lineHeight = 16.sp)
+        bodyMedium = TextStyle(fontSize = 13.sp, lineHeight = 19.5.sp),
+        bodySmall = TextStyle(fontSize = 11.5.sp, lineHeight = 16.sp),
+        labelMedium = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium, lineHeight = 16.sp),
+        labelSmall = TextStyle(fontSize = 10.5.sp, lineHeight = 14.5.sp, letterSpacing = 0.1.sp)
     )
 
     val view = LocalView.current

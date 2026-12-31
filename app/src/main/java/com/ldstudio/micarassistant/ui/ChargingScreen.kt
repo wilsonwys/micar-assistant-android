@@ -73,8 +73,8 @@ fun ChargingScreen(state: AppUiState, vm: MainViewModel, onOpenTariff: () -> Uni
     val data = state.charging
     if (data == null) {
         Column(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (!state.globalError.isNullOrBlank()) ErrorBanner(state.globalError)
             if (state.chargingLoading) LoadingBox("正在读取充电记录…") else EmptyBox("暂无充电记录，请先同步")
@@ -136,7 +136,7 @@ private fun ChargingContent(state: AppUiState, vm: MainViewModel, data: Charging
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (!state.globalError.isNullOrBlank()) {
             item { ErrorBanner(state.globalError) }

@@ -2,15 +2,29 @@ package com.ldstudio.micarassistant.ui
 
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.DarkMode
@@ -22,19 +36,11 @@ import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,12 +50,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -63,6 +74,7 @@ import com.ldstudio.micarassistant.core.AppIconManager
 import com.ldstudio.micarassistant.core.TimeUtil
 import com.ldstudio.micarassistant.domain.LayoutConfig
 import com.ldstudio.micarassistant.domain.LayoutDefaults
+import com.ldstudio.micarassistant.domain.LayoutModule
 import com.ldstudio.micarassistant.domain.LayoutOps
 import com.ldstudio.micarassistant.ui.components.LoadingBox
 import com.ldstudio.micarassistant.ui.theme.LocalMicarColors
@@ -88,7 +100,12 @@ fun MicarRoot(vm: MainViewModel = viewModel()) {
     }
     MicarTheme(darkTheme = darkTheme) {
         val c = LocalMicarColors.current
-        Surface(modifier = Modifier.fillMaxSize(), color = c.bg) {
+        // 顶部略亮、向下沉入近黑的微渐变画布，避免大面积纯色发闷
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Brush.verticalGradient(listOf(c.bgTop, c.bg)))
+        ) {
             when {
                 state.bootLoading || !state.settingsLoaded -> Box(
                     modifier = Modifier.fillMaxSize().systemBarsPadding(),
@@ -187,7 +204,7 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel, darkTheme: Boolea
     }
 
     Scaffold(
-        containerColor = c.bg,
+        containerColor = Color.Transparent,
         topBar = {
             MicarTopBar(
                 title = title,
@@ -255,36 +272,11 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel, darkTheme: Boolea
                     }
                 )
             } else if (isTop) {
-                NavigationBar(containerColor = c.surface, tonalElevation = 0.dp) {
-                    visibleModules.forEach { module ->
-                        val selected = route == module.route
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = { navigateModule(module.route) },
-                            icon = {
-                                Icon(
-                                    layoutModuleIcon(module),
-                                    contentDescription = module.title
-                                )
-                            },
-                            label = {
-                                Text(
-                                    module.title,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = c.accent,
-                                selectedTextColor = c.accent,
-                                indicatorColor = c.accentSoft,
-                                unselectedIconColor = c.muted,
-                                unselectedTextColor = c.muted
-                            )
-                        )
-                    }
-                }
+                MicarBottomBar(
+                    modules = visibleModules,
+                    currentRoute = route,
+                    onSelect = { navigateModule(it) }
+                )
             }
         }
     ) { inner ->
@@ -423,7 +415,6 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel, darkTheme: Boolea
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MicarTopBar(
     title: String,
@@ -444,89 +435,196 @@ private fun MicarTopBar(
     onResetLayout: () -> Unit
 ) {
     val c = LocalMicarColors.current
-    TopAppBar(
-        colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = c.bg,
-            titleContentColor = c.text,
-            navigationIconContentColor = c.text,
-            actionIconContentColor = c.text2
-        ),
-        navigationIcon = {
-            if (showBack) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+    // 自绘顶栏：大标题 + 轻量圆形图标按钮，比默认 TopAppBar 更紧凑
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .height(58.dp)
+            .padding(start = if (showBack) 10.dp else 18.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (showBack) {
+            MicarActionButton(onClick = onBack, contentDescription = "返回", tint = c.text) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = c.text, modifier = Modifier.size(18.dp))
+            }
+            Spacer(Modifier.width(4.dp))
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.4).sp
+                ),
+                color = c.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(1.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = c.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (editing) {
+            TextButton(onClick = onResetLayout, modifier = Modifier.height(34.dp)) {
+                Text("重置", style = MaterialTheme.typography.labelMedium, color = c.text2)
+            }
+            TextButton(onClick = onCancelEdit, modifier = Modifier.height(34.dp)) {
+                Text("取消", style = MaterialTheme.typography.labelMedium, color = c.text2)
+            }
+            TextButton(onClick = onToggleEdit, modifier = Modifier.height(34.dp)) {
+                Text("完成", style = MaterialTheme.typography.labelMedium, color = c.accent, fontWeight = FontWeight.SemiBold)
+            }
+        } else {
+            if (canEdit) {
+                MicarActionButton(onClick = onToggleEdit, contentDescription = "编辑布局") {
+                    Icon(Icons.Outlined.Edit, contentDescription = "编辑布局", tint = c.text2, modifier = Modifier.size(17.dp))
                 }
             }
-        },
-        title = {
-            Column {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = c.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = c.muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+            MicarActionButton(onClick = onSync, contentDescription = "同步", enabled = !syncRunning) {
+                if (syncRunning) {
+                    CircularProgressIndicator(color = c.accent, strokeWidth = 2.dp, modifier = Modifier.size(15.dp))
+                } else {
+                    Icon(Icons.Outlined.Sync, contentDescription = "同步", tint = c.text2, modifier = Modifier.size(17.dp))
+                }
             }
-        },
-        actions = {
-            if (editing) {
-                TextButton(onClick = onResetLayout) {
-                    Text("重置", color = c.text2)
-                }
-                TextButton(onClick = onCancelEdit) {
-                    Text("取消", color = c.text2)
-                }
-                TextButton(onClick = onToggleEdit) {
-                    Text("完成", color = c.accent, fontWeight = FontWeight.SemiBold)
-                }
-            } else {
-                if (canEdit) {
-                    IconButton(onClick = onToggleEdit) {
-                        Icon(Icons.Outlined.Edit, contentDescription = "编辑布局")
-                    }
-                }
-                IconButton(onClick = onSync, enabled = !syncRunning) {
-                    if (syncRunning) {
-                        CircularProgressIndicator(
-                            color = c.accent,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.padding(6.dp)
-                        )
+            // 同步与设置之间：隐私按钮，闭眼=隐私模式（脱敏车牌/地址），睁眼=公开（显示完整信息）
+            MicarActionButton(
+                onClick = onTogglePrivacy,
+                contentDescription = if (privacyMode) "隐私模式已开启" else "隐私模式已关闭",
+                tint = if (privacyMode) c.accent else c.text2,
+                background = if (privacyMode) c.accentSoft else c.surface2
+            ) {
+                Icon(
+                    imageVector = if (privacyMode) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                    contentDescription = if (privacyMode) {
+                        "隐私模式已开启，点击显示完整车牌与地址"
                     } else {
-                        Icon(Icons.Outlined.Sync, contentDescription = "同步")
+                        "隐私模式已关闭，点击脱敏车牌与地址"
+                    },
+                    tint = if (privacyMode) c.accent else c.text2,
+                    modifier = Modifier.size(17.dp)
+                )
+            }
+            // 深浅色快捷切换：浅色显示月亮（切深色），深色显示太阳（切浅色）
+            MicarActionButton(
+                onClick = onToggleTheme,
+                contentDescription = if (darkTheme) "切换到浅色模式" else "切换到深色模式"
+            ) {
+                Icon(
+                    imageVector = if (darkTheme) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                    contentDescription = if (darkTheme) "切换到浅色模式" else "切换到深色模式",
+                    tint = c.text2,
+                    modifier = Modifier.size(17.dp)
+                )
+            }
+            MicarActionButton(onClick = onSettings, contentDescription = "设置") {
+                Icon(Icons.Outlined.Settings, contentDescription = "设置", tint = c.text2, modifier = Modifier.size(17.dp))
+            }
+        }
+    }
+}
+
+/** 顶栏轻量圆形图标按钮：半透明面板底 + 无描边，图标 17dp，避免默认 48dp 按钮把顶栏撑大 */
+@Composable
+private fun MicarActionButton(
+    onClick: () -> Unit,
+    contentDescription: String,
+    tint: Color = LocalMicarColors.current.text2,
+    background: Color? = null,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit
+) {
+    val c = LocalMicarColors.current
+    val bg = background ?: if (c.isDark) c.surface2 else c.surface
+    Box(
+        modifier = Modifier
+            .padding(start = 6.dp)
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(bg)
+            .border(1.dp, c.border, CircleShape)
+            .clickable(enabled = enabled, onClickLabel = contentDescription, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) { content() }
+}
+
+/** 底部悬浮胶囊导航：等比 4 项，选中项图标落入浅色胶囊、文字提亮，整体高度比默认底栏更矮 */
+@Composable
+private fun MicarBottomBar(
+    modules: List<LayoutModule>,
+    currentRoute: String,
+    onSelect: (String) -> Unit
+) {
+    val c = LocalMicarColors.current
+    val shape = RoundedCornerShape(29.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp)
+            .padding(top = 4.dp, bottom = 8.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(58.dp)
+                .shadow(
+                    elevation = if (c.isDark) 16.dp else 12.dp,
+                    shape = shape,
+                    clip = false,
+                    ambientColor = if (c.isDark) Color.Black.copy(alpha = 0.6f) else Color(0x33101828),
+                    spotColor = if (c.isDark) Color.Black.copy(alpha = 0.8f) else Color(0x33101828)
+                )
+                .clip(shape)
+                .background(c.surface.copy(alpha = 0.96f))
+                .border(1.dp, c.border, shape)
+                .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            modules.forEach { module ->
+                val selected = module.route == currentRoute
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(22.dp))
+                        .clickable { onSelect(module.route) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(40.dp)
+                            .height(26.dp)
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(if (selected) c.accentSoft else Color.Transparent),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = layoutModuleIcon(module),
+                            contentDescription = module.title,
+                            tint = if (selected) c.accent else c.muted,
+                            modifier = Modifier.size(19.dp)
+                        )
                     }
-                }
-                // 同步与设置之间：隐私按钮，闭眼=隐私模式（脱敏车牌/地址），睁眼=公开（显示完整信息）
-                IconButton(onClick = onTogglePrivacy) {
-                    Icon(
-                        imageVector = if (privacyMode) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                        contentDescription = if (privacyMode) {
-                            "隐私模式已开启，点击显示完整车牌与地址"
-                        } else {
-                            "隐私模式已关闭，点击脱敏车牌与地址"
-                        },
-                        tint = if (privacyMode) c.accent else c.text2
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = module.title,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = if (selected) c.accent else c.muted,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                }
-                // 深浅色快捷切换：浅色显示月亮（切深色），深色显示太阳（切浅色）
-                IconButton(onClick = onToggleTheme) {
-                    Icon(
-                        imageVector = if (darkTheme) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
-                        contentDescription = if (darkTheme) "切换到浅色模式" else "切换到深色模式"
-                    )
-                }
-                IconButton(onClick = onSettings) {
-                    Icon(Icons.Outlined.Settings, contentDescription = "设置")
                 }
             }
         }
-    )
+    }
 }

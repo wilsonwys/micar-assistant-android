@@ -1,6 +1,5 @@
 package com.ldstudio.micarassistant.ui.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,12 +24,12 @@ import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -42,10 +41,10 @@ import androidx.compose.ui.unit.sp
 import com.ldstudio.micarassistant.ui.theme.LocalMicarColors
 
 /** 统一卡片圆角（外层 MicarCard） */
-val CardShape = RoundedCornerShape(16.dp)
+val CardShape = RoundedCornerShape(20.dp)
 
 /** 统一内嵌面板圆角（地图、图表、子卡片） */
-val PanelShape = RoundedCornerShape(12.dp)
+val PanelShape = RoundedCornerShape(14.dp)
 
 /** 列表卡片内部滚动区域统一最大高度 */
 val ListMaxHeight = 360.dp
@@ -59,25 +58,15 @@ fun MicarCard(
 ) {
     val c = LocalMicarColors.current
     val shape = CardShape
-    if (onClick != null) {
-        Surface(
-            modifier = modifier.clip(shape).clickable(onClick = onClick),
-            shape = shape,
-            color = c.surface,
-            border = BorderStroke(1.dp, c.border)
-        ) {
-            Column(modifier = Modifier.padding(padding), content = content)
-        }
-    } else {
-        Surface(
-            modifier = modifier,
-            shape = shape,
-            color = c.surface,
-            border = BorderStroke(1.dp, c.border)
-        ) {
-            Column(modifier = Modifier.padding(padding), content = content)
-        }
-    }
+    // 细微纵向渐变 + 极细描边：不靠阴影也能与背景拉开层次，贴近小米汽车 App 的卡片质感
+    val brush = Brush.verticalGradient(listOf(c.cardTop, c.cardBottom))
+    val base = modifier
+        .clip(shape)
+        .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+        .background(brush)
+        .border(1.dp, c.border, shape)
+        .padding(padding)
+    Column(modifier = base, content = content)
 }
 
 /** 列表类卡片：统一卡片内边距、标题行与标题下方 8dp 间距，列表内容超出一屏时在卡片内滚动 */
@@ -105,7 +94,7 @@ fun SectionTitle(text: String, meta: String? = null, modifier: Modifier = Modifi
         Text(
             text = text,
             style = MaterialTheme.typography.titleMedium,
-            color = c.text,
+            color = c.text2,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
@@ -139,7 +128,7 @@ fun KpiCard(
     showSub: Boolean = true,
     inlineSub: Boolean = false,
     compact: Boolean = false,
-    minHeight: Dp = 92.dp,
+    minHeight: Dp = 84.dp,
     /** 实时状态卡片标记：标题左侧显示绿色小圆点 */
     live: Boolean = false
 ) {
@@ -152,8 +141,8 @@ fun KpiCard(
             .background(c.surface2)
             .heightIn(min = minHeight)
             .padding(
-                horizontal = if (compact) 10.dp else 12.dp,
-                vertical = if (compact) 9.dp else 12.dp
+                horizontal = if (compact) 10.dp else 11.dp,
+                vertical = if (compact) 8.dp else 10.dp
             ),
         verticalArrangement = Arrangement.Center
     ) {
@@ -164,7 +153,7 @@ fun KpiCard(
             if (live) {
                 Box(
                     modifier = Modifier
-                        .size(6.dp)
+                        .size(5.dp)
                         .clip(CircleShape)
                         .background(c.ok)
                 )
@@ -172,14 +161,14 @@ fun KpiCard(
             }
             Text(
                 text = label,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.labelSmall,
                 color = c.muted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false)
             )
         }
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(3.dp))
         Row(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
@@ -221,7 +210,7 @@ fun KpiCard(
             }
         }
         if (subVisible && !inlineSub) {
-            Spacer(Modifier.height(3.dp))
+            Spacer(Modifier.height(2.dp))
             Text(
                 text = sub,
                 style = MaterialTheme.typography.labelSmall,
@@ -250,9 +239,9 @@ fun KpiSection(
     meta: String? = null,
     modifier: Modifier = Modifier
 ) {
-    MicarCard(modifier = modifier.fillMaxWidth()) {
+    MicarCard(modifier = modifier.fillMaxWidth(), padding = 11.dp) {
         SectionTitle(title, meta)
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(7.dp))
         KpiGrid(items = items)
     }
 }
@@ -260,11 +249,11 @@ fun KpiSection(
 /** KPI 卡片网格：两列布局，同一行卡片按内容取最大高度并拉伸等高，避免高度参差 */
 @Composable
 fun KpiGrid(items: List<KpiItem>, modifier: Modifier = Modifier) {
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         items.chunked(2).forEach { row ->
             Row(
                 modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 row.forEach { item ->
                     KpiCard(
@@ -315,7 +304,7 @@ fun InfoCard(
         modifier = modifier
             .clip(PanelShape)
             .background(c.surface2)
-            .heightIn(min = 58.dp)
+            .heightIn(min = 56.dp)
             .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalArrangement = Arrangement.Center
     ) {
@@ -327,7 +316,7 @@ fun InfoCard(
             if (live) {
                 Box(
                     modifier = Modifier
-                        .size(6.dp)
+                        .size(5.dp)
                         .clip(CircleShape)
                         .background(c.ok)
                 )
@@ -335,7 +324,7 @@ fun InfoCard(
             }
             Text(
                 text = label,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.labelSmall,
                 color = c.muted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -349,9 +338,9 @@ fun InfoCard(
                 style = MaterialTheme.typography.headlineSmall,
                 color = valueColor,
                 maxLines = maxLines,
-                // 单行长文本（如跨年日期时间）自动缩小字号以完整显示，短文本保持 20sp
+                // 单行长文本（如跨年日期时间）自动缩小字号以完整显示，短文本保持 19sp
                 autoSize = if (maxLines == 1) {
-                    TextAutoSize.StepBased(minFontSize = 13.sp, maxFontSize = 20.sp, stepSize = 1.sp)
+                    TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 19.sp, stepSize = 1.sp)
                 } else {
                     null
                 },
@@ -376,11 +365,11 @@ fun InfoCard(
 
 @Composable
 fun InfoGrid(items: List<InfoItem>, modifier: Modifier = Modifier, live: Boolean = false) {
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         items.chunked(2).forEach { row ->
             Row(
                 modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 row.forEach { item ->
                     InfoCard(
@@ -407,7 +396,7 @@ fun Pill(text: String, color: Color, background: Color, modifier: Modifier = Mod
         modifier = modifier
             .clip(RoundedCornerShape(999.dp))
             .background(background)
-            .padding(horizontal = 8.dp, vertical = 3.dp),
+            .padding(horizontal = 7.dp, vertical = 2.5.dp),
         maxLines = 1
     )
 }
@@ -430,7 +419,7 @@ fun FilterChipButton(
             .clip(RoundedCornerShape(999.dp))
             .background(bg)
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .padding(horizontal = 11.dp, vertical = 6.dp),
         maxLines = 1
     )
 }
@@ -449,20 +438,20 @@ fun SegmentedTabs(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(999.dp))
             .background(c.surface2)
             .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         tabs.forEachIndexed { idx, tab ->
             val sel = selected == idx
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(999.dp))
                     .background(if (sel) c.accent else Color.Transparent)
                     .clickable { onSelect(idx) }
-                    .padding(vertical = 10.dp),
+                    .padding(vertical = 8.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -528,9 +517,9 @@ fun ErrorBanner(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(c.danger.copy(alpha = 0.12f))
-            .border(1.dp, c.danger.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+            .border(1.dp, c.danger.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -568,7 +557,7 @@ fun PrimaryButton(
     val fg = if (enabled) c.accentInk else c.muted
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(bg)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 11.dp),
@@ -595,9 +584,9 @@ fun SecondaryButton(
     val fg = if (enabled) c.text else c.muted
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(c.surface2)
-            .border(1.dp, c.border, RoundedCornerShape(12.dp))
+            .border(1.dp, c.border, RoundedCornerShape(14.dp))
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.Center,
@@ -633,8 +622,8 @@ fun ScreenPadding(content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(PaddingValues(horizontal = 14.dp, vertical = 10.dp)),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(PaddingValues(horizontal = 14.dp, vertical = 8.dp)),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
         content = content
     )
 }

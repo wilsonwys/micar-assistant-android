@@ -288,11 +288,11 @@ private fun TripsListTab(state: AppUiState, vm: MainViewModel, data: TripsData) 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
         userScrollEnabled = !mapTouching
     ) {
         item {
-            MicarCard(modifier = Modifier.fillMaxWidth(), padding = 12.dp) {
+            MicarCard(modifier = Modifier.fillMaxWidth(), padding = 11.dp) {
                 SectionTitle("筛选行程")
                 Spacer(Modifier.height(8.dp))
                 Row(
@@ -332,7 +332,7 @@ private fun TripsListTab(state: AppUiState, vm: MainViewModel, data: TripsData) 
             }
         }
         item {
-            MicarCard(modifier = Modifier.fillMaxWidth(), padding = 12.dp) {
+            MicarCard(modifier = Modifier.fillMaxWidth(), padding = 11.dp) {
                 SectionTitle("行程统计", meta = "随筛选更新")
                 Spacer(Modifier.height(8.dp))
                 InfoGrid(
@@ -393,7 +393,7 @@ private fun TripCard(trip: TripDetail, selected: Boolean, privacyMode: Boolean, 
     val c = LocalMicarColors.current
     val startText = if (privacyMode) PrivacyMask.address(trip.startLocation) else trip.startLocation
     val endText = if (privacyMode) PrivacyMask.address(trip.endLocation) else trip.endLocation
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(20.dp)
     var expanded by rememberSaveable(trip.tripId) { mutableStateOf(false) }
     val avgSpeed = trip.avgSpeed ?: if (trip.minutes > 0) trip.km / (trip.minutes / 60.0) else null
     val hasEnergy = trip.energyPerformance.isNotEmpty()
@@ -402,7 +402,7 @@ private fun TripCard(trip: TripDetail, selected: Boolean, privacyMode: Boolean, 
         modifier = Modifier
             .fillMaxWidth()
             .then(if (selected) Modifier.border(1.5.dp, c.accent, shape) else Modifier),
-        padding = 12.dp,
+        padding = 11.dp,
         onClick = onClick
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -942,11 +942,11 @@ private fun FootprintTab(state: AppUiState, data: TripsData) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
         userScrollEnabled = !mapTouching
     ) {
         item {
-            MicarCard(modifier = Modifier.fillMaxWidth(), padding = 12.dp) {
+            MicarCard(modifier = Modifier.fillMaxWidth(), padding = 11.dp) {
                 SectionTitle("筛选行程")
                 Spacer(Modifier.height(8.dp))
                 Row(
@@ -977,7 +977,7 @@ private fun FootprintTab(state: AppUiState, data: TripsData) {
             }
         }
         item {
-            MicarCard(modifier = Modifier.fillMaxWidth(), padding = 12.dp) {
+            MicarCard(modifier = Modifier.fillMaxWidth(), padding = 11.dp) {
                 SectionTitle("行程统计", meta = "随筛选更新")
                 Spacer(Modifier.height(8.dp))
                 InfoGrid(
@@ -1004,7 +1004,7 @@ private fun FootprintTab(state: AppUiState, data: TripsData) {
                 }
                 else -> "已选 ${effectiveSelected.size} 天，${tracks.size} 条轨迹"
             }
-            MicarCard(modifier = Modifier.fillMaxWidth(), padding = 12.dp) {
+            MicarCard(modifier = Modifier.fillMaxWidth(), padding = 11.dp) {
                 SectionTitle("足迹地图", meta = mapMeta)
                 Spacer(Modifier.height(8.dp))
                 SegmentedTabs(
@@ -1041,7 +1041,7 @@ private fun FootprintTab(state: AppUiState, data: TripsData) {
             item { EmptyBox("当前筛选范围内暂无行程") }
         } else {
             item {
-                MicarCard(modifier = Modifier.fillMaxWidth(), padding = 12.dp) {
+                MicarCard(modifier = Modifier.fillMaxWidth(), padding = 11.dp) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,

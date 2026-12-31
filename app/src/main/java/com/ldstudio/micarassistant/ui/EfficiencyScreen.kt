@@ -60,8 +60,8 @@ fun EfficiencyScreen(state: AppUiState, vm: MainViewModel, onOpenTrip: (String, 
     val data = state.efficiency
     if (data == null) {
         Column(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (!state.globalError.isNullOrBlank()) ErrorBanner(state.globalError)
             if (state.efficiencyLoading) LoadingBox("正在计算行程之最…") else EmptyBox("暂无能效数据，请先同步")
@@ -103,7 +103,7 @@ private fun MonthlyStatsTab(data: EfficiencyData) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
             MicarCard(modifier = Modifier.fillMaxWidth()) {
@@ -146,7 +146,7 @@ private fun ExtremesTab(data: EfficiencyData, privacyMode: Boolean, onOpenTrip: 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (ex.items.isEmpty()) {
             item { EmptyBox("暂无可统计的行程之最，请先同步") }

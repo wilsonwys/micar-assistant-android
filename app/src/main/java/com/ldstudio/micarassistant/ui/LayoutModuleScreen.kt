@@ -325,8 +325,8 @@ fun LayoutModuleScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (!state.bound) {
                 ErrorBanner(
@@ -420,11 +420,11 @@ fun LayoutModuleScreen(
                     .height(hDp)
                     .graphicsLayer {
                         shadowElevation = 14.dp.toPx()
-                        shape = RoundedCornerShape(16.dp)
+                        shape = RoundedCornerShape(20.dp)
                         clip = true
                         alpha = 0.96f
                     }
-                    .background(c.surface, RoundedCornerShape(16.dp))
+                    .background(c.surface, RoundedCornerShape(20.dp))
             ) {
                 LayoutCardContent(
                     key = draggingCard.key,
@@ -642,7 +642,7 @@ private fun LayoutGroupView(
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer { alpha = if (dragging) 0.5f else 1f },
-            padding = 12.dp
+            padding = 11.dp
         ) {
             if (editing) {
                 Row(
@@ -711,7 +711,7 @@ private fun LayoutGroupView(
                 SectionTitle(group.title)
             }
             if (group.cards.isNotEmpty() || editing) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
                 if (group.cards.isEmpty()) {
                     NoteText("暂无卡片，可将卡片拖到这里")
                     Spacer(Modifier.height(6.dp))
@@ -848,7 +848,7 @@ private fun CardPickerDialog(
         text = {
             LazyColumn(
                 modifier = Modifier.heightIn(max = 500.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 item(key = "picker_hint") {
                     NoteText("点击卡片切换添加或取消添加，点「完成」后生效；点「取消」不会保存。")
@@ -890,7 +890,7 @@ private fun CardPickerDialog(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(rowHeight),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalAlignment = Alignment.Top
                                 ) {
                                     rowDefs.forEachIndexed { idx, d ->
@@ -938,7 +938,7 @@ private fun PickerCardPreview(
     onClick: () -> Unit
 ) {
     val c = LocalMicarColors.current
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(20.dp)
     val contentModifier = if (def.size == CardSize.Wide) Modifier.fillMaxWidth() else Modifier.fillMaxSize()
     val borderColor = when (status) {
         PickerCardStatus.PENDING_ADD -> c.accent

@@ -143,7 +143,7 @@ internal fun LayoutCardsGrid(
                 )
             }
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val cards = group.cards
             val rows = remember(cards) { CardGridPlanner.plan(cards) }
             rows.forEach { rowPlan ->
@@ -186,7 +186,7 @@ internal fun LayoutCardsGrid(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(rowHeight),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.Top
                     ) {
                         rowPlan.cells.forEach { cell ->
@@ -235,9 +235,9 @@ internal fun LayoutCardsGrid(
 }
 
 /** 小卡片标准高度档位：低 = 2 行，高 = 3 行，超高 = 停车地图的双倍 3 行高度 */
-internal val CardHeightLow = 72.dp
-internal val CardHeightHigh = 96.dp
-internal val CardHeightTall = 192.dp
+internal val CardHeightLow = 66.dp
+internal val CardHeightHigh = 88.dp
+internal val CardHeightTall = 176.dp
 
 internal fun cardHeightDp(height: CardHeight) = when (height) {
     CardHeight.Auto, CardHeight.Low -> CardHeightLow
@@ -291,7 +291,7 @@ private fun GridCell(
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .dashedPlaceholder(c.accent, radius = 16.dp)
+                        .dashedPlaceholder(c.accent, radius = 20.dp)
                 )
             }
         }
@@ -432,13 +432,13 @@ internal fun EditableCardWrap(
     val c = LocalMicarColors.current
     var expanded by remember { mutableStateOf(false) }
     Box(
-        modifier = modifier.border(1.dp, c.accent.copy(alpha = 0.65f), RoundedCornerShape(16.dp))
+        modifier = modifier.border(1.dp, c.accent.copy(alpha = 0.65f), RoundedCornerShape(20.dp))
     ) {
         content()
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(20.dp))
                 .clickable { expanded = true }
         )
         Box(

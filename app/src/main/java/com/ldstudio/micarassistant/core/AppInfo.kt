@@ -25,6 +25,17 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.8.0",
+            commit = "PENDING",
+            date = "2026-12-31",
+            changes = listOf(
+                "界面视觉升级：采用渐变背景、微渐变圆角卡片与细描边，卡片层次更清晰",
+                "卡片文字整体收小：标题更轻、数值更紧凑、单位更小，同屏显示更多信息",
+                "顶栏改为大标题与圆形图标按钮，底部导航改为悬浮胶囊样式",
+                "卡片间距与默认高度适度收紧，整体排版更紧凑"
+            )
+        ),
+        ChangelogEntry(
             version = "1.7.0",
             commit = "5bdf549",
             date = "2026-12-31",
