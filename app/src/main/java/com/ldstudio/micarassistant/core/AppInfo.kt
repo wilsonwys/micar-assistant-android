@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.12.1",
-            commit = "PENDING",
+            commit = "a006029",
             date = "2027-01-03",
             changes = listOf(
                 "修复切到模拟车辆后同步会清掉模拟车辆并跳回真实车辆：模拟车辆完全跳过同步与实时轮询，车辆列表清理时保留模拟车辆，只能在开发者调试界面手动删除",
