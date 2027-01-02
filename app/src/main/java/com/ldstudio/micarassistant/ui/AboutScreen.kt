@@ -69,10 +69,10 @@ fun AboutScreen(onShareApk: () -> Unit = {}) {
                     contentAlignment = Alignment.Center
                 ) {
                     Image(
-                        painter = painterResource(R.drawable.ic_launcher_foreground),
+                        painter = painterResource(R.drawable.ic_launcher_new_preview),
                         contentDescription = null,
-                        modifier = Modifier.size(54.dp),
-                        contentScale = ContentScale.Fit
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
                     )
                 }
                 Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {

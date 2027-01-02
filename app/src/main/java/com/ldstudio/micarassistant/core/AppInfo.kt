@@ -27,6 +27,15 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.13.4",
+            commit = "PENDING",
+            date = "2027-01-03",
+            changes = listOf(
+                "应用内通知条改用当前 APP 车辆轮廓图标，删除旧版绿色图标资源；宽度按文字实际长度自适应，图标与文字居中",
+                "通知条增加与背景反差的外框（深色模式浅框、浅色模式深框），不再与画布混在一起"
+            )
+        ),
+        ChangelogEntry(
             version = "1.13.3",
             commit = "a0fe36a",
             date = "2027-01-03",

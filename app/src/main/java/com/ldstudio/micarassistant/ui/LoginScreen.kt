@@ -79,10 +79,10 @@ fun LoginScreen(state: AppUiState, vm: MainViewModel) {
             contentAlignment = Alignment.Center
         ) {
             Image(
-                painter = painterResource(R.drawable.ic_launcher_foreground),
+                painter = painterResource(R.drawable.ic_launcher_new_preview),
                 contentDescription = null,
-                modifier = Modifier.size(72.dp),
-                contentScale = ContentScale.Fit
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
             )
         }
         Spacer(Modifier.height(14.dp))

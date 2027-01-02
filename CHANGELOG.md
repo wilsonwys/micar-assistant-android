@@ -2,6 +2,14 @@
 
 本文件保留各版本详细开发记录，最新版本位于最上方；App 内「关于 → 更新日志」展示与之对应的精简摘要（每版两三句话）。
 
+## 1.13.4（待回填 commit）
+
+- 应用内通知条（`ui/AppToastHost`）：
+  - 左侧图标由旧绿色矢量图标改为当前 APP 图标的车辆轮廓图（`ic_launcher_new_preview`），并从资源中删除 `ic_launcher_foreground.xml`，登录页与关于页同步替换。
+  - 去掉撑满宽度，通知条宽度按文字实际长度自适应（保留屏幕左右 24dp 最大边界），图标与文字作为一组居中显示。
+  - 深色主题加浅色描边（白色 42% 透明、1.5dp）、浅色主题加深色描边（近黑 30% 透明、1.5dp），避免通知条与背景融为一片。
+- 同步更新 README、ROADMAP、ARCHITECTURE 文档。
+
 ## 1.13.3（commit `a0fe36a`）
 
 - 重做应用内提示条（`ui/AppToastHost`）：改用与页面卡片一致的纵向渐变、20dp 圆角与细描边，深浅色自动同步；固定位于底部导航上方（`bottom = 72.dp` + `navigationBarsPadding()`），左侧新增应用小图标（`ic_launcher_foreground` + `accentSoft` 圆角底），文案单行省略显示，即时替换时长调整为 1.8 秒。
