@@ -26,7 +26,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.10.0",
-            commit = "PENDING",
+            commit = "a651d22",
             date = "2027-01-02",
             changes = listOf(
                 "一人多车：多辆车并存，行程/充电/车况等数据按车辆隔离，总览页顶部可随时切换车辆",
