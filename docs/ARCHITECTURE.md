@@ -96,6 +96,13 @@
 - **编辑交互**：模块页顶栏编辑按钮进入全局编辑模式，页面保持真实卡片预览（所见即所得）：长按卡片可跨卡片组拖动——拖到其他组的卡片上插入到该位置、落在其他组空白区域则追加到该组末尾（`moveCardToGroup`，拖动中由页面级 `cardBounds`/`groupBounds` 统一做命中判断，原位置虚线框占位）；卡片组标题左侧拖拽把手支持模块内重排（`reorderGroup`），拖到底部编辑栏的模块按钮上可跨模块移动整个卡片组（`moveGroupToModule`，模块按钮通过 `chipBounds` 上报窗口坐标，悬停时目标模块高亮并显示落点提示；行程/充电等固定内容模块不接受移入）；卡片菜单与卡片组菜单同时提供「移动到卡片组…」「移动到模块…」作为跨屏兜底；点击卡片弹出重命名/调整尺寸/上移/下移/移除菜单（整行卡片无调整尺寸），「调整尺寸」对话框以宽度「窄 / 宽」、高度「低 / 高」（停车地图低为标准 3 行、高为双倍 3 行）选择档位；分组标题菜单支持重命名/排序/删除，分组底部可添加卡片（选择器按来源分组、以两列真实卡片样式预览，点击卡片在「将添加 / 卡组已添加 / 将移除」间切换，再点一次取消添加；「取消」不保存任何改动，「完成」调用 `LayoutOps.applyCardSelection` 统一应用增删）与新增卡片组；底栏切换为模块管理栏，支持长按拖拽排序模块（虚线框占位、自动重排）、模块切换、新建、隐藏/显示、上移/下移、重命名与删除；顶栏提供重置、取消与完成，进入编辑模式时记录布局快照，点「取消」或返回键通过 `saveLayout` 恢复快照并丢弃本次全部改动。编辑模式下卡片自身点击交互被透明层拦截。
 - **持久化与迁移**：布局以 JSON 存入 DataStore（`layout_config`），纳入 `UserSettings.layout`；备份 `settings.layout` 节点随导出/导入一并迁移，旧备份缺失或字段非法时回退本地布局；`MainViewModel.saveLayout` 乐观更新界面并在写入失败时回滚。
 
+## 一人多车（v1.10.0）
+
+- 数据隔离：`raw_records` 唯一键 `(source, vid, biz_key)`（DB v2，`MIGRATION_1_2` 重建表并将空 `vid` 回填为出现次数最多的车辆）；`DataRepository.activeVid()` = 同步游标 `vid`，为空时取数据最多的 `vid`；所有页面读取走 `bySourceVid*` / `byKey(source, vid, …)`，同一账号多辆车的同名键（`summary`、`catalog`、月度统计、车辆状态）各存一份。
+- 选车与游标：`CARS` 阶段更新 `vehicles`（`deleteNotIn` 清理已解绑车）并用 `CarSelection.choose`（显式选择 → `currentCar` → `defaultCarMark` → 游标 → 首辆）确定目标车，写入 `sync_state.selected_car_vid`；切换目标时把旧车游标存到 `sync_state.sync_cursor_car_<vid>`、载入新车游标（无则从头同步）。`switchCar(vid)` 供界面切换，互斥锁保护（同步中返回 null）。
+- 解绑恢复：非 `CARS` 阶段因业务错误（含详情阶段连续失败透传的 `SyncRetryableException.cause` 为 `ApiBusinessException`）失败时，游标 phase 重置回 `CARS`，下次同步重新确认车辆归属并切换，避免卡在已解绑车辆上。
+- 界面：总览顶部 `DashboardHero` 显示车名（`carName` 优先）与多车切换按钮（弹窗选择）、动态续航、电量条与侧视轮廓线稿；大框固定在底层，内容区（不透明渐变背景 + 圆角上沿）上滑时逐渐遮挡，滚动进度在 `graphicsLayer` 绘制阶段读取；切换车辆后清空上一辆车的页面与实时状态并按新车重载、立即同步。
+
 ## 行程加载
 
 - 行程页首屏只解析最近 60 条行程详情（`loadTripDetailsPage`），其余详情按 200 条分批解析合并（`tripsDetailsLoadingMore`），打开页面无需等待全量解析；列表页地图仅用选中行程自身的轨迹（`loadTripDetail`）。

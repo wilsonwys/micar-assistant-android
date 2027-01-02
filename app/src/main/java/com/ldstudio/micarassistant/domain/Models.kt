@@ -6,8 +6,15 @@ data class VehicleInfo(
     val carModel: String = "",
     val carPlate: String = "",
     val vin: String = "",
-    val rawJson: String = ""
-)
+    val rawJson: String = "",
+    /** 账号当前车（车辆列表 currentCar） */
+    val currentCar: Boolean = false,
+    /** 账号默认车（车辆列表 defaultCarMark） */
+    val defaultCar: Boolean = false
+) {
+    /** 展示用名称：优先账号里用户自定义的车名，其次车型 */
+    val displayName: String get() = carName.ifBlank { carModel.ifBlank { "我的车辆" } }
+}
 
 data class StatusInfo(
     val batteryLevel: Double? = null,
@@ -214,6 +221,8 @@ data class ParkingPosition(
 
 data class DashboardData(
     val vehicle: VehicleInfo? = null,
+    /** 账号下全部已绑定车辆（用于总览顶部切换车辆） */
+    val vehicles: List<VehicleInfo> = emptyList(),
     val status: StatusInfo = StatusInfo(),
     val summary: DataPageSummary = DataPageSummary(),
     val months: List<MonthStats> = emptyList(),

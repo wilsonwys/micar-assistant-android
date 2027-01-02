@@ -191,6 +191,15 @@ class RealtimeStatusPoller(
     }
 
     /** 通知总开关关闭或权限被撤销时调用：撤销现有异常通知并重置提醒状态 */
+    /** 切换车辆后清空上一辆车的实时状态，避免旧车车况短暂覆盖到新车界面 */
+    fun resetForSwitch() {
+        lastSavedRaw = null
+        lastSavedAt = 0L
+        _state.update {
+            it.copy(status = null, lastSuccessAt = null, lastAttemptAt = null, lastError = null)
+        }
+    }
+
     fun onNotificationsDisabled() {
         monitor.reset()
         VehicleNotifications.cancelAllAlerts(context)

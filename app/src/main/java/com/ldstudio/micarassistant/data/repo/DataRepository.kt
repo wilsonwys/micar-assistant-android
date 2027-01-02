@@ -4,6 +4,7 @@ import com.ldstudio.micarassistant.core.Diag
 import com.ldstudio.micarassistant.core.Sources
 import com.ldstudio.micarassistant.core.TimeUtil
 import com.ldstudio.micarassistant.core.arr
+import com.ldstudio.micarassistant.core.bool
 import com.ldstudio.micarassistant.core.long
 import com.ldstudio.micarassistant.core.num
 import com.ldstudio.micarassistant.core.obj
@@ -60,8 +61,14 @@ class DataRepository(
     suspend fun sourceCounts(): List<SourceCount> = rawDao.countsBySource()
     suspend fun countAll(): Int = rawDao.countAll()
 
-    suspend fun loadVehicle(): VehicleInfo? {
-        val v = vehicleDao.first() ?: return null
+    /**
+     * 当前查看/同步的车辆 vid：同步游标里的车优先，未同步过（仅导入备份）时取数据最多的车辆。
+     * 多车场景下所有页面读取都按该 vid 过滤，切换车辆由同步引擎改写游标完成。
+     */
+    suspend fun activeVid(): String =
+        syncEngine.loadCursor().vid.ifBlank { rawDao.mostCommonVid().orEmpty() }
+
+    private fun vehicleInfoOf(v: VehicleEntity): VehicleInfo {
         val raw = parseObj(v.rawJson)
         return VehicleInfo(
             vid = v.vid,
@@ -69,12 +76,30 @@ class DataRepository(
             carModel = v.carModel ?: "",
             carPlate = v.carPlate ?: "",
             vin = v.vin ?: "",
-            rawJson = v.rawJson
+            rawJson = v.rawJson,
+            currentCar = raw?.bool("currentCar") ?: false,
+            defaultCar = raw?.bool("defaultCarMark") ?: false
         )
     }
 
+    suspend fun loadVehicle(): VehicleInfo? {
+        val vid = activeVid()
+        val v = (if (vid.isNotBlank()) vehicleDao.byVid(vid) else null) ?: vehicleDao.first() ?: return null
+        return vehicleInfoOf(v)
+    }
+
+    /** 账号下全部已绑定车辆，当前车排在首位，其余按列表原顺序 */
+    suspend fun loadVehicles(): List<VehicleInfo> {
+        val vid = activeVid()
+        val all = vehicleDao.all().map { vehicleInfoOf(it) }
+        if (all.isEmpty()) return emptyList()
+        val current = all.firstOrNull { it.vid == vid }
+        val rest = all.filter { it.vid != vid }
+        return (listOfNotNull(current) + rest).sortedBy { if (it.vid == vid) 0 else 1 }
+    }
+
     suspend fun loadStatusRaw(): JsonObject? =
-        rawDao.bySource(Sources.STATUS, 1).firstOrNull()?.let { parseObj(it.rawJson) }
+        rawDao.bySourceVid(Sources.STATUS, activeVid(), 1).firstOrNull()?.let { parseObj(it.rawJson) }
 
     suspend fun loadStatus(): StatusInfo {
         val obj = loadStatusRaw() ?: return StatusInfo()
@@ -82,7 +107,7 @@ class DataRepository(
     }
 
     suspend fun loadMonths(limit: Int = 60): List<MonthStats> {
-        return rawDao.bySource(Sources.MONTH_STATS, limit).mapNotNull { row ->
+        return rawDao.bySourceVid(Sources.MONTH_STATS, activeVid(), limit).mapNotNull { row ->
             val obj = parseObj(row.rawJson) ?: return@mapNotNull null
             val parsed = DataParsers.parseMonthStats(obj)
             if (parsed.month.isBlank()) parsed.copy(month = row.bizKey) else parsed
@@ -90,7 +115,7 @@ class DataRepository(
     }
 
     suspend fun loadCharges(limit: Int = 400): List<ChargeRecord> {
-        return rawDao.bySource(Sources.CHARGE_RECORD, limit).mapNotNull { row ->
+        return rawDao.bySourceVid(Sources.CHARGE_RECORD, activeVid(), limit).mapNotNull { row ->
             val obj = parseObj(row.rawJson) ?: return@mapNotNull null
             DataParsers.parseChargeRecord(obj, row.occurredOn)
         }.sortedByDescending { it.startTime ?: 0L }
@@ -99,7 +124,7 @@ class DataRepository(
 
     suspend fun loadTripSummaries(limit: Int = 60): List<TripSummary> {
         val out = mutableListOf<TripSummary>()
-        for (row in rawDao.bySource(Sources.TRIP_LIST, limit)) {
+        for (row in rawDao.bySourceVid(Sources.TRIP_LIST, activeVid(), limit)) {
             val obj = parseObj(row.rawJson) ?: continue
             val dayStr = obj.str("dayStr") ?: row.bizKey
             for (e in obj.arr("carTripList")) {
@@ -117,15 +142,15 @@ class DataRepository(
     }
 
     suspend fun loadDetails(limit: Int = 2000): List<TripDetail> =
-        sortTripDetails(rawDao.bySource(Sources.TRIP_DETAIL, limit).mapNotNull { parseDetailRow(it) })
+        sortTripDetails(rawDao.bySourceVid(Sources.TRIP_DETAIL, activeVid(), limit).mapNotNull { parseDetailRow(it) })
 
     /** 按下标分页读取行程详情（行程页首批先上屏，其余分批加载） */
     suspend fun loadTripDetailsPage(limit: Int, offset: Int): List<TripDetail> =
-        sortTripDetails(rawDao.bySourcePage(Sources.TRIP_DETAIL, limit, offset).mapNotNull { parseDetailRow(it) })
+        sortTripDetails(rawDao.bySourceVidPage(Sources.TRIP_DETAIL, activeVid(), limit, offset).mapNotNull { parseDetailRow(it) })
 
     /** 同步/导入后只读取 updated_at 发生变化（新增或有更新）的行程详情 */
     suspend fun loadTripDetailsSince(sinceMs: Long, limit: Int = 2000): List<TripDetail> =
-        sortTripDetails(rawDao.bySourceUpdatedSince(Sources.TRIP_DETAIL, sinceMs, limit).mapNotNull { parseDetailRow(it) })
+        sortTripDetails(rawDao.bySourceVidUpdatedSince(Sources.TRIP_DETAIL, activeVid(), sinceMs, limit).mapNotNull { parseDetailRow(it) })
 
     private fun parseTrackRow(row: RawRecordEntity): Pair<String, List<TrackPoint>>? {
         val obj = parseObj(row.rawJson) ?: return null
@@ -137,7 +162,7 @@ class DataRepository(
     /** 全部完整轨迹点（仅足迹页与轨迹预热需要，列表页不依赖） */
     suspend fun loadTracks(limit: Int = 2000): Map<String, List<TrackPoint>> {
         val map = LinkedHashMap<String, List<TrackPoint>>()
-        for (row in rawDao.bySource(Sources.TRIP_TRACK, limit)) {
+        for (row in rawDao.bySourceVid(Sources.TRIP_TRACK, activeVid(), limit)) {
             val (tripId, pts) = parseTrackRow(row) ?: continue
             map[tripId] = pts
         }
@@ -147,7 +172,7 @@ class DataRepository(
     /** 同步/导入后只重解析 updated_at 发生变化的轨迹 */
     suspend fun loadTracksSince(sinceMs: Long, limit: Int = 2000): Map<String, List<TrackPoint>> {
         val map = LinkedHashMap<String, List<TrackPoint>>()
-        for (row in rawDao.bySourceUpdatedSince(Sources.TRIP_TRACK, sinceMs, limit)) {
+        for (row in rawDao.bySourceVidUpdatedSince(Sources.TRIP_TRACK, activeVid(), sinceMs, limit)) {
             val (tripId, pts) = parseTrackRow(row) ?: continue
             map[tripId] = pts
         }
@@ -155,7 +180,9 @@ class DataRepository(
     }
 
     suspend fun loadDashboard(): DashboardData {
-        val vehicle = loadVehicle()
+        val vid = activeVid()
+        val vehicles = loadVehicles()
+        val vehicle = vehicles.firstOrNull() ?: loadVehicle()
         val status = loadStatus()
         val months = loadMonths(60)
         val charges = loadCharges(400)
@@ -163,7 +190,7 @@ class DataRepository(
         val cursor = syncEngine.loadCursor()
         val counts = sourceCounts().map { it.source to it.n }
 
-        val dataPageRow = rawDao.bySource(Sources.DATA_PAGE, 1).firstOrNull()
+        val dataPageRow = rawDao.bySourceVid(Sources.DATA_PAGE, vid, 1).firstOrNull()
         val dp = dataPageRow?.let { parseObj(it.rawJson) }
         val stat = dp?.obj("stat")
         val energy = dp?.obj("energyStat")
@@ -179,12 +206,12 @@ class DataRepository(
             adMileagePercent = noa?.str("adMileagePercent") ?: "",
             adMileage = noa?.num("adMileage")
         )
-        val parkingRow = rawDao.bySource(Sources.PARKING, 1).firstOrNull()
+        val parkingRow = rawDao.bySourceVid(Sources.PARKING, vid, 1).firstOrNull()
         val parking = parkingRow?.let { parseObj(it.rawJson)?.str("parkingSpotNumber") } ?: ""
         // 停车位置使用 refreshResults 的实时位置（iid 13.1.8/13.1.9/13.1.10），不再依赖行程结束位置
         val parkingPosition = parkingPositionOf(status)
         val latestDetail = trips.firstOrNull()?.tripId?.takeIf { it.isNotBlank() }
-            ?.let { rawDao.byKey(Sources.TRIP_DETAIL, it) }
+            ?.let { rawDao.byKey(Sources.TRIP_DETAIL, vid, it) }
             ?.let { parseObj(it.rawJson) }
             ?.let { DataParsers.parseTripDetail(it) }
         val lastTripScore = latestDetail?.drivingPerformance
@@ -195,6 +222,7 @@ class DataRepository(
         val mileage = MileageCalculator.compute(months, totalMileage)
         return DashboardData(
             vehicle = vehicle,
+            vehicles = vehicles,
             status = status,
             summary = summary,
             months = months,
@@ -220,7 +248,8 @@ class DataRepository(
     suspend fun loadTripsData(): TripsData = TripsData(details = loadDetails(2000))
 
     suspend fun loadTripDetail(tripId: String): TripDetailData {
-        val detailRow = rawDao.byKey(Sources.TRIP_DETAIL, tripId)
+        val vid = activeVid()
+        val detailRow = rawDao.byKey(Sources.TRIP_DETAIL, vid, tripId) ?: rawDao.byKeyAny(Sources.TRIP_DETAIL, tripId)
         val detailObj = detailRow?.let { parseObj(it.rawJson) }
         // 排查 NOA 里程恒为 0：记录当前行程详情实际返回的字段名与 NOA 相关原始值（脱敏后进入调试信息）
         if (detailObj != null) {
@@ -239,7 +268,7 @@ class DataRepository(
             val d = DataParsers.parseTripDetail(o)
             if (d.tripId.isBlank()) d.copy(tripId = tripId) else d
         }
-        val trackRow = rawDao.byKey(Sources.TRIP_TRACK, tripId)
+        val trackRow = rawDao.byKey(Sources.TRIP_TRACK, vid, tripId) ?: rawDao.byKeyAny(Sources.TRIP_TRACK, tripId)
         val pts = trackRow?.let { parseObj(it.rawJson)?.let { o -> DataParsers.parseTrackPoints(o) } } ?: emptyList()
         return TripDetailData(detail = detail, fullTrack = pts)
     }
@@ -321,7 +350,7 @@ class DataRepository(
                 RawRecordEntity(
                     source = source,
                     bizKey = bizKey,
-                    vid = o.str("vid"),
+                    vid = o.str("vid").orEmpty(),
                     occurredOn = occurred,
                     rawJson = rawStr,
                     firstSeen = now,

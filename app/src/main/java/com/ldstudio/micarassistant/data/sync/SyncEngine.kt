@@ -11,7 +11,10 @@ import com.ldstudio.micarassistant.core.arr
 import com.ldstudio.micarassistant.core.long
 import com.ldstudio.micarassistant.core.num
 import com.ldstudio.micarassistant.core.obj
+import com.ldstudio.micarassistant.core.bool
 import com.ldstudio.micarassistant.core.str
+import com.ldstudio.micarassistant.domain.CarOption
+import com.ldstudio.micarassistant.domain.CarSelection
 import com.ldstudio.micarassistant.data.local.MicarDatabase
 import com.ldstudio.micarassistant.data.local.RawRecordEntity
 import com.ldstudio.micarassistant.data.local.SyncStateEntity
@@ -256,7 +259,8 @@ class SyncEngine(
         stateDao.put(SyncStateEntity(CURSOR_KEY, json.encodeToString(cursor), System.currentTimeMillis()))
     }
 
-    private suspend fun exists(source: String, bizKey: String): Boolean = rawDao.byKey(source, bizKey) != null
+    private suspend fun exists(source: String, vid: String, bizKey: String): Boolean =
+        rawDao.byKey(source, vid, bizKey) != null
 
     private fun formatDate(raw: String?): String? {
         if (raw.isNullOrBlank()) return null
@@ -330,7 +334,7 @@ class SyncEngine(
             RawRecordEntity(
                 source = source,
                 bizKey = bizKey,
-                vid = vid,
+                vid = vid.orEmpty(),
                 occurredOn = occurredOn,
                 rawJson = obj.toString(),
                 firstSeen = now,
@@ -406,17 +410,17 @@ class SyncEngine(
         return out
     }
 
-    private suspend fun tripListExists(day: String): Boolean {
-        if (exists(Sources.TRIP_LIST, day)) return true
+    private suspend fun tripListExists(vid: String, day: String): Boolean {
+        if (exists(Sources.TRIP_LIST, vid, day)) return true
         if (day.length == 8) {
             val dashed = "${day.take(4)}-${day.substring(4, 6)}-${day.substring(6, 8)}"
-            return exists(Sources.TRIP_LIST, dashed)
+            return exists(Sources.TRIP_LIST, vid, dashed)
         }
         return false
     }
 
-    private suspend fun tripNeedsFetch(tripId: String): Boolean =
-        !exists(Sources.TRIP_DETAIL, tripId) || !exists(Sources.TRIP_TRACK, tripId)
+    private suspend fun tripNeedsFetch(vid: String, tripId: String): Boolean =
+        !exists(Sources.TRIP_DETAIL, vid, tripId) || !exists(Sources.TRIP_TRACK, vid, tripId)
 
     /**
      * 保存某天的行程列表并返回实际 bizKey：
@@ -434,15 +438,15 @@ class SyncEngine(
         val savedKey = saveRaw(Sources.TRIP_LIST, toSave, vid)
         if (compact.length == 8) {
             val dashed = "${compact.take(4)}-${compact.substring(4, 6)}-${compact.substring(6, 8)}"
-            if (dashed != savedKey) rawDao.deleteByKey(Sources.TRIP_LIST, dashed)
+            if (dashed != savedKey) rawDao.deleteByKeyVid(Sources.TRIP_LIST, vid, dashed)
         }
         return savedKey
     }
 
     /** 扫描本地全部行程列表，找出缺少详情或轨迹的行程 id（用于补漏） */
-    private suspend fun missingTripIds(): List<String> {
+    private suspend fun missingTripIds(vid: String): List<String> {
         val ids = LinkedHashSet<String>()
-        for (row in rawDao.bySource(Sources.TRIP_LIST, 1000)) {
+        for (row in rawDao.bySourceVid(Sources.TRIP_LIST, vid, 1000)) {
             val obj = runCatching { client.parseElement(row.rawJson) as? JsonObject }.getOrNull() ?: continue
             for (t in obj.arr("carTripList")) {
                 val trip = t as? JsonObject ?: continue
@@ -452,7 +456,7 @@ class SyncEngine(
         }
         val out = mutableListOf<String>()
         for (id in ids) {
-            if (!exists(Sources.TRIP_DETAIL, id) || !exists(Sources.TRIP_TRACK, id)) out.add(id)
+            if (!exists(Sources.TRIP_DETAIL, vid, id) || !exists(Sources.TRIP_TRACK, vid, id)) out.add(id)
         }
         return out
     }
@@ -569,15 +573,39 @@ class SyncEngine(
                 val cars = mutableListOf<JsonObject>()
                 data?.arr("ownCarList")?.filterIsInstance<JsonObject>()?.let { cars.addAll(it) }
                 data?.arr("authorizedCarList")?.filterIsInstance<JsonObject>()?.let { cars.addAll(it) }
+                val options = mutableListOf<CarOption>()
                 val vids = mutableListOf<String>()
                 for (c in cars) {
                     val vid = client.decodeVid(c)
+                    if (vid.isBlank()) continue
                     saveRaw(Sources.CARS, c, vid)
                     val saved = saveVehicle(c)
-                    if (saved.isNotBlank()) vids.add(saved)
+                    if (saved.isNotBlank()) {
+                        vids.add(saved)
+                        options.add(
+                            CarOption(
+                                vid = saved,
+                                currentCar = c.bool("currentCar") ?: false,
+                                defaultCar = c.bool("defaultCarMark") ?: false
+                            )
+                        )
+                    }
                 }
                 if (vids.isEmpty()) throw IllegalStateException("账号下未找到车辆")
-                return commit(cursor.copy(vid = vids.first(), phase = SyncPhases.MONTHS), "检查车辆完成")
+                // 清理已解绑车辆（保留各车历史数据，仅车辆列表随账号最新绑定关系更新）
+                vehicleDao.deleteNotIn(vids)
+                val selected = stateDao.get(SELECTED_VID_KEY).orEmpty()
+                val target = CarSelection.choose(options, selected, cursor.vid)
+                stateDao.put(SyncStateEntity(SELECTED_VID_KEY, target, System.currentTimeMillis()))
+                if (target.isNotBlank() && target != cursor.vid) {
+                    // 账号当前车变化或已解绑 → 切到目标车自己的游标（保存旧车进度，载入新车进度或从头同步）
+                    if (cursor.vid.isNotBlank()) saveCarCursor(cursor)
+                    val restored = loadCarCursor(target)
+                    val base = restored?.copy(vid = target) ?: SyncCursor(vid = target)
+                    val next = base.copy(phase = if (base.phase == SyncPhases.CARS) SyncPhases.MONTHS else base.phase)
+                    return commit(next, if (cursor.vid.isBlank()) "已选择车辆" else "已切换车辆")
+                }
+                return commit(cursor.copy(vid = target, phase = SyncPhases.MONTHS), "检查车辆完成")
             }
 
             SyncPhases.MONTHS -> {
@@ -612,7 +640,7 @@ class SyncEngine(
                 }
                 var next = cursor.copy(monthIdx = idx, records = records)
                 if (idx >= months.size) {
-                    val rows = rawDao.bySource(Sources.MONTH_STATS, 200).mapNotNull {
+                    val rows = rawDao.bySourceVid(Sources.MONTH_STATS, vid, 200).mapNotNull {
                         runCatching { client.parseElement(it.rawJson) as? JsonObject }.getOrNull()
                     }
                     val active = activeDaysFromStats(rows)
@@ -706,7 +734,7 @@ class SyncEngine(
                 while (budget() && idx < activeDays.size) {
                     val day = activeDays[idx++]
                     val expired = day < cutoff
-                    val exists = tripListExists(day)
+                    val exists = tripListExists(vid, day)
                     if (!shouldFetchTripList(day, recheckFrom, exists, emptyDays.toSet(), expired)) continue
                     val resp = callWithRetry("行程列表 $day") { client.getTripList(auth, vid, day) }
                     val dataEl = resp["data"]
@@ -721,7 +749,7 @@ class SyncEngine(
                         if (keyDay.isNotBlank()) emptyDays.remove(keyDay)
                         for (t in d.arr("carTripList").filterIsInstance<JsonObject>()) {
                             val id = t.str("tripId")
-                            if (!id.isNullOrBlank() && id !in pending && tripNeedsFetch(id)) pending.add(id)
+                            if (!id.isNullOrBlank() && id !in pending && tripNeedsFetch(vid, id)) pending.add(id)
                         }
                     }
                     if (list.isEmpty() && day < recheckFrom) emptyDays.add(day)
@@ -733,7 +761,7 @@ class SyncEngine(
                 val nextPending = if (enteringDetails) {
                     // 修复：扫描已保存的全部行程列表，把历史上漏掉详情/轨迹的行程重新入队
                     val known = pending.toMutableList()
-                    val missing = missingTripIds().filter { it !in known }
+                    val missing = missingTripIds(vid).filter { it !in known }
                     if (missing.isNotEmpty()) {
                         Diag.log("SYNC", "行程校验：补回缺失详情/轨迹 ${missing.size} 条")
                     }
@@ -796,8 +824,8 @@ class SyncEngine(
                     if (!budget()) break
                     val idx = pending.indexOf(tripId)
                     if (idx < 0) continue
-                    val needDetail = !exists(Sources.TRIP_DETAIL, tripId)
-                    val needTrack = !exists(Sources.TRIP_TRACK, tripId)
+                    val needDetail = !exists(Sources.TRIP_DETAIL, vid, tripId)
+                    val needTrack = !exists(Sources.TRIP_TRACK, vid, tripId)
                     if (!needDetail && !needTrack) {
                         pending.removeAt(idx)
                         attempts.remove(tripId)
@@ -864,7 +892,8 @@ class SyncEngine(
                     saveCursor(next)
                     emit(next, "部分行程拉取失败，已保留 ${pending.size} 条待补并稍后重试", running = false)
                     throw SyncRetryableException(
-                        "部分行程详情/轨迹连续拉取失败，已保留 ${pending.size} 条待补队列稍后自动重试：${abortError.message}"
+                        "部分行程详情/轨迹连续拉取失败，已保留 ${pending.size} 条待补队列稍后自动重试：${abortError.message}",
+                        abortError
                     )
                 }
 
@@ -1016,7 +1045,16 @@ class SyncEngine(
         } catch (e: Exception) {
             val cur = loadCursor()
             Diag.error("SYNC", "同步失败 phase=${cur.phase}", e)
-            val failed = cur.copy(lastError = e.message ?: "同步失败", lastRun = System.currentTimeMillis())
+            // 非车辆检查阶段的业务失败（如车辆已解绑导致旧 vid 失效）→ 回退到车辆检查阶段，
+            // 下次同步重新拉取车辆列表并按最新绑定关系切换/恢复，避免游标卡死在失效车辆上
+            val cause = (e as? SyncRetryableException)?.cause
+            val resetToCars = cur.phase != SyncPhases.CARS &&
+                (e is ApiBusinessException || cause is ApiBusinessException)
+            if (resetToCars) {
+                Diag.log("SYNC", "业务失败发生在 ${cur.phase}，游标重置为车辆检查阶段，下次同步重新确认车辆")
+            }
+            val base = if (resetToCars) cur.copy(phase = SyncPhases.CARS) else cur
+            val failed = base.copy(lastError = e.message ?: "同步失败", lastRun = System.currentTimeMillis())
             saveCursor(failed)
             _state.value = SyncUiState(
                 running = false,
@@ -1143,12 +1181,60 @@ class SyncEngine(
     ): SyncRunResult = runSync(maxSteps = maxSteps, timeBudgetMs = timeBudgetMs, onlyPendingTrips = true)
 
     suspend fun resetCursor() {
-        stateDao.delete(CURSOR_KEY)
+        stateDao.deleteLike("$CURSOR_KEY%")
+        stateDao.delete(SELECTED_VID_KEY)
         _state.value = SyncUiState()
+    }
+
+    /** 用户在多车之间切换：保存当前车同步进度，载入目标车进度并设为当前同步目标 */
+    suspend fun switchCar(vid: String): SyncCursor? {
+        if (vid.isBlank()) return null
+        if (!mutex.tryLock()) return null
+        try {
+            val cur = normalizeCursor(loadCursor())
+            if (cur.vid == vid) {
+                stateDao.put(SyncStateEntity(SELECTED_VID_KEY, vid, System.currentTimeMillis()))
+                return cur
+            }
+            if (cur.vid.isNotBlank()) saveCarCursor(cur)
+            stateDao.put(SyncStateEntity(SELECTED_VID_KEY, vid, System.currentTimeMillis()))
+            val restored = loadCarCursor(vid)?.let { normalizeCursor(it) }
+            val next = restored?.copy(vid = vid) ?: SyncCursor(vid = vid, phase = SyncPhases.CARS)
+            saveCursor(next)
+            _state.value = _state.value.copy(
+                phase = next.phase,
+                message = "已切换车辆",
+                lastError = null,
+                completed = false,
+                progress = syncProgressOf(next)
+            )
+            return next
+        } finally {
+            mutex.unlock()
+        }
+    }
+
+    /** 每辆车独立保存同步进度，切换回来无需重新全量拉取 */
+    private suspend fun saveCarCursor(cursor: SyncCursor) {
+        if (cursor.vid.isBlank()) return
+        stateDao.put(
+            SyncStateEntity(
+                carCursorKey(cursor.vid),
+                json.encodeToString(cursor),
+                System.currentTimeMillis()
+            )
+        )
+    }
+
+    private suspend fun loadCarCursor(vid: String): SyncCursor? {
+        val raw = stateDao.get(carCursorKey(vid)) ?: return null
+        return runCatching { json.decodeFromString<SyncCursor>(raw) }.getOrNull()
     }
 
     companion object {
         const val CURSOR_KEY = "sync_cursor"
+        const val SELECTED_VID_KEY = "selected_car_vid"
+        fun carCursorKey(vid: String): String = "${CURSOR_KEY}_car_$vid"
     }
 }
 

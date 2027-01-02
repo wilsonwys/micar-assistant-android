@@ -80,7 +80,7 @@ class RateLimitException(
 ) : XiaomiException(message)
 
 /** 可安全重试的同步异常（已保留游标与待补队列，稍后继续） */
-class SyncRetryableException(message: String) : Exception(message)
+class SyncRetryableException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 /** 接口服务端临时异常（HTTP 5xx / 408），可交给重试与后台退避续跑 */
 class RetryableApiException(message: String) : XiaomiException(message)

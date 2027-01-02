@@ -25,6 +25,16 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.10.0",
+            commit = "PENDING",
+            date = "2027-01-02",
+            changes = listOf(
+                "一人多车：多辆车并存，行程/充电/车况等数据按车辆隔离，总览页顶部可随时切换车辆",
+                "修复多车同步错车与解绑后同步不上：改为优先同步账号当前车，解绑后自动切到剩余车辆并恢复同步",
+                "总览页新增顶部车辆大框：自定义车名（多车带切换按钮）、动态续航与电量条、车辆侧视轮廓线稿，上滑时被下方内容逐渐遮挡"
+            )
+        ),
+        ChangelogEntry(
             version = "1.9.4",
             commit = "32cc221",
             date = "2026-12-31",

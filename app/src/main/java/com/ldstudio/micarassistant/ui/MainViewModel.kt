@@ -501,6 +501,51 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * 多车切换：保存当前车同步进度并载入目标车进度，清空上一辆车已加载的页面数据后按新车重新加载并同步。
+     * 同步进行中不允许切换（提示稍后再试），避免两辆车的游标互相覆盖。
+     */
+    fun switchCar(vid: String) {
+        if (vid.isBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val cursor = runCatching { syncEngine.switchCar(vid) }.getOrNull()
+            if (cursor == null) {
+                toast("正在同步中，请稍后再切换车辆")
+                return@launch
+            }
+            container.realtimePoller.resetForSwitch()
+            tripsJob?.cancel()
+            tracksJob?.cancel()
+            tripsLoadedAt = 0L
+            tracksLoadedAt = 0L
+            tripsRefreshPending = false
+            tracksRefreshPending = false
+            _state.update {
+                it.copy(
+                    dashboard = null,
+                    status = null,
+                    trips = null,
+                    tripsLoading = false,
+                    tripsDetailsLoadingMore = false,
+                    tripsTracksLoading = false,
+                    tripsTracksLoaded = false,
+                    charging = null,
+                    chargingLoading = false,
+                    efficiency = null,
+                    efficiencyLoading = false,
+                    selectedTripId = "",
+                    selectedTripData = null,
+                    tripFocusDate = "",
+                    realtime = it.realtime.copy(status = null, lastSuccessAt = null, lastError = null)
+                )
+            }
+            loadDashboardInternal()
+            loadStatusInternal()
+            toast("已切换到「${cursor.vid.take(6)}…」，正在同步该车数据")
+            if (_state.value.bound) syncNow()
+        }
+    }
+
     fun syncNow() {
         if (!_state.value.bound) {
             toast("当前未登录，请先在设置中扫码绑定后同步")

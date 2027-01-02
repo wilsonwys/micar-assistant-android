@@ -49,6 +49,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
@@ -70,6 +72,7 @@ import com.ldstudio.micarassistant.domain.LayoutCard
 import com.ldstudio.micarassistant.domain.CardSize
 import com.ldstudio.micarassistant.domain.DashboardInsights
 import com.ldstudio.micarassistant.domain.LayoutConfig
+import com.ldstudio.micarassistant.domain.LayoutDefaults
 import com.ldstudio.micarassistant.domain.LayoutGroup
 import com.ldstudio.micarassistant.domain.LayoutModule
 import com.ldstudio.micarassistant.domain.LayoutOps
@@ -316,18 +319,56 @@ fun LayoutModuleScreen(
 
     val hasContent = module.groups.any { it.cards.isNotEmpty() }
 
+    // 总览页顶部车辆大框：固定在底层不随滚动移动，下方内容区（带不透明背景与圆角上沿）滚动时逐渐遮挡它
+    val showHero = moduleId == LayoutDefaults.DASHBOARD && !editing
+    val scrollState = rememberScrollState()
+    val heroPx = with(density) { DashboardHeroHeight.toPx() }.coerceAtLeast(1f)
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .onGloballyPositioned { containerRoot = it.positionInRoot() }
     ) {
+        if (showHero) {
+            DashboardHero(
+                state = state,
+                onSwitchCar = { vid -> vm.switchCar(vid) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(DashboardHeroHeight)
+                    .graphicsLayer {
+                        // 在绘制阶段读取滚动值，避免每帧滚动触发整页重组
+                        val p = (scrollState.value / heroPx).coerceIn(0f, 1f)
+                        val scale = 1f - 0.06f * p
+                        scaleX = scale
+                        scaleY = scale
+                        transformOrigin = TransformOrigin(0.5f, 0f)
+                        alpha = 1f - 0.55f * p
+                    }
+            )
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .verticalScroll(scrollState)
         ) {
+            if (showHero) Spacer(Modifier.height(DashboardHeroHeight - 16.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (showHero) {
+                            Modifier.background(
+                                brush = Brush.verticalGradient(listOf(c.bgTop, c.bg)),
+                                shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
+                            )
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
             if (!state.bound) {
                 ErrorBanner(
                     message = "未登录仅查看本地数据，扫码后可继续同步",
@@ -401,6 +442,7 @@ fun LayoutModuleScreen(
                 )
             }
             Spacer(Modifier.height(4.dp))
+            }
         }
 
         // 拖动中的悬浮卡片：跟随手指，原位置/目标位置由虚线框占位

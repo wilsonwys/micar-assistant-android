@@ -8,7 +8,8 @@ import androidx.room.PrimaryKey
 @Entity(
     tableName = "raw_records",
     indices = [
-        Index(value = ["source", "biz_key"], unique = true),
+        // 多车数据隔离：同一来源同一业务键在不同车辆下各自独立（summary/catalog/月度统计等键会跨车重复）
+        Index(value = ["source", "vid", "biz_key"], unique = true),
         Index(value = ["source"]),
         Index(value = ["vid"]),
         Index(value = ["occurred_on"])
@@ -18,7 +19,7 @@ data class RawRecordEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val source: String,
     @ColumnInfo(name = "biz_key") val bizKey: String,
-    val vid: String? = null,
+    val vid: String = "",
     @ColumnInfo(name = "occurred_on") val occurredOn: String? = null,
     @ColumnInfo(name = "raw_json") val rawJson: String,
     @ColumnInfo(name = "first_seen") val firstSeen: Long,
