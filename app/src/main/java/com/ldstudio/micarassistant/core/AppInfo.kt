@@ -14,6 +14,8 @@ object AppInfo {
     const val VERSION_NAME = BuildConfig.VERSION_NAME
     const val VERSION_CODE = BuildConfig.VERSION_CODE
     const val PACKAGE_NAME = "com.ldstudio.micarassistant"
+    const val RELEASES_URL = "https://github.com/wilsonwys/micar-assistant-android/releases"
+    const val UPDATE_API_URL = "https://api.github.com/repos/wilsonwys/micar-assistant-android/releases/latest"
 
     const val INTRO = "面向小米汽车车主的本地数据台账：扫码登录后直连小米接口，把车辆、行程、充电与车况归档到本机，离线可查。"
 
@@ -24,6 +26,16 @@ object AppInfo {
     const val DISCLAIMER = "非官方个人工具，与小米公司无关；接口非公开，可能变更或失效，风险自负。当前仅读取数据，不含控车操作。"
 
     val changelog: List<ChangelogEntry> = listOf(
+        ChangelogEntry(
+            version = "1.13.0",
+            commit = "PENDING",
+            date = "2027-01-03",
+            changes = listOf(
+                "新增应用更新提醒：每天首次启动或回到前台跨天时检查 GitHub 最新正式版，发现新版本推送通知栏提醒，点击通知回到应用弹出更新框",
+                "更新框适配深浅色与卡片风格，展示当前/最新版本与更新内容，支持忽略本次更新（该版本不再提醒）、下次提醒（次日重新检查并再提醒）、更新（打开 GitHub Release 下载页）",
+                "设置→关于→分享按钮下方新增「检查更新」按钮，手动检查发现新版本直接弹出更新框，已是最新或检查失败有明确提示"
+            )
+        ),
         ChangelogEntry(
             version = "1.12.1",
             commit = "a006029",

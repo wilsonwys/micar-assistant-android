@@ -82,6 +82,14 @@ internal fun pickLastUsedDeviceId(
     ?.trim()
     .orEmpty()
 
+/** 更新提醒的本地状态：最近检查日期、已忽略版本、已延后到次日的版本与日期 */
+data class UpdatePromptState(
+    val lastCheckDay: String = "",
+    val ignoredVersion: String = "",
+    val snoozeVersion: String = "",
+    val snoozeDay: String = ""
+)
+
 class SettingsRepository(private val context: Context) {
     private object Keys {
         val theme = stringPreferencesKey("theme")
@@ -109,6 +117,10 @@ class SettingsRepository(private val context: Context) {
         val actualFees = stringPreferencesKey("charge_actual_fees")
         val appIcon = stringPreferencesKey("app_icon")
         val layout = stringPreferencesKey("layout_config")
+        val updateLastCheckDay = stringPreferencesKey("update_last_check_day")
+        val updateIgnoredVersion = stringPreferencesKey("update_ignored_version")
+        val updateSnoozeVersion = stringPreferencesKey("update_snooze_version")
+        val updateSnoozeDay = stringPreferencesKey("update_snooze_day")
     }
 
     val settings: Flow<UserSettings> = context.micarDataStore.data.map { p ->
@@ -187,6 +199,29 @@ class SettingsRepository(private val context: Context) {
     }
     suspend fun setLayout(config: LayoutConfig) = context.micarDataStore.edit {
         it[Keys.layout] = LayoutCodec.encode(config)
+    }
+
+    suspend fun updatePromptState(): UpdatePromptState {
+        val p = context.micarDataStore.data.first()
+        return UpdatePromptState(
+            lastCheckDay = p[Keys.updateLastCheckDay].orEmpty(),
+            ignoredVersion = p[Keys.updateIgnoredVersion].orEmpty(),
+            snoozeVersion = p[Keys.updateSnoozeVersion].orEmpty(),
+            snoozeDay = p[Keys.updateSnoozeDay].orEmpty()
+        )
+    }
+
+    suspend fun setUpdateLastCheckDay(day: String) = context.micarDataStore.edit {
+        it[Keys.updateLastCheckDay] = day
+    }
+
+    suspend fun setUpdateIgnoredVersion(version: String) = context.micarDataStore.edit {
+        it[Keys.updateIgnoredVersion] = version
+    }
+
+    suspend fun setUpdateSnooze(version: String, day: String) = context.micarDataStore.edit {
+        it[Keys.updateSnoozeVersion] = version
+        it[Keys.updateSnoozeDay] = day
     }
 
     /** 导出全部本地用户设置为备份 JSON 的 settings 节点 */

@@ -1,6 +1,7 @@
 package com.ldstudio.micarassistant.ui
 
 import android.app.Application
+import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -23,6 +24,7 @@ import com.ldstudio.micarassistant.core.Diag
 import com.ldstudio.micarassistant.core.DiagLogFiles
 import com.ldstudio.micarassistant.core.Sources
 import com.ldstudio.micarassistant.core.TimeUtil
+import com.ldstudio.micarassistant.core.UpdateNotifier
 import com.ldstudio.micarassistant.core.VehicleNotifications
 import com.ldstudio.micarassistant.core.arr
 import com.ldstudio.micarassistant.core.long
@@ -49,6 +51,9 @@ import com.ldstudio.micarassistant.domain.DashboardData
 import com.ldstudio.micarassistant.domain.DevSimCars
 import com.ldstudio.micarassistant.domain.EfficiencyData
 import com.ldstudio.micarassistant.domain.IidProbe
+import com.ldstudio.micarassistant.domain.UpdateInfo
+import com.ldstudio.micarassistant.domain.UpdatePolicy
+import com.ldstudio.micarassistant.data.update.UpdateChecker
 import com.ldstudio.micarassistant.domain.IidProbeItem
 import com.ldstudio.micarassistant.domain.IidProbeState
 import com.ldstudio.micarassistant.domain.LayoutConfig
@@ -120,7 +125,11 @@ data class AppUiState(
     val busyMessage: String? = null,
     /** 导入加密 ZIP 时弹出密码输入框 */
     val importPasswordPrompt: Boolean = false,
-    val importPasswordError: String? = null
+    val importPasswordError: String? = null,
+    /** 正在手动检查更新 */
+    val updateChecking: Boolean = false,
+    /** 当前待展示的新版本信息（发现更新 / 点击通知） */
+    val updateDialog: UpdateInfo? = null
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -131,6 +140,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val credentials = container.credentials
     private val client = container.client
     private val qrSession = container.qrSession
+    private val updateChecker = UpdateChecker()
 
     private val _state = MutableStateFlow(AppUiState())
     val state: StateFlow<AppUiState> = _state.asStateFlow()
@@ -150,6 +160,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var tracksRefreshPending: Boolean = false
     /** 等待输入解压密码的备份文件 URI */
     private var pendingImportUri: Uri? = null
+    private var autoUpdateJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -1459,5 +1470,111 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         const val TRIPS_FIRST_BATCH = 60
         /** 其余详情的后台分批大小 */
         const val TRIP_CHUNK = 200
+    }
+
+    // ---------- 应用更新检查 ----------
+
+    /**
+     * 每天首次启动 / 回到前台跨天时自动检查一次：
+     * 成功发现新版本且未被忽略、未在当天被延后时，优先发送更新通知；
+     * 没有通知权限时直接弹出更新框，避免错过提醒。
+     */
+    fun onAppForegrounded() {
+        if (autoUpdateJob?.isActive == true) return
+        autoUpdateJob = viewModelScope.launch(Dispatchers.IO) {
+            val today = UpdatePolicy.today()
+            val prefs = runCatching { settingsRepo.updatePromptState() }.getOrNull() ?: return@launch
+            if (prefs.lastCheckDay == today) return@launch
+            runCatching { settingsRepo.setUpdateLastCheckDay(today) }
+            updateChecker.check()
+                .onSuccess { info ->
+                    if (info == null) return@onSuccess
+                    if (!UpdatePolicy.shouldAutoPrompt(
+                            remoteVersion = info.version,
+                            ignoredVersion = prefs.ignoredVersion,
+                            snoozeVersion = prefs.snoozeVersion,
+                            snoozeDay = prefs.snoozeDay,
+                            today = today
+                        )
+                    ) return@onSuccess
+                    val app = getApplication<Application>()
+                    if (UpdateNotifier.canPost(app)) {
+                        UpdateNotifier.notifyUpdate(app, info)
+                    } else {
+                        _state.update { it.copy(updateDialog = info) }
+                    }
+                }
+                .onFailure { e -> Diag.log("UPDATE", "自动检查更新失败：${e.message}") }
+        }
+    }
+
+    /** 设置→关于→检查更新：手动检查忽略忽略/延后状态，发现新版本直接弹出更新框 */
+    fun checkUpdateManual() {
+        if (_state.value.updateChecking) return
+        _state.update { it.copy(updateChecking = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val today = UpdatePolicy.today()
+            runCatching { settingsRepo.setUpdateLastCheckDay(today) }
+            val result = updateChecker.check()
+            _state.update { it.copy(updateChecking = false) }
+            result
+                .onSuccess { info ->
+                    if (info == null) {
+                        toast("当前已是最新版本 v${AppInfo.VERSION_NAME}")
+                    } else {
+                        UpdateNotifier.cancelUpdate(getApplication())
+                        _state.update { it.copy(updateDialog = info) }
+                    }
+                }
+                .onFailure { e ->
+                    Diag.log("UPDATE", "手动检查更新失败：${e.message}")
+                    toast("检查更新失败，请检查网络后重试")
+                }
+        }
+    }
+
+    /** 点击更新通知后弹出更新框 */
+    fun showUpdateFromNotification(info: UpdateInfo) {
+        UpdateNotifier.cancelUpdate(getApplication())
+        _state.update { it.copy(updateDialog = info) }
+    }
+
+    fun dismissUpdateDialog() {
+        _state.update { it.copy(updateDialog = null) }
+    }
+
+    /** 忽略本次更新：记录该版本，后续自动检查不再提醒；出现更高版本时恢复提醒 */
+    fun ignoreUpdate(info: UpdateInfo) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { settingsRepo.setUpdateIgnoredVersion(info.version) }
+            UpdateNotifier.cancelUpdate(getApplication())
+            _state.update { it.copy(updateDialog = null) }
+            toast("已忽略 v${info.version}，有更高版本时会再次提醒")
+        }
+    }
+
+    /** 下次提醒：仅当天抑制，次日自动检查时会重新检查并提醒（有新版本也会提示新版本） */
+    fun snoozeUpdate(info: UpdateInfo) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val today = UpdatePolicy.today()
+            runCatching { settingsRepo.setUpdateSnooze(info.version, today) }
+            UpdateNotifier.cancelUpdate(getApplication())
+            _state.update { it.copy(updateDialog = null) }
+            toast("已延后提醒，明天检查更新时会再次提示")
+        }
+    }
+
+    /** 更新：打开 GitHub Release 下载页 */
+    fun openUpdatePage(info: UpdateInfo) {
+        val url = info.htmlUrl.ifBlank { AppInfo.RELEASES_URL }
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { getApplication<Application>().startActivity(intent) }
+            .onSuccess {
+                UpdateNotifier.cancelUpdate(getApplication())
+                _state.update { it.copy(updateDialog = null) }
+            }
+            .onFailure { toast("无法打开更新页面") }
     }
 }

@@ -77,6 +77,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.core.view.WindowCompat
@@ -90,6 +93,7 @@ import androidx.navigation.navArgument
 import com.ldstudio.micarassistant.core.AppIconManager
 import com.ldstudio.micarassistant.core.AppInfo
 import com.ldstudio.micarassistant.core.TimeUtil
+import com.ldstudio.micarassistant.core.UpdateOpenRouter
 import com.ldstudio.micarassistant.domain.LayoutConfig
 import com.ldstudio.micarassistant.domain.LayoutDefaults
 import com.ldstudio.micarassistant.domain.LayoutModule
@@ -119,6 +123,24 @@ fun MicarRoot(vm: MainViewModel = viewModel()) {
     LaunchedEffect(state.bootLoading, state.settings.appIcon) {
         if (!state.bootLoading) AppIconManager.apply(context, state.settings.appIcon)
     }
+    // 每天首次启动 / 回到前台跨天时检查更新；点击更新通知时弹出更新框
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) vm.onAppForegrounded()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(Unit) { vm.onAppForegrounded() }
+    LaunchedEffect(Unit) {
+        UpdateOpenRouter.pending.collect { info ->
+            if (info != null) {
+                vm.showUpdateFromNotification(info)
+                UpdateOpenRouter.consume()
+            }
+        }
+    }
     MicarTheme(darkTheme = darkTheme) {
         val c = LocalMicarColors.current
         // 顶部略亮、向下沉入近黑的微渐变画布，避免大面积纯色发闷
@@ -134,6 +156,15 @@ fun MicarRoot(vm: MainViewModel = viewModel()) {
                 ) { LoadingBox("正在启动…") }
                 !state.bound && !state.hasLocalData -> LoginScreen(state = state, vm = vm)
                 else -> MainScaffold(state = state, vm = vm, darkTheme = darkTheme)
+            }
+            state.updateDialog?.let { info ->
+                UpdateDialog(
+                    info = info,
+                    onIgnore = { vm.ignoreUpdate(info) },
+                    onSnooze = { vm.snoozeUpdate(info) },
+                    onUpdate = { vm.openUpdatePage(info) },
+                    onDismiss = { vm.dismissUpdateDialog() }
+                )
             }
         }
     }
@@ -417,7 +448,11 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel, darkTheme: Boolea
                     RecordsScreen(state = state, vm = vm)
                 }
                 composable("about") {
-                    AboutScreen(onShareApk = { vm.shareApk() })
+                    AboutScreen(
+                        onShareApk = { vm.shareApk() },
+                        checkingUpdate = state.updateChecking,
+                        onCheckUpdate = { vm.checkUpdateManual() }
+                    )
                 }
                 composable("tariff") {
                     TariffScreen(state = state, vm = vm)

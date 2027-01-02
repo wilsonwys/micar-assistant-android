@@ -2,6 +2,16 @@
 
 本项目版本记录与 App 内「关于 → 更新日志」保持一致，最新版本位于最上方。
 
+## 1.13.0
+
+- 应用更新提醒：
+  - 自动检查：每天首次启动或从后台回到前台跨天时检查一次 GitHub 最新 Release（`releases/latest`，只接受正式版，按 `major.minor.patch` 比较当前版本）；失败静默记录，不阻塞启动。
+  - 通知提醒：发现新版本时使用独立「更新提醒」通知渠道（`app_updates`）推送「检测到新版本 vX.Y.Z · 点击查看更新内容」；点击通知回到应用并弹出更新框（冷启动 `onCreate` 与后台唤起 `onNewIntent` 都处理）；通知权限关闭时直接弹出更新框。
+  - 更新框（`ui/UpdateDialog.kt`）：卡片渐变 + 细描边 + 强调色，自动跟随深浅色主题；展示当前版本/最新版本、可滚动更新内容，底部提供「忽略本次更新」（记录忽略版本，该版本不再自动提醒，出现更高版本恢复提醒）、「下次提醒」（仅当天抑制，次日重新检查并提醒，有新版本则提示新版本）、「更新」（打开 GitHub Release 下载页）。
+  - 手动检查：设置→关于→分享按钮下方新增「检查更新」按钮，检查中显示「正在检查更新…」；已是最新提示版本号，发现新版本直接弹出更新框，检查失败提示检查网络。
+  - 本地状态（DataStore）：`update_last_check_day`、`update_ignored_version`、`update_snooze_version`、`update_snooze_day`；新增 `VersionCompare` / `UpdatePolicy` / `UpdateReleaseParser` 与 `UpdatePolicyTest`。
+- 同步更新 README、ROADMAP、ARCHITECTURE 文档。
+
 ## 1.12.1
 
 - 模拟车辆完全脱离同步与清理逻辑：
