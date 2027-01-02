@@ -1,6 +1,13 @@
 # 更新日志
 
-本项目版本记录与 App 内「关于 → 更新日志」保持一致，最新版本位于最上方。
+本文件保留各版本详细开发记录，最新版本位于最上方；App 内「关于 → 更新日志」展示与之对应的精简摘要（每版两三句话）。
+
+## 1.13.3（待回填 commit）
+
+- 重做应用内提示条（`ui/AppToastHost`）：改用与页面卡片一致的纵向渐变、20dp 圆角与细描边，深浅色自动同步；固定位于底部导航上方（`bottom = 72.dp` + `navigationBarsPadding()`），左侧新增应用小图标（`ic_launcher_foreground` + `accentSoft` 圆角底），文案单行省略显示，即时替换时长调整为 1.8 秒。
+- 精简 App 内更新日志：`core/AppInfo.changelog` 全部 90 个历史版本改写为每版两三句核心摘要，保留版本号、commit 与日期；本文件继续保留详细记录。
+- 修复 App 内最新版本 commit 显示 `PENDING`：改为「提交功能代码 → 回填真实 commit → 再构建签名 APK」的打包顺序，APK 内 changelog 显示真实 commit。
+- 同步更新 README、ROADMAP、ARCHITECTURE 文档。
 
 ## 1.13.2
 
