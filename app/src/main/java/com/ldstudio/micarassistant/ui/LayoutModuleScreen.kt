@@ -374,7 +374,6 @@ fun LayoutModuleScreen(
         if (showHero) {
             DashboardHero(
                 state = state,
-                onSwitchCar = { vid -> vm.switchCar(vid) },
                 topInset = heroTopInset,
                 modifier = Modifier
                     .fillMaxWidth()

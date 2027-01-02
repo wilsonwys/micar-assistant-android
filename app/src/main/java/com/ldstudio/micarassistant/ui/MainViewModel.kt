@@ -514,9 +514,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
             container.realtimePoller.resetForSwitch()
+            // 记录切换前已打开的页面，清空后按新车重新加载，避免在行程/充电/统计页切车后空白
+            val hadTrips = _state.value.trips != null
+            val hadCharging = _state.value.charging != null
+            val hadEfficiency = _state.value.efficiency != null
             clearLoadedForCarSwitch()
             loadDashboardInternal()
             loadStatusInternal()
+            if (hadTrips) ensureTrips()
+            if (hadCharging) ensureCharging()
+            if (hadEfficiency) ensureEfficiency()
             val vName = runCatching { repo.loadVehicle()?.displayName }.getOrNull()
             toast("已切换到「${vName ?: cursor.vid.take(6)}」，正在同步该车数据")
             if (_state.value.bound) syncNow()

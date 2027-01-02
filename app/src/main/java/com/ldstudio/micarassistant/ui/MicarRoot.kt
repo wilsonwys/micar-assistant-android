@@ -4,9 +4,15 @@ import android.app.Activity
 import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,10 +36,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.ChevronLeft
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -42,7 +51,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -61,7 +69,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -79,6 +87,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.ldstudio.micarassistant.core.AppIconManager
+import com.ldstudio.micarassistant.core.AppInfo
 import com.ldstudio.micarassistant.core.TimeUtil
 import com.ldstudio.micarassistant.domain.LayoutConfig
 import com.ldstudio.micarassistant.domain.LayoutDefaults
@@ -148,6 +157,9 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel, darkTheme: Boolea
     // 进入编辑模式时的布局快照：点「取消」时恢复，丢弃本次编辑的全部改动
     var editSnapshot by remember { mutableStateOf<LayoutConfig?>(null) }
     var resetConfirm by remember { mutableStateOf(false) }
+    // 顶栏右侧胶囊操作条展开状态；任意其他位置点击或路由变化时收起
+    var topActionsExpanded by remember { mutableStateOf(false) }
+    var showCarPicker by remember { mutableStateOf(false) }
     // 编辑模式下模块按钮的窗口坐标，以及拖动卡片组时悬停的目标模块
     val editBarChipBounds = remember { mutableMapOf<String, Rect>() }
     var groupDropTarget by remember { mutableStateOf<String?>(null) }
@@ -215,15 +227,15 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel, darkTheme: Boolea
         if (last != null) "最后同步 ${TimeUtil.formatSync(last)}" else "尚未同步"
     }
 
+    val vehicles = state.dashboard?.vehicles.orEmpty()
+    val currentVehicle = state.dashboard?.vehicle
+    val vehicleName = currentVehicle?.displayName?.takeIf { it.isNotBlank() } ?: AppInfo.APP_NAME
+    LaunchedEffect(route, editing) { topActionsExpanded = false }
+
+    // 模块页左上角标题统一显示当前车辆名；设置等工具页保留功能标题
     val title = when {
         editing -> "编辑布局"
-        currentModule != null -> when (currentModule.builtIn) {
-            LayoutDefaults.DASHBOARD -> "总览"
-            LayoutDefaults.TRIPS -> "行程与足迹"
-            LayoutDefaults.EFFICIENCY -> "统计"
-            LayoutDefaults.CHARGING -> "充电"
-            else -> currentModule.title
-        }
+        currentModule != null -> vehicleName
         route == "settings" -> "设置"
         route == "records" -> "原始记录"
         route == "about" -> "关于与更新日志"
@@ -232,28 +244,18 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel, darkTheme: Boolea
         else -> "米车助手"
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = Color.Transparent,
-        contentWindowInsets = if (heroMode) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
+            // 真正顶栏以浮层绘制在页面之上；这里仅为非总览页预留状态栏 + 顶栏高度
             if (!heroMode) {
-                MicarTopBar(
-                    title = title,
-                    subtitle = subtitle,
-                    showBack = !isTop && !editing && rawRoute != "start",
-                    onBack = { navController.popBackStack() },
-                    onSync = { vm.syncNow() },
-                    onTogglePrivacy = { vm.togglePrivacyMode() },
-                    privacyMode = state.settings.privacyMode,
-                    onSettings = { navController.navigate("settings") },
-                    darkTheme = darkTheme,
-                    onToggleTheme = { vm.setTheme(if (darkTheme) "light" else "dark") },
-                    syncRunning = state.syncState.running,
-                    editing = editing,
-                    canEdit = isTop,
-                    onToggleEdit = { toggleEdit() },
-                    onCancelEdit = { cancelEdit() },
-                    onResetLayout = { resetConfirm = true }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .height(MicarTopBarHeight)
                 )
             }
         },
@@ -421,30 +423,71 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel, darkTheme: Boolea
                 }
             }
         }
-        if (heroMode) {
-            MicarTopBar(
-                title = title,
-                subtitle = subtitle,
-                showBack = false,
-                onBack = {},
-                onSync = { vm.syncNow() },
-                onTogglePrivacy = { vm.togglePrivacyMode() },
-                privacyMode = state.settings.privacyMode,
-                onSettings = { navController.navigate("settings") },
-                darkTheme = darkTheme,
-                onToggleTheme = { vm.setTheme(if (darkTheme) "light" else "dark") },
-                syncRunning = state.syncState.running,
-                editing = false,
-                canEdit = false,
-                onToggleEdit = {},
-                onCancelEdit = {},
-                onResetLayout = {},
-                modifier = Modifier.align(Alignment.TopCenter),
-                overlay = true,
-                overlayProgress = { heroProgress.floatValue }
+        }
+    }
+        // 展开操作条时全屏透明遮罩：点击任意其他位置自动收起（并拦截该次点击）
+        if (!editing && topActionsExpanded) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        detectTapGestures(onTap = { topActionsExpanded = false })
+                    }
             )
         }
-        }
+        // 顶栏浮层：普通页面占用预留高度，总览页透明叠在车辆大框顶部；右侧操作条展开时覆盖标题与时间
+        MicarTopBar(
+            title = title,
+            subtitle = subtitle,
+            showBack = !isTop && !editing && rawRoute != "start",
+            onBack = { navController.popBackStack() },
+            onSync = {
+                topActionsExpanded = false
+                vm.syncNow()
+            },
+            onTogglePrivacy = {
+                topActionsExpanded = false
+                vm.togglePrivacyMode()
+            },
+            privacyMode = state.settings.privacyMode,
+            onSettings = {
+                topActionsExpanded = false
+                navController.navigate("settings")
+            },
+            darkTheme = darkTheme,
+            onToggleTheme = {
+                topActionsExpanded = false
+                vm.setTheme(if (darkTheme) "light" else "dark")
+            },
+            syncRunning = state.syncState.running,
+            editing = editing,
+            canEdit = isTop,
+            onToggleEdit = {
+                topActionsExpanded = false
+                toggleEdit()
+            },
+            onCancelEdit = { cancelEdit() },
+            onResetLayout = { resetConfirm = true },
+            actionsExpanded = topActionsExpanded,
+            onActionsExpandedChange = { topActionsExpanded = it },
+            canSwitchCar = currentModule != null && vehicles.size > 1,
+            onOpenCarPicker = { showCarPicker = true },
+            modifier = Modifier.align(Alignment.TopCenter),
+            overlay = heroMode,
+            overlayProgress = { heroProgress.floatValue }
+        )
+    }
+
+    if (showCarPicker) {
+        VehicleSwitchDialog(
+            vehicles = vehicles,
+            currentVid = currentVehicle?.vid.orEmpty(),
+            onDismiss = { showCarPicker = false },
+            onPick = { vid ->
+                showCarPicker = false
+                vm.switchCar(vid)
+            }
+        )
     }
 
     if (resetConfirm) {
@@ -489,6 +532,10 @@ private fun MicarTopBar(
     onToggleEdit: () -> Unit,
     onCancelEdit: () -> Unit,
     onResetLayout: () -> Unit,
+    actionsExpanded: Boolean,
+    onActionsExpandedChange: (Boolean) -> Unit,
+    canSwitchCar: Boolean,
+    onOpenCarPicker: () -> Unit,
     modifier: Modifier = Modifier,
     overlay: Boolean = false,
     overlayProgress: () -> Float = { 1f }
@@ -498,8 +545,17 @@ private fun MicarTopBar(
     val titleColor = if (overlay) lerp(Color.White, c.text, p) else c.text
     val subColor = if (overlay) lerp(Color.White.copy(alpha = 0.82f), c.muted, p) else c.muted
     val actionTint = if (overlay) lerp(Color.White, c.text2, p) else c.text2
-    val actionBg = if (overlay) lerp(Color.White.copy(alpha = 0.16f), c.surface2, p) else null
-    val actionBorder = if (overlay) lerp(Color.White.copy(alpha = 0.22f), c.border, p) else null
+    val privacyTint = if (overlay) {
+        lerp(Color.White, if (privacyMode) c.accent else c.text2, p)
+    } else if (privacyMode) c.accent else c.text2
+    // 透明质感长条胶囊：半透明底 + 细描边，内部按钮无独立底色
+    val pillBg = if (overlay) {
+        lerp(Color.White.copy(alpha = 0.18f), c.surface.copy(alpha = 0.78f), p)
+    } else {
+        c.surface.copy(alpha = if (c.isDark) 0.66f else 0.78f)
+    }
+    val pillBorder = if (overlay) lerp(Color.White.copy(alpha = 0.26f), c.border, p) else c.border
+    val chipBg = if (overlay) lerp(Color.White.copy(alpha = 0.18f), c.surface2, p) else c.surface2
     // 大框顶部叠加时随滚动进度淡入页面背景色，同时调整状态栏图标深浅
     val view = LocalView.current
     DisposableEffect(overlay, overlay && p <= 0.55f, c.isDark) {
@@ -512,111 +568,267 @@ private fun MicarTopBar(
         }
         onDispose {}
     }
-    // 自绘顶栏：大标题 + 轻量圆形图标按钮，比默认 TopAppBar 更紧凑
+    // 自绘顶栏：左侧车辆名/页面标题，右侧整条透明胶囊操作区（默认仅展开箭头 + 设置）
     Box(
         modifier = modifier
             .fillMaxWidth()
             .then(if (overlay) Modifier.background(c.bgTop.copy(alpha = p)) else Modifier)
     ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .height(MicarTopBarHeight)
-            .padding(start = if (showBack) 10.dp else 18.dp, end = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (showBack) {
-            MicarActionButton(onClick = onBack, contentDescription = "返回", tint = if (overlay) titleColor else c.text) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = if (overlay) titleColor else c.text, modifier = Modifier.size(18.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .height(MicarTopBarHeight)
+                .padding(start = if (showBack) 8.dp else 18.dp, end = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (showBack) {
+                MicarActionButton(
+                    onClick = onBack,
+                    contentDescription = "返回",
+                    tint = titleColor,
+                    background = if (overlay) {
+                        lerp(Color.White.copy(alpha = 0.16f), c.surface2, p)
+                    } else {
+                        null
+                    },
+                    borderColor = if (overlay) {
+                        lerp(Color.White.copy(alpha = 0.22f), c.border, p)
+                    } else {
+                        null
+                    }
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "返回",
+                        tint = titleColor,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
             }
-            Spacer(Modifier.width(4.dp))
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontSize = 21.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.4).sp
-                ),
-                color = titleColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(1.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = subColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 86.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontSize = 21.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.4).sp
+                        ),
+                        color = titleColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (canSwitchCar) {
+                        Spacer(Modifier.width(6.dp))
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(chipBg)
+                                .border(
+                                    1.dp,
+                                    if (overlay) {
+                                        lerp(Color.White.copy(alpha = 0.22f), c.border, p)
+                                    } else {
+                                        c.border
+                                    },
+                                    RoundedCornerShape(999.dp)
+                                )
+                                .clickable(onClickLabel = "切换车辆", onClick = onOpenCarPicker)
+                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.SwapHoriz,
+                                contentDescription = "切换车辆",
+                                tint = titleColor,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(1.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = subColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
         if (editing) {
-            TextButton(onClick = onResetLayout, modifier = Modifier.height(34.dp)) {
-                Text("重置", style = MaterialTheme.typography.labelMedium, color = c.text2)
-            }
-            TextButton(onClick = onCancelEdit, modifier = Modifier.height(34.dp)) {
-                Text("取消", style = MaterialTheme.typography.labelMedium, color = c.text2)
-            }
-            TextButton(onClick = onToggleEdit, modifier = Modifier.height(34.dp)) {
-                Text("完成", style = MaterialTheme.typography.labelMedium, color = c.accent, fontWeight = FontWeight.SemiBold)
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .height(MicarTopBarHeight)
+                    .padding(end = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = onResetLayout, modifier = Modifier.height(34.dp)) {
+                    Text("重置", style = MaterialTheme.typography.labelMedium, color = c.text2)
+                }
+                TextButton(onClick = onCancelEdit, modifier = Modifier.height(34.dp)) {
+                    Text("取消", style = MaterialTheme.typography.labelMedium, color = c.text2)
+                }
+                TextButton(onClick = onToggleEdit, modifier = Modifier.height(34.dp)) {
+                    Text("完成", style = MaterialTheme.typography.labelMedium, color = c.accent, fontWeight = FontWeight.SemiBold)
+                }
             }
         } else {
-            if (canEdit) {
-                MicarActionButton(onClick = onToggleEdit, contentDescription = "编辑布局", tint = actionTint, background = actionBg, borderColor = actionBorder) {
-                    Icon(Icons.Outlined.Edit, contentDescription = "编辑布局", tint = actionTint, modifier = Modifier.size(17.dp))
-                }
-            }
-            MicarActionButton(onClick = onSync, contentDescription = "同步", tint = actionTint, background = actionBg, borderColor = actionBorder, enabled = !syncRunning) {
-                if (syncRunning) {
-                    CircularProgressIndicator(color = c.accent, strokeWidth = 2.dp, modifier = Modifier.size(15.dp))
-                } else {
-                    Icon(Icons.Outlined.Sync, contentDescription = "同步", tint = actionTint, modifier = Modifier.size(17.dp))
-                }
-            }
-            // 同步与设置之间：隐私按钮，闭眼=隐私模式（脱敏车牌/地址），睁眼=公开（显示完整信息）
-            MicarActionButton(
-                onClick = onTogglePrivacy,
-                contentDescription = if (privacyMode) "隐私模式已开启" else "隐私模式已关闭",
-                tint = if (overlay) lerp(Color.White, if (privacyMode) c.accent else c.text2, p) else if (privacyMode) c.accent else c.text2,
-                background = if (privacyMode) c.accentSoft else actionBg,
-                borderColor = if (privacyMode) null else actionBorder
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .height(MicarTopBarHeight)
+                    .padding(end = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = if (privacyMode) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                    contentDescription = if (privacyMode) {
-                        "隐私模式已开启，点击显示完整车牌与地址"
-                    } else {
-                        "隐私模式已关闭，点击脱敏车牌与地址"
-                    },
-                    tint = if (overlay) lerp(Color.White, if (privacyMode) c.accent else c.text2, p) else if (privacyMode) c.accent else c.text2,
-                    modifier = Modifier.size(17.dp)
-                )
-            }
-            // 深浅色快捷切换：浅色显示月亮（切深色），深色显示太阳（切浅色）
-            MicarActionButton(
-                onClick = onToggleTheme,
-                contentDescription = if (darkTheme) "切换到浅色模式" else "切换到深色模式",
-                tint = actionTint,
-                background = actionBg,
-                borderColor = actionBorder
-            ) {
-                Icon(
-                    imageVector = if (darkTheme) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
-                    contentDescription = if (darkTheme) "切换到浅色模式" else "切换到深色模式",
-                    tint = actionTint,
-                    modifier = Modifier.size(17.dp)
-                )
-            }
-            MicarActionButton(onClick = onSettings, contentDescription = "设置", tint = actionTint, background = actionBg, borderColor = actionBorder) {
-                Icon(Icons.Outlined.Settings, contentDescription = "设置", tint = actionTint, modifier = Modifier.size(17.dp))
+                // 长条透明胶囊：收起时仅 [‹ 展开][设置]；展开后向左拉长显示其余操作，
+                // 展开状态位于顶栏最上层，可覆盖车辆名与更新时间
+                Row(
+                    modifier = Modifier
+                        .animateContentSize(animationSpec = tween(220))
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(pillBg)
+                        .border(1.dp, pillBorder, RoundedCornerShape(999.dp))
+                        .padding(3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AnimatedVisibility(
+                        visible = actionsExpanded,
+                        enter = fadeIn(tween(160)),
+                        exit = fadeOut(tween(100))
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (canEdit) {
+                                PillActionButton(
+                                    onClick = {
+                                        onActionsExpandedChange(false)
+                                        onToggleEdit()
+                                    },
+                                    contentDescription = "编辑布局"
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Edit,
+                                        contentDescription = "编辑布局",
+                                        tint = actionTint,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            PillActionButton(
+                                onClick = onSync,
+                                contentDescription = "同步",
+                                enabled = !syncRunning
+                            ) {
+                                if (syncRunning) {
+                                    CircularProgressIndicator(
+                                        color = c.accent,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Sync,
+                                        contentDescription = "同步",
+                                        tint = actionTint,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            PillActionButton(
+                                onClick = onTogglePrivacy,
+                                contentDescription = if (privacyMode) "隐私模式已开启" else "隐私模式已关闭"
+                            ) {
+                                Icon(
+                                    imageVector = if (privacyMode) {
+                                        Icons.Outlined.VisibilityOff
+                                    } else {
+                                        Icons.Outlined.Visibility
+                                    },
+                                    contentDescription = if (privacyMode) {
+                                        "隐私模式已开启，点击显示完整车牌与地址"
+                                    } else {
+                                        "隐私模式已关闭，点击脱敏车牌与地址"
+                                    },
+                                    tint = privacyTint,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            PillActionButton(
+                                onClick = onToggleTheme,
+                                contentDescription = if (darkTheme) "切换到浅色模式" else "切换到深色模式"
+                            ) {
+                                Icon(
+                                    imageVector = if (darkTheme) {
+                                        Icons.Outlined.LightMode
+                                    } else {
+                                        Icons.Outlined.DarkMode
+                                    },
+                                    contentDescription = if (darkTheme) "切换到浅色模式" else "切换到深色模式",
+                                    tint = actionTint,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                    PillActionButton(
+                        onClick = { onActionsExpandedChange(!actionsExpanded) },
+                        contentDescription = if (actionsExpanded) "收起更多操作" else "展开更多操作"
+                    ) {
+                        Icon(
+                            imageVector = if (actionsExpanded) {
+                                Icons.Outlined.ChevronRight
+                            } else {
+                                Icons.Outlined.ChevronLeft
+                            },
+                            contentDescription = if (actionsExpanded) "收起更多操作" else "展开更多操作",
+                            tint = actionTint,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    PillActionButton(
+                        onClick = onSettings,
+                        contentDescription = "设置"
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Settings,
+                            contentDescription = "设置",
+                            tint = actionTint,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
             }
         }
     }
-    }
 }
+
+/** 顶栏胶囊内的图标按钮：无独立底色，由外层长条胶囊统一承载透明质感 */
+@Composable
+private fun PillActionButton(
+    onClick: () -> Unit,
+    contentDescription: String,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, onClickLabel = contentDescription, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) { content() }
+}
+
 /** 顶栏轻量圆形图标按钮：半透明面板底 + 无描边，图标 17dp，避免默认 48dp 按钮把顶栏撑大 */
 @Composable
 private fun MicarActionButton(

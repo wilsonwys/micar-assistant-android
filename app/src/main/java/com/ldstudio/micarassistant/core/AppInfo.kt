@@ -25,6 +25,16 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.12.0",
+            commit = "PENDING",
+            date = "2027-01-03",
+            changes = listOf(
+                "各模块页（总览/行程/统计/充电及自定义模块）左上角标题由页面名改为当前车辆名，副标题保留同步时间；总览大框内不再重复显示车名，多车切换按钮移至标题右侧",
+                "总览页右上角恢复「编辑布局」按钮（误随大框叠加顶栏隐藏的问题已修复）",
+                "顶栏右侧操作区收成一条透明质感长条胶囊：默认仅显示「向左展开箭头 + 设置」两个按钮，点击箭头向左拉长显示编辑/同步/隐私/深浅色，点击其他任意位置或箭头自动收起；展开时覆盖在车名与更新时间之上"
+            )
+        ),
+        ChangelogEntry(
             version = "1.11.0",
             commit = "3c300db",
             date = "2027-01-02",
