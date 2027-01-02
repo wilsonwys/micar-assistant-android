@@ -105,6 +105,10 @@ fun UpdateDialog(
                 Pill("当前 v${AppInfo.VERSION_NAME}", c.muted, c.surface2)
                 Spacer(Modifier.width(6.dp))
                 Pill("最新 v${info.version}", c.accent, c.accentSoft)
+                if (info.simulated) {
+                    Spacer(Modifier.width(6.dp))
+                    Pill("模拟预览", c.muted, c.surface2)
+                }
             }
 
             Spacer(Modifier.height(14.dp))

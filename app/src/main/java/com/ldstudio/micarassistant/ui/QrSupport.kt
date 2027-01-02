@@ -3,7 +3,6 @@ package com.ldstudio.micarassistant.ui
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -49,6 +48,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
+import com.ldstudio.micarassistant.core.ToastRouter
 import com.ldstudio.micarassistant.ui.components.ErrorBanner
 import com.ldstudio.micarassistant.ui.components.PrimaryButton
 import com.ldstudio.micarassistant.ui.components.SecondaryButton
@@ -110,7 +110,7 @@ fun QrLoginLinkActions(
                 text = "复制链接",
                 onClick = {
                     clipboard.setText(AnnotatedString(loginUrl))
-                    Toast.makeText(context, "登录链接已复制", Toast.LENGTH_SHORT).show()
+                    ToastRouter.show("登录链接已复制")
                 },
                 modifier = Modifier.weight(1f)
             )
@@ -157,7 +157,7 @@ fun rememberSaveQrAction(onSave: () -> Unit): () -> Unit {
             if (granted) {
                 onSave()
             } else {
-                Toast.makeText(context, "未授予存储权限，无法保存到相册", Toast.LENGTH_SHORT).show()
+                ToastRouter.show("未授予存储权限，无法保存到相册")
             }
         }
     }

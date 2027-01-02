@@ -22,7 +22,6 @@ import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
-import android.widget.Toast
 import androidx.compose.runtime.MutableState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -90,6 +89,7 @@ import com.amap.api.maps.model.MarkerOptions
 import com.amap.api.maps.model.Polygon as AMapPolygon
 import com.amap.api.maps.model.PolygonOptions
 import com.amap.api.maps.model.PolylineOptions
+import com.ldstudio.micarassistant.core.ToastRouter
 import com.ldstudio.micarassistant.domain.PrivacyMask
 import com.ldstudio.micarassistant.domain.RegionFootprint
 import com.ldstudio.micarassistant.domain.RegionShape
@@ -833,7 +833,7 @@ private fun MapControlBar(
     val ctx = LocalContext.current
     fun runAction(block: MapControlActions.() -> Unit) {
         val a = controls.value
-        if (a == null) Toast.makeText(ctx, "地图尚未就绪", Toast.LENGTH_SHORT).show() else a.block()
+        if (a == null) ToastRouter.show("地图尚未就绪") else a.block()
     }
     Row(
         modifier = modifier.padding(8.dp),
@@ -1027,11 +1027,7 @@ private fun OSMDroidComposable(
                         else -> lines.flatMap { it.points }
                     }
                     if (pts.isEmpty()) {
-                        Toast.makeText(
-                            context,
-                            if (regionFootprint != null) "暂无足迹区域可重置视图" else "暂无轨迹可重置视图",
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        ToastRouter.show(if (regionFootprint != null) "暂无足迹区域可重置视图" else "暂无轨迹可重置视图")
                     } else {
                         fitOsmPoints(map, pts)
                     }
@@ -1586,11 +1582,7 @@ private fun AMapComposable(
                         else -> lines.flatMap { it.points }
                     }
                     if (pts.isEmpty()) {
-                        Toast.makeText(
-                            context,
-                            if (regionFootprint != null) "暂无足迹区域可重置视图" else "暂无轨迹可重置视图",
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        ToastRouter.show(if (regionFootprint != null) "暂无足迹区域可重置视图" else "暂无轨迹可重置视图")
                     } else {
                         fitAMapPoints(view, map, pts)
                     }

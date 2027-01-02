@@ -27,6 +27,15 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.13.2",
+            commit = "PENDING",
+            date = "2027-01-03",
+            changes = listOf(
+                "开发者调试界面新增「模拟更新弹框」，无需发布 GitHub Release 即可预览更新框样式，三个按钮不写入真实提醒状态",
+                "全应用提示改为应用内即时替换式提示条（约 1.6 秒）：新提示立即顶掉前一条，不再排队等待，缩短连点版本号与增删模拟车时的提示等待时间"
+            )
+        ),
+        ChangelogEntry(
             version = "1.13.1",
             commit = "061e629",
             date = "2027-01-03",

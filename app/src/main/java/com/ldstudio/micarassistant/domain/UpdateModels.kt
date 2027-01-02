@@ -12,7 +12,9 @@ import java.time.format.DateTimeFormatter
 data class UpdateInfo(
     val version: String,
     val notes: String,
-    val htmlUrl: String
+    val htmlUrl: String,
+    /** 开发者调试触发的模拟预览：不写入忽略/延后状态，也不跳转外部页面 */
+    val simulated: Boolean = false
 )
 
 /** 版本号比较：支持 v 前缀与 1.12.10 这类多段数字 */

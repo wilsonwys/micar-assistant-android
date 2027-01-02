@@ -155,8 +155,14 @@ fun DevToolsScreen(
                     modifier = Modifier.weight(1f)
                 )
             }
+            Spacer(Modifier.height(8.dp))
+            SecondaryButton(
+                text = "模拟更新弹框",
+                onClick = { vm.showSimulatedUpdateDialog() },
+                modifier = Modifier.fillMaxWidth()
+            )
             Spacer(Modifier.height(6.dp))
-            NoteText("「写入状态日志」会把当前车辆、车况、行程数与日志条数追加到下方实时日志，切换车辆或增删模拟车后可观察变化。")
+            NoteText("「写入状态日志」会把当前车辆、车况、行程数与日志条数追加到下方实时日志；「模拟更新弹框」无需 GitHub 发布 Release 即可预览更新框样式，三个按钮不会写入真实忽略/延后状态。")
         }
 
         MicarCard(modifier = Modifier.fillMaxWidth()) {

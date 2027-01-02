@@ -1,6 +1,5 @@
 package com.ldstudio.micarassistant.ui
 
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -39,6 +38,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ldstudio.micarassistant.core.ToastRouter
 import com.ldstudio.micarassistant.core.Sources
 import com.ldstudio.micarassistant.core.TimeUtil
 import com.ldstudio.micarassistant.data.local.RawRecordEntity
@@ -219,7 +219,7 @@ private fun RawRecordCard(rec: RawRecordEntity, expanded: Boolean, privacyMode: 
                         .background(c.accentSoft)
                         .clickable {
                             clipboard.setText(AnnotatedString(raw))
-                            Toast.makeText(context, "已复制完整 JSON", Toast.LENGTH_SHORT).show()
+                            ToastRouter.show("已复制完整 JSON")
                         }
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 )
@@ -339,7 +339,7 @@ private fun IidProbePanel(state: AppUiState, vm: MainViewModel, modifier: Modifi
                         .background(c.accentSoft)
                         .clickable {
                             clipboard.setText(AnnotatedString(probe.rawJson))
-                            Toast.makeText(context, "已复制探测结果 JSON", Toast.LENGTH_SHORT).show()
+                            ToastRouter.show("已复制探测结果 JSON")
                         }
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 )

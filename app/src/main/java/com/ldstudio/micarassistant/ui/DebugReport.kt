@@ -2,7 +2,6 @@ package com.ldstudio.micarassistant.ui
 
 import android.content.Intent
 import android.os.Build
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -39,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.ldstudio.micarassistant.core.ToastRouter
 import com.ldstudio.micarassistant.core.AppInfo
 import com.ldstudio.micarassistant.core.DebugArchive
 import com.ldstudio.micarassistant.core.Diag
@@ -210,7 +210,7 @@ fun DebugInfoDialog(
                         text = "复制全部",
                         onClick = {
                             clipboard.setText(AnnotatedString(report))
-                            Toast.makeText(context, "调试信息已复制", Toast.LENGTH_SHORT).show()
+                            ToastRouter.show("调试信息已复制")
                         },
                         modifier = Modifier.weight(1f)
                     )
@@ -225,7 +225,7 @@ fun DebugInfoDialog(
                             runCatching {
                                 context.startActivity(Intent.createChooser(intent, "分享调试信息"))
                             }.onFailure {
-                                Toast.makeText(context, "无法打开分享面板", Toast.LENGTH_SHORT).show()
+                                ToastRouter.show("无法打开分享面板")
                             }
                         },
                         modifier = Modifier.weight(1f)

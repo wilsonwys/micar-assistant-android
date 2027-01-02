@@ -2,7 +2,6 @@ package com.ldstudio.micarassistant.ui
 
 import android.app.Activity
 import android.content.Context
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -114,11 +113,6 @@ fun MicarRoot(vm: MainViewModel = viewModel()) {
         "light" -> false
         else -> isSystemInDarkTheme()
     }
-    LaunchedEffect(Unit) {
-        vm.events.collect { msg ->
-            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-        }
-    }
     // 每天首次启动 / 回到前台跨天时检查更新；点击更新通知时弹出更新框
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -162,6 +156,7 @@ fun MicarRoot(vm: MainViewModel = viewModel()) {
                     onDismiss = { vm.dismissUpdateDialog() }
                 )
             }
+            AppToastHost()
         }
     }
 }

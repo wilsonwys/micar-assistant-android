@@ -13,7 +13,6 @@ import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Bundle
 import android.os.Looper
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -23,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import com.ldstudio.micarassistant.core.ToastRouter
 import com.ldstudio.micarassistant.domain.CoordTransform
 import com.ldstudio.micarassistant.domain.TrackPoint
 import kotlin.math.abs
@@ -248,7 +248,7 @@ fun rememberMyLocationTracker(autoStart: Boolean = false): MyLocationTracker {
         if (result.values.any { it }) {
             tracker.start()
         } else {
-            Toast.makeText(context, "未授予定位权限，无法显示当前位置", Toast.LENGTH_SHORT).show()
+            ToastRouter.show("未授予定位权限，无法显示当前位置")
         }
     }
     tracker.requestPermission = {

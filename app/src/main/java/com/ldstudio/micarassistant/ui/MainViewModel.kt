@@ -23,6 +23,7 @@ import com.ldstudio.micarassistant.core.Diag
 import com.ldstudio.micarassistant.core.DiagLogFiles
 import com.ldstudio.micarassistant.core.Sources
 import com.ldstudio.micarassistant.core.TimeUtil
+import com.ldstudio.micarassistant.core.ToastRouter
 import com.ldstudio.micarassistant.core.UpdateNotifier
 import com.ldstudio.micarassistant.core.VehicleNotifications
 import com.ldstudio.micarassistant.core.arr
@@ -66,11 +67,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
@@ -143,9 +141,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _state = MutableStateFlow(AppUiState())
     val state: StateFlow<AppUiState> = _state.asStateFlow()
-
-    private val _events = MutableSharedFlow<String>(extraBufferCapacity = 8)
-    val events: SharedFlow<String> = _events.asSharedFlow()
 
     private var syncJob: Job? = null
     private var detailJob: Job? = null
@@ -255,7 +250,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun toast(msg: String) {
-        _events.tryEmit(msg)
+        ToastRouter.show(msg)
     }
 
     private suspend fun loadDashboardInternal() {
@@ -1535,8 +1530,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(updateDialog = null) }
     }
 
+    /** 开发者调试：不依赖 GitHub 发布，直接弹出模拟更新框预览样式 */
+    fun showSimulatedUpdateDialog() {
+        val sim = UpdateInfo(
+            version = "1.14.0",
+            notes = "优化多车切换与总览大框体验，修复若干细节问题。\n提升数据同步稳定性与轨迹加载速度。",
+            htmlUrl = AppInfo.RELEASES_URL,
+            simulated = true
+        )
+        Diag.log("DEV", "触发模拟更新弹框 v${sim.version}（仅预览，不写入提醒状态）")
+        _state.update { it.copy(updateDialog = sim) }
+    }
+
     /** 忽略本次更新：记录该版本，后续自动检查不再提醒；出现更高版本时恢复提醒 */
     fun ignoreUpdate(info: UpdateInfo) {
+        if (info.simulated) {
+            _state.update { it.copy(updateDialog = null) }
+            toast("模拟预览：已忽略 v${info.version}")
+            return
+        }
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { settingsRepo.setUpdateIgnoredVersion(info.version) }
             UpdateNotifier.cancelUpdate(getApplication())
@@ -1547,6 +1559,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 下次提醒：仅当天抑制，次日自动检查时会重新检查并提醒（有新版本也会提示新版本） */
     fun snoozeUpdate(info: UpdateInfo) {
+        if (info.simulated) {
+            _state.update { it.copy(updateDialog = null) }
+            toast("模拟预览：已延后提醒")
+            return
+        }
         viewModelScope.launch(Dispatchers.IO) {
             val today = UpdatePolicy.today()
             runCatching { settingsRepo.setUpdateSnooze(info.version, today) }
@@ -1558,6 +1575,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 更新：打开 GitHub Release 下载页 */
     fun openUpdatePage(info: UpdateInfo) {
+        if (info.simulated) {
+            _state.update { it.copy(updateDialog = null) }
+            toast("模拟预览：实际更新会打开 GitHub Release 下载页")
+            return
+        }
         val url = info.htmlUrl.ifBlank { AppInfo.RELEASES_URL }
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
