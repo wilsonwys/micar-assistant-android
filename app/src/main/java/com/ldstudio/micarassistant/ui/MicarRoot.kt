@@ -4,11 +4,9 @@ import android.app.Activity
 import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,6 +26,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -65,9 +64,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -556,6 +557,20 @@ private fun MicarTopBar(
     }
     val pillBorder = if (overlay) lerp(Color.White.copy(alpha = 0.26f), c.border, p) else c.border
     val chipBg = if (overlay) lerp(Color.White.copy(alpha = 0.18f), c.surface2, p) else c.surface2
+    // 胶囊展开区固定为「额外按钮数 × 34dp」，只对这块左侧区域做宽度动画：
+    // 右侧箭头与设置按钮保持固定，胶囊从右向左延伸、从左向右收缩，避免整体重新布局造成跳动
+    val extraCount = (if (canEdit) 1 else 0) + 3
+    val extraWidth = 34.dp * extraCount
+    val animatedExtraWidth by animateDpAsState(
+        targetValue = if (actionsExpanded && !editing) extraWidth else 0.dp,
+        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+        label = "topActionsWidth"
+    )
+    val extraFraction = if (extraWidth.value > 0f) {
+        (animatedExtraWidth.value / extraWidth.value).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
     // 大框顶部叠加时随滚动进度淡入页面背景色，同时调整状态栏图标深浅
     val view = LocalView.current
     DisposableEffect(overlay, overlay && p <= 0.55f, c.isDark) {
@@ -695,19 +710,26 @@ private fun MicarTopBar(
                 // 展开状态位于顶栏最上层，可覆盖车辆名与更新时间
                 Row(
                     modifier = Modifier
-                        .animateContentSize(animationSpec = tween(220))
                         .clip(RoundedCornerShape(999.dp))
                         .background(pillBg)
                         .border(1.dp, pillBorder, RoundedCornerShape(999.dp))
                         .padding(3.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    AnimatedVisibility(
-                        visible = actionsExpanded,
-                        enter = fadeIn(tween(160)),
-                        exit = fadeOut(tween(100))
+                    // 左侧展开区：宽度从 0 动画到全部按钮宽度；内容右对齐紧贴箭头并随宽度向左露出
+                    Box(
+                        modifier = Modifier
+                            .width(animatedExtraWidth)
+                            .clipToBounds(),
+                        contentAlignment = Alignment.CenterEnd
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (animatedExtraWidth > 0.dp) {
+                        Row(
+                            modifier = Modifier
+                                .requiredWidth(extraWidth)
+                                .graphicsLayer { alpha = extraFraction },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             if (canEdit) {
                                 PillActionButton(
                                     onClick = {
@@ -778,6 +800,7 @@ private fun MicarTopBar(
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
+                        }
                         }
                     }
                     PillActionButton(

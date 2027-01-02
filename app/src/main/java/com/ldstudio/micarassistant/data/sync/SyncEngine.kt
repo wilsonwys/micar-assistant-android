@@ -15,6 +15,7 @@ import com.ldstudio.micarassistant.core.bool
 import com.ldstudio.micarassistant.core.str
 import com.ldstudio.micarassistant.domain.CarOption
 import com.ldstudio.micarassistant.domain.CarSelection
+import com.ldstudio.micarassistant.domain.DevSimCars
 import com.ldstudio.micarassistant.data.local.MicarDatabase
 import com.ldstudio.micarassistant.data.local.RawRecordEntity
 import com.ldstudio.micarassistant.data.local.SyncStateEntity
@@ -592,8 +593,10 @@ class SyncEngine(
                     }
                 }
                 if (vids.isEmpty()) throw IllegalStateException("账号下未找到车辆")
-                // 清理已解绑车辆（保留各车历史数据，仅车辆列表随账号最新绑定关系更新）
-                vehicleDao.deleteNotIn(vids)
+                // 清理已解绑车辆（保留各车历史数据，仅车辆列表随账号最新绑定关系更新）；
+                // 开发者模拟车辆不在账号车辆列表中，不参与清理，只能从调试界面手动删除
+                val keepVids = (vids + vehicleDao.all().map { it.vid }.filter { DevSimCars.isSimVid(it) }).distinct()
+                vehicleDao.deleteNotIn(keepVids)
                 val selected = stateDao.get(SELECTED_VID_KEY).orEmpty()
                 val target = CarSelection.choose(options, selected, cursor.vid)
                 stateDao.put(SyncStateEntity(SELECTED_VID_KEY, target, System.currentTimeMillis()))
@@ -983,6 +986,11 @@ class SyncEngine(
             val originalAuth = credentials.load() ?: throw NotBoundException()
             var auth = originalAuth
             val rawCursor = loadCursor()
+            // 开发者模拟车辆仅用于本地调试：当前停在模拟车时不发起任何同步，也不改动车辆/游标
+            val selectedVid = stateDao.get(SELECTED_VID_KEY).orEmpty()
+            if (DevSimCars.isSimVid(rawCursor.vid) || DevSimCars.isSimVid(selectedVid)) {
+                return SyncRunResult(completed = true, cursor = rawCursor)
+            }
             var cursor = normalizeCursor(rawCursor)
             if (cursor != rawCursor) {
                 saveCursor(cursor)

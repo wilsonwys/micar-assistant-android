@@ -13,6 +13,7 @@ import com.ldstudio.micarassistant.data.settings.SettingsRepository
 import com.ldstudio.micarassistant.data.sync.SyncEngine
 import com.ldstudio.micarassistant.data.sync.SyncScheduler
 import com.ldstudio.micarassistant.domain.AbnormalMonitor
+import com.ldstudio.micarassistant.domain.DevSimCars
 import com.ldstudio.micarassistant.domain.AlertSettings
 import com.ldstudio.micarassistant.domain.RealtimePolicy
 import com.ldstudio.micarassistant.domain.StatusCalculator
@@ -104,6 +105,8 @@ class RealtimeStatusPoller(
         val vid = cursor?.vid?.takeIf { it.isNotBlank() }
             ?: runCatching { repository.loadVehicle()?.vid }.getOrNull().orEmpty()
         if (vid.isBlank()) return false
+        // 模拟车辆为本地调试数据，不参与实时轮询，避免覆盖本地模拟车况
+        if (DevSimCars.isSimVid(vid)) return false
 
         val now = System.currentTimeMillis()
         _state.update { it.copy(polling = true, lastAttemptAt = now) }

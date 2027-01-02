@@ -46,6 +46,7 @@ import com.ldstudio.micarassistant.data.sync.shouldSyncOnLaunch
 import com.ldstudio.micarassistant.domain.AlertCategory
 import com.ldstudio.micarassistant.domain.ChargingData
 import com.ldstudio.micarassistant.domain.DashboardData
+import com.ldstudio.micarassistant.domain.DevSimCars
 import com.ldstudio.micarassistant.domain.EfficiencyData
 import com.ldstudio.micarassistant.domain.IidProbe
 import com.ldstudio.micarassistant.domain.IidProbeItem
@@ -525,8 +526,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (hadCharging) ensureCharging()
             if (hadEfficiency) ensureEfficiency()
             val vName = runCatching { repo.loadVehicle()?.displayName }.getOrNull()
-            toast("已切换到「${vName ?: cursor.vid.take(6)}」，正在同步该车数据")
-            if (_state.value.bound) syncNow()
+            if (DevSimCars.isSimVid(vid)) {
+                toast("已切换到「${vName ?: "模拟车辆"}」（本地调试数据，不参与同步）")
+            } else {
+                toast("已切换到「${vName ?: cursor.vid.take(6)}」，正在同步该车数据")
+                if (_state.value.bound) syncNow()
+            }
         }
     }
 
@@ -642,6 +647,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (syncJob?.isActive == true || _state.value.syncState.running) return
         syncJob = viewModelScope.launch(Dispatchers.IO) {
+            val activeVid = runCatching { repo.activeVid() }.getOrDefault("")
+            if (DevSimCars.isSimVid(activeVid)) {
+                toast("模拟车辆为本地调试数据，不参与同步")
+                return@launch
+            }
             try {
                 val res = syncEngine.runSync(maxSteps = 10000, timeBudgetMs = 0L)
                 if (res.completed) {

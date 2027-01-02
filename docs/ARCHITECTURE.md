@@ -103,7 +103,7 @@
 - 解绑恢复：非 `CARS` 阶段因业务错误（含详情阶段连续失败透传的 `SyncRetryableException.cause` 为 `ApiBusinessException`）失败时，游标 phase 重置回 `CARS`，下次同步重新确认车辆归属并切换，避免卡在已解绑车辆上。
 - 界面：总览顶部 `DashboardHero` 显示动态续航与电量条，背景为压缩后的车辆实拍图（`hero_car.webp`，1440×900 WebP）；大框本体高 270dp 并从屏幕顶（含状态栏）开始绘制，顶栏透明叠入大框顶部并随滚动渐隐回常规配色；大框底部渐隐到页面背景色，内容区上沿向上羽化 40dp 融合；大框固定在底层，内容区上滑时逐渐遮挡，滚动停止时由 `HeroSnap` 按 20%（收起）/ 50%（展开）阈值自动吸附；滚动进度在 `graphicsLayer` 绘制阶段读取；切换车辆后清空上一辆车的页面与实时状态并按新车重载、立即同步。
 - 顶栏（`MicarRoot.kt` 的 `MicarTopBar`）：以根布局浮层绘制在页面之上。各模块页左上角标题为当前车辆名（`VehicleInfo.displayName`，多车时右侧有切换芯片，弹窗 `VehicleSwitchDialog` 选择），副标题为同步状态/时间；工具页保留功能标题。右侧为透明质感长条胶囊：收起时仅「向左展开箭头 + 设置」，展开后向左拉长显示编辑布局/同步/隐私模式/深浅色切换；展开时全屏透明遮罩拦截外部点击并收起，胶囊层级高于标题与更新时间；总览页顶栏随大框滚动进度在白色与常规配色间渐变。
-- 开发者调试（v1.11.0）：设置页关于卡片版本号 1.5 秒内连点 5 次进入 `DevToolsScreen`；`DevSimCars` 生成模拟第 2/3 辆车的车辆信息与状态、总览、月度、行程、充电 JSON，`DataRepository.addSimVehicle/deleteSimVehicle` 直接读写本地表（删除当前模拟车时切换到真实车辆游标）；界面支持写入当前状态快照到 `Diag`，并实时订阅 `Diag.lines` 展示、复制与清空日志。
+- 开发者调试（v1.11.0）：设置页关于卡片版本号 1.5 秒内连点 5 次进入 `DevToolsScreen`；`DevSimCars` 生成模拟第 2/3 辆车的车辆信息与状态、总览、月度、行程、充电 JSON，`DataRepository.addSimVehicle/deleteSimVehicle` 直接读写本地表（删除当前模拟车时切换到真实车辆游标）；界面支持写入当前状态快照到 `Diag`，并实时订阅 `Diag.lines` 展示、复制与清空日志。模拟车辆（`sim-dev-` 前缀）不参与同步与实时轮询：`SyncEngine.runSync` 在游标/选中车为模拟车时直接返回、`CARS` 阶段清理已解绑车辆时保留模拟车、`RealtimeStatusPoller` 跳过模拟车，只能从调试界面手动删除。
 
 ## 行程加载
 

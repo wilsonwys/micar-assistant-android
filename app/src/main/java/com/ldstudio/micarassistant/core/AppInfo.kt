@@ -25,6 +25,15 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.12.1",
+            commit = "PENDING",
+            date = "2027-01-03",
+            changes = listOf(
+                "修复切到模拟车辆后同步会清掉模拟车辆并跳回真实车辆：模拟车辆完全跳过同步与实时轮询，车辆列表清理时保留模拟车辆，只能在开发者调试界面手动删除",
+                "优化顶栏胶囊展开/收缩动画：右侧箭头与设置按钮位置固定不动，仅左侧操作区宽度做缓动展开，从右向左自然延伸、从左向右自然收缩，消除整体跳动"
+            )
+        ),
+        ChangelogEntry(
             version = "1.12.0",
             commit = "9003558",
             date = "2027-01-03",
