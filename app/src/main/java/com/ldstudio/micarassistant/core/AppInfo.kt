@@ -28,7 +28,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.13.1",
-            commit = "PENDING",
+            commit = "061e629",
             date = "2027-01-03",
             changes = listOf(
                 "「检查更新」按钮移到设置页「分享米车助手 APK」下方，关于页不再重复显示",
