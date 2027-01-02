@@ -28,7 +28,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.13.3",
-            commit = "PENDING",
+            commit = "a0fe36a",
             date = "2027-01-03",
             changes = listOf(
                 "应用内提示条改为与卡片一致的深浅色样式，固定位于底部导航上方、带应用小图标且单行显示",
