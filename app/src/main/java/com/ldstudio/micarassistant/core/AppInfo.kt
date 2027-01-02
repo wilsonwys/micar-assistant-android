@@ -28,7 +28,7 @@ object AppInfo {
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
             version = "1.13.0",
-            commit = "PENDING",
+            commit = "b644f0c",
             date = "2027-01-03",
             changes = listOf(
                 "新增应用更新提醒：每天首次启动或回到前台跨天时检查 GitHub 最新正式版，发现新版本推送通知栏提醒，点击通知回到应用弹出更新框",
