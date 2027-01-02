@@ -49,11 +49,7 @@ import com.ldstudio.micarassistant.ui.components.SectionTitle
 import com.ldstudio.micarassistant.ui.theme.LocalMicarColors
 
 @Composable
-fun AboutScreen(
-    onShareApk: () -> Unit = {},
-    checkingUpdate: Boolean = false,
-    onCheckUpdate: () -> Unit = {}
-) {
+fun AboutScreen(onShareApk: () -> Unit = {}) {
     val c = LocalMicarColors.current
     var showChangelog by remember { mutableStateOf(false) }
     Column(
@@ -127,14 +123,7 @@ fun AboutScreen(
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(6.dp))
-            SecondaryButton(
-                text = if (checkingUpdate) "正在检查更新…" else "检查更新",
-                onClick = onCheckUpdate,
-                enabled = !checkingUpdate,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(6.dp))
-            NoteText("分享当前安装包：米车助手-v${AppInfo.VERSION_NAME}.apk；检查更新会读取 GitHub 最新正式版，有新版本时弹出更新提示。")
+            NoteText("系统分享当前安装包：米车助手-v${AppInfo.VERSION_NAME}.apk")
         }
 
         MicarCard(modifier = Modifier.fillMaxWidth()) {

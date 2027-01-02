@@ -90,7 +90,6 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import com.ldstudio.micarassistant.core.AppIconManager
 import com.ldstudio.micarassistant.core.AppInfo
 import com.ldstudio.micarassistant.core.TimeUtil
 import com.ldstudio.micarassistant.core.UpdateOpenRouter
@@ -119,9 +118,6 @@ fun MicarRoot(vm: MainViewModel = viewModel()) {
         vm.events.collect { msg ->
             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
         }
-    }
-    LaunchedEffect(state.bootLoading, state.settings.appIcon) {
-        if (!state.bootLoading) AppIconManager.apply(context, state.settings.appIcon)
     }
     // 每天首次启动 / 回到前台跨天时检查更新；点击更新通知时弹出更新框
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -438,7 +434,9 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel, darkTheme: Boolea
                         vm = vm,
                         onOpenRecords = { navController.navigate("records") },
                         onOpenAbout = { navController.navigate("about") },
-                        onOpenDevTools = { navController.navigate("devtools") }
+                        onOpenDevTools = { navController.navigate("devtools") },
+                        checkingUpdate = state.updateChecking,
+                        onCheckUpdate = { vm.checkUpdateManual() }
                     )
                 }
                 composable("devtools") {
@@ -448,11 +446,7 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel, darkTheme: Boolea
                     RecordsScreen(state = state, vm = vm)
                 }
                 composable("about") {
-                    AboutScreen(
-                        onShareApk = { vm.shareApk() },
-                        checkingUpdate = state.updateChecking,
-                        onCheckUpdate = { vm.checkUpdateManual() }
-                    )
+                    AboutScreen(onShareApk = { vm.shareApk() })
                 }
                 composable("tariff") {
                     TariffScreen(state = state, vm = vm)

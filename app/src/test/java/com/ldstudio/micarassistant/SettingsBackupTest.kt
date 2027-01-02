@@ -1,6 +1,5 @@
 package com.ldstudio.micarassistant
 
-import com.ldstudio.micarassistant.core.AppIconManager
 import com.ldstudio.micarassistant.data.settings.SettingsBackup
 import com.ldstudio.micarassistant.data.settings.UserSettings
 import com.ldstudio.micarassistant.domain.LayoutConfig
@@ -49,7 +48,6 @@ class SettingsBackupTest {
                 dc = listOf(TariffSlot(0, 1440, 1.0))
             ),
             actualFees = mapOf("cid_1" to 12.34, "cid_2" to 56.78),
-            appIcon = AppIconManager.OLD,
             layout = customLayout
         )
         val root = buildJsonObject { put(SettingsBackup.KEY, SettingsBackup.encode(original)) }
@@ -70,8 +68,7 @@ class SettingsBackupTest {
             theme = "light",
             mapEnabled = true,
             mapProvider = "tiles",
-            syncIntervalMinutes = 60,
-            appIcon = AppIconManager.NEW
+            syncIntervalMinutes = 60
         )
         val root = Json.parseToJsonElement(
             """{
@@ -90,7 +87,6 @@ class SettingsBackupTest {
                 "keepAliveEnabled": "bad",
                 "tariff": [],
                 "actualFees": "bad",
-                "appIcon": "custom",
                 "layout": "bad"
               }
             }"""
@@ -107,7 +103,6 @@ class SettingsBackupTest {
         assertEquals(fallback.keepAliveEnabled, decoded.keepAliveEnabled)
         assertEquals(fallback.tariff, decoded.tariff)
         assertEquals(fallback.actualFees, decoded.actualFees)
-        assertEquals(AppIconManager.NEW, decoded.appIcon)
         assertEquals(fallback.layout, decoded.layout)
     }
 

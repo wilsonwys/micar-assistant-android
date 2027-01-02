@@ -160,7 +160,9 @@ fun SettingsScreen(
     vm: MainViewModel,
     onOpenRecords: () -> Unit,
     onOpenAbout: () -> Unit,
-    onOpenDevTools: () -> Unit = {}
+    onOpenDevTools: () -> Unit = {},
+    checkingUpdate: Boolean = false,
+    onCheckUpdate: () -> Unit = {}
 ) {
     LaunchedEffect(Unit) { vm.ensureDashboard() }
     val c = LocalMicarColors.current
@@ -908,9 +910,6 @@ fun SettingsScreen(
             }
         }
 
-        // 应用图标
-        AppIconSection(vm = vm, current = settings.appIcon)
-
         // 主题
         MicarCard(modifier = Modifier.fillMaxWidth()) {
             SectionTitle("外观主题")
@@ -976,8 +975,15 @@ fun SettingsScreen(
                 onClick = { vm.shareApk() },
                 modifier = Modifier.fillMaxWidth()
             )
+            Spacer(Modifier.height(8.dp))
+            SecondaryButton(
+                text = if (checkingUpdate) "正在检查更新…" else "检查更新",
+                onClick = onCheckUpdate,
+                enabled = !checkingUpdate,
+                modifier = Modifier.fillMaxWidth()
+            )
             Spacer(Modifier.height(6.dp))
-            NoteText("系统分享当前安装包：米车助手-v${AppInfo.VERSION_NAME}.apk")
+            NoteText("系统分享当前安装包：米车助手-v${AppInfo.VERSION_NAME}.apk；检查更新会读取 GitHub 最新正式版，有新版本时弹出更新提示。")
         }
 
         MicarCard(modifier = Modifier.fillMaxWidth()) {
