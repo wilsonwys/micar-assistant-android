@@ -89,6 +89,9 @@ interface RawRecordDao {
     @Query("DELETE FROM raw_records WHERE source = :source AND vid = :vid AND biz_key = :bizKey")
     suspend fun deleteByKeyVid(source: String, vid: String, bizKey: String)
 
+    @Query("DELETE FROM raw_records WHERE vid = :vid")
+    suspend fun deleteByVid(vid: String)
+
     @Query("SELECT * FROM raw_records ORDER BY id ASC")
     suspend fun all(): List<RawRecordEntity>
 
@@ -112,6 +115,9 @@ interface VehicleDao {
 
     @Query("DELETE FROM vehicles WHERE vid NOT IN (:vids)")
     suspend fun deleteNotIn(vids: List<String>)
+
+    @Query("DELETE FROM vehicles WHERE vid = :vid")
+    suspend fun deleteByVid(vid: String)
 
     @Query("DELETE FROM vehicles")
     suspend fun clear()

@@ -1,5 +1,7 @@
 package com.ldstudio.micarassistant.ui
 
+import android.app.Activity
+import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,11 +42,14 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -54,14 +60,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.core.view.WindowCompat
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -79,6 +88,9 @@ import com.ldstudio.micarassistant.ui.components.LoadingBox
 import com.ldstudio.micarassistant.ui.theme.LocalMicarColors
 import com.ldstudio.micarassistant.ui.theme.MicarTheme
 import kotlinx.coroutines.delay
+
+/** 顶栏含状态栏下方内容区的高度（透明叠在大框顶部时用于对齐大框内文字） */
+val MicarTopBarHeight = 58.dp
 
 @Composable
 fun MicarRoot(vm: MainViewModel = viewModel()) {
@@ -186,6 +198,23 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel, darkTheme: Boolea
         }
     }
 
+    // 总览页（非编辑）时顶栏透明叠在车辆大框上，内容区延伸到状态栏下方
+    val heroMode = !editing && currentModule?.builtIn == LayoutDefaults.DASHBOARD
+    val heroProgress = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(route, editing) {
+        if (!heroMode) heroProgress.floatValue = 0f
+    }
+    val subtitle = if (editing) {
+        "卡片跨组拖 · 卡片组跨模块移"
+    } else if (state.syncState.running) {
+        "正在同步…"
+    } else if (!state.bound) {
+        "未登录，仅查看本地数据"
+    } else {
+        val last = state.syncState.lastOk ?: state.dashboard?.cursor?.lastOk
+        if (last != null) "最后同步 ${TimeUtil.formatSync(last)}" else "尚未同步"
+    }
+
     val title = when {
         editing -> "编辑布局"
         currentModule != null -> when (currentModule.builtIn) {
@@ -198,40 +227,35 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel, darkTheme: Boolea
         route == "settings" -> "设置"
         route == "records" -> "原始记录"
         route == "about" -> "关于与更新日志"
+        route == "devtools" -> "开发者调试"
         route == "tariff" -> "电价设置"
         else -> "米车助手"
     }
 
     Scaffold(
         containerColor = Color.Transparent,
+        contentWindowInsets = if (heroMode) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets,
         topBar = {
-            MicarTopBar(
-                title = title,
-                subtitle = if (editing) {
-                    "卡片跨组拖 · 卡片组跨模块移"
-                } else if (state.syncState.running) {
-                    "正在同步…"
-                } else if (!state.bound) {
-                    "未登录，仅查看本地数据"
-                } else {
-                    val last = state.syncState.lastOk ?: state.dashboard?.cursor?.lastOk
-                    if (last != null) "最后同步 ${TimeUtil.formatSync(last)}" else "尚未同步"
-                },
-                showBack = !isTop && !editing && rawRoute != "start",
-                onBack = { navController.popBackStack() },
-                onSync = { vm.syncNow() },
-                onTogglePrivacy = { vm.togglePrivacyMode() },
-                privacyMode = state.settings.privacyMode,
-                onSettings = { navController.navigate("settings") },
-                darkTheme = darkTheme,
-                onToggleTheme = { vm.setTheme(if (darkTheme) "light" else "dark") },
-                syncRunning = state.syncState.running,
-                editing = editing,
-                canEdit = isTop,
-                onToggleEdit = { toggleEdit() },
-                onCancelEdit = { cancelEdit() },
-                onResetLayout = { resetConfirm = true }
-            )
+            if (!heroMode) {
+                MicarTopBar(
+                    title = title,
+                    subtitle = subtitle,
+                    showBack = !isTop && !editing && rawRoute != "start",
+                    onBack = { navController.popBackStack() },
+                    onSync = { vm.syncNow() },
+                    onTogglePrivacy = { vm.togglePrivacyMode() },
+                    privacyMode = state.settings.privacyMode,
+                    onSettings = { navController.navigate("settings") },
+                    darkTheme = darkTheme,
+                    onToggleTheme = { vm.setTheme(if (darkTheme) "light" else "dark") },
+                    syncRunning = state.syncState.running,
+                    editing = editing,
+                    canEdit = isTop,
+                    onToggleEdit = { toggleEdit() },
+                    onCancelEdit = { cancelEdit() },
+                    onResetLayout = { resetConfirm = true }
+                )
+            }
         },
         bottomBar = {
             if (editing) {
@@ -279,7 +303,8 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel, darkTheme: Boolea
             }
         }
     ) { inner ->
-        Column(modifier = Modifier.padding(inner).consumeWindowInsets(inner)) {
+        Box(modifier = Modifier.padding(inner).consumeWindowInsets(inner)) {
+        Column(modifier = Modifier.fillMaxSize()) {
             if (editing && currentModule?.isFixedContent == true) {
                 Text(
                     "该模块内容固定，仅支持隐藏与排序",
@@ -315,7 +340,8 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel, darkTheme: Boolea
                             onOpenSettings = { navController.navigate("settings") },
                             onOpenTrip = openTrip,
                             chipBounds = editBarChipBounds,
-                            onGroupDropHover = { groupDropTarget = it }
+                            onGroupDropHover = { groupDropTarget = it },
+                            onHeroProgress = { heroProgress.floatValue = it }
                         )
                     }
                 }
@@ -328,7 +354,8 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel, darkTheme: Boolea
                         onOpenSettings = { navController.navigate("settings") },
                         onOpenTrip = openTrip,
                         chipBounds = editBarChipBounds,
-                        onGroupDropHover = { groupDropTarget = it }
+                        onGroupDropHover = { groupDropTarget = it },
+                        onHeroProgress = { heroProgress.floatValue = it }
                     )
                 }
                 composable("trips") {
@@ -350,7 +377,8 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel, darkTheme: Boolea
                         onOpenSettings = { navController.navigate("settings") },
                         onOpenTrip = openTrip,
                         chipBounds = editBarChipBounds,
-                        onGroupDropHover = { groupDropTarget = it }
+                        onGroupDropHover = { groupDropTarget = it },
+                        onHeroProgress = { heroProgress.floatValue = it }
                     )
                 }
                 composable(
@@ -366,7 +394,8 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel, darkTheme: Boolea
                         onOpenSettings = { navController.navigate("settings") },
                         onOpenTrip = openTrip,
                         chipBounds = editBarChipBounds,
-                        onGroupDropHover = { groupDropTarget = it }
+                        onGroupDropHover = { groupDropTarget = it },
+                        onHeroProgress = { heroProgress.floatValue = it }
                     )
                 }
                 composable("settings") {
@@ -374,8 +403,12 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel, darkTheme: Boolea
                         state = state,
                         vm = vm,
                         onOpenRecords = { navController.navigate("records") },
-                        onOpenAbout = { navController.navigate("about") }
+                        onOpenAbout = { navController.navigate("about") },
+                        onOpenDevTools = { navController.navigate("devtools") }
                     )
+                }
+                composable("devtools") {
+                    DevToolsScreen(state = state, vm = vm)
                 }
                 composable("records") {
                     RecordsScreen(state = state, vm = vm)
@@ -387,6 +420,30 @@ private fun MainScaffold(state: AppUiState, vm: MainViewModel, darkTheme: Boolea
                     TariffScreen(state = state, vm = vm)
                 }
             }
+        }
+        if (heroMode) {
+            MicarTopBar(
+                title = title,
+                subtitle = subtitle,
+                showBack = false,
+                onBack = {},
+                onSync = { vm.syncNow() },
+                onTogglePrivacy = { vm.togglePrivacyMode() },
+                privacyMode = state.settings.privacyMode,
+                onSettings = { navController.navigate("settings") },
+                darkTheme = darkTheme,
+                onToggleTheme = { vm.setTheme(if (darkTheme) "light" else "dark") },
+                syncRunning = state.syncState.running,
+                editing = false,
+                canEdit = false,
+                onToggleEdit = {},
+                onCancelEdit = {},
+                onResetLayout = {},
+                modifier = Modifier.align(Alignment.TopCenter),
+                overlay = true,
+                overlayProgress = { heroProgress.floatValue }
+            )
+        }
         }
     }
 
@@ -431,21 +488,47 @@ private fun MicarTopBar(
     canEdit: Boolean,
     onToggleEdit: () -> Unit,
     onCancelEdit: () -> Unit,
-    onResetLayout: () -> Unit
+    onResetLayout: () -> Unit,
+    modifier: Modifier = Modifier,
+    overlay: Boolean = false,
+    overlayProgress: () -> Float = { 1f }
 ) {
     val c = LocalMicarColors.current
+    val p = if (overlay) overlayProgress().coerceIn(0f, 1f) else 1f
+    val titleColor = if (overlay) lerp(Color.White, c.text, p) else c.text
+    val subColor = if (overlay) lerp(Color.White.copy(alpha = 0.82f), c.muted, p) else c.muted
+    val actionTint = if (overlay) lerp(Color.White, c.text2, p) else c.text2
+    val actionBg = if (overlay) lerp(Color.White.copy(alpha = 0.16f), c.surface2, p) else null
+    val actionBorder = if (overlay) lerp(Color.White.copy(alpha = 0.22f), c.border, p) else null
+    // 大框顶部叠加时随滚动进度淡入页面背景色，同时调整状态栏图标深浅
+    val view = LocalView.current
+    DisposableEffect(overlay, overlay && p <= 0.55f, c.isDark) {
+        val activity = view.context.findActivity()
+        val window = activity?.window
+        if (window != null) {
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars =
+                if (overlay && p <= 0.55f) false else !c.isDark
+        }
+        onDispose {}
+    }
     // 自绘顶栏：大标题 + 轻量圆形图标按钮，比默认 TopAppBar 更紧凑
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (overlay) Modifier.background(c.bgTop.copy(alpha = p)) else Modifier)
+    ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .height(58.dp)
+            .height(MicarTopBarHeight)
             .padding(start = if (showBack) 10.dp else 18.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (showBack) {
-            MicarActionButton(onClick = onBack, contentDescription = "返回", tint = c.text) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = c.text, modifier = Modifier.size(18.dp))
+            MicarActionButton(onClick = onBack, contentDescription = "返回", tint = if (overlay) titleColor else c.text) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = if (overlay) titleColor else c.text, modifier = Modifier.size(18.dp))
             }
             Spacer(Modifier.width(4.dp))
         }
@@ -457,7 +540,7 @@ private fun MicarTopBar(
                     fontWeight = FontWeight.Bold,
                     letterSpacing = (-0.4).sp
                 ),
-                color = c.text,
+                color = titleColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -465,7 +548,7 @@ private fun MicarTopBar(
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.labelSmall,
-                color = c.muted,
+                color = subColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -482,23 +565,24 @@ private fun MicarTopBar(
             }
         } else {
             if (canEdit) {
-                MicarActionButton(onClick = onToggleEdit, contentDescription = "编辑布局") {
-                    Icon(Icons.Outlined.Edit, contentDescription = "编辑布局", tint = c.text2, modifier = Modifier.size(17.dp))
+                MicarActionButton(onClick = onToggleEdit, contentDescription = "编辑布局", tint = actionTint, background = actionBg, borderColor = actionBorder) {
+                    Icon(Icons.Outlined.Edit, contentDescription = "编辑布局", tint = actionTint, modifier = Modifier.size(17.dp))
                 }
             }
-            MicarActionButton(onClick = onSync, contentDescription = "同步", enabled = !syncRunning) {
+            MicarActionButton(onClick = onSync, contentDescription = "同步", tint = actionTint, background = actionBg, borderColor = actionBorder, enabled = !syncRunning) {
                 if (syncRunning) {
                     CircularProgressIndicator(color = c.accent, strokeWidth = 2.dp, modifier = Modifier.size(15.dp))
                 } else {
-                    Icon(Icons.Outlined.Sync, contentDescription = "同步", tint = c.text2, modifier = Modifier.size(17.dp))
+                    Icon(Icons.Outlined.Sync, contentDescription = "同步", tint = actionTint, modifier = Modifier.size(17.dp))
                 }
             }
             // 同步与设置之间：隐私按钮，闭眼=隐私模式（脱敏车牌/地址），睁眼=公开（显示完整信息）
             MicarActionButton(
                 onClick = onTogglePrivacy,
                 contentDescription = if (privacyMode) "隐私模式已开启" else "隐私模式已关闭",
-                tint = if (privacyMode) c.accent else c.text2,
-                background = if (privacyMode) c.accentSoft else c.surface2
+                tint = if (overlay) lerp(Color.White, if (privacyMode) c.accent else c.text2, p) else if (privacyMode) c.accent else c.text2,
+                background = if (privacyMode) c.accentSoft else actionBg,
+                borderColor = if (privacyMode) null else actionBorder
             ) {
                 Icon(
                     imageVector = if (privacyMode) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
@@ -507,29 +591,32 @@ private fun MicarTopBar(
                     } else {
                         "隐私模式已关闭，点击脱敏车牌与地址"
                     },
-                    tint = if (privacyMode) c.accent else c.text2,
+                    tint = if (overlay) lerp(Color.White, if (privacyMode) c.accent else c.text2, p) else if (privacyMode) c.accent else c.text2,
                     modifier = Modifier.size(17.dp)
                 )
             }
             // 深浅色快捷切换：浅色显示月亮（切深色），深色显示太阳（切浅色）
             MicarActionButton(
                 onClick = onToggleTheme,
-                contentDescription = if (darkTheme) "切换到浅色模式" else "切换到深色模式"
+                contentDescription = if (darkTheme) "切换到浅色模式" else "切换到深色模式",
+                tint = actionTint,
+                background = actionBg,
+                borderColor = actionBorder
             ) {
                 Icon(
                     imageVector = if (darkTheme) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
                     contentDescription = if (darkTheme) "切换到浅色模式" else "切换到深色模式",
-                    tint = c.text2,
+                    tint = actionTint,
                     modifier = Modifier.size(17.dp)
                 )
             }
-            MicarActionButton(onClick = onSettings, contentDescription = "设置") {
-                Icon(Icons.Outlined.Settings, contentDescription = "设置", tint = c.text2, modifier = Modifier.size(17.dp))
+            MicarActionButton(onClick = onSettings, contentDescription = "设置", tint = actionTint, background = actionBg, borderColor = actionBorder) {
+                Icon(Icons.Outlined.Settings, contentDescription = "设置", tint = actionTint, modifier = Modifier.size(17.dp))
             }
         }
     }
+    }
 }
-
 /** 顶栏轻量圆形图标按钮：半透明面板底 + 无描边，图标 17dp，避免默认 48dp 按钮把顶栏撑大 */
 @Composable
 private fun MicarActionButton(
@@ -537,6 +624,7 @@ private fun MicarActionButton(
     contentDescription: String,
     tint: Color = LocalMicarColors.current.text2,
     background: Color? = null,
+    borderColor: Color? = null,
     enabled: Boolean = true,
     content: @Composable () -> Unit
 ) {
@@ -548,7 +636,7 @@ private fun MicarActionButton(
             .size(34.dp)
             .clip(CircleShape)
             .background(bg)
-            .border(1.dp, c.border, CircleShape)
+            .border(1.dp, borderColor ?: c.border, CircleShape)
             .clickable(enabled = enabled, onClickLabel = contentDescription, onClick = onClick),
         contentAlignment = Alignment.Center
     ) { content() }
@@ -609,4 +697,13 @@ private fun MicarBottomBar(
             }
         }
     }
+}
+
+private fun Context.findActivity(): Activity? {
+    var ctx: Context? = this
+    while (ctx != null) {
+        if (ctx is Activity) return ctx
+        ctx = (ctx as? android.content.ContextWrapper)?.baseContext
+    }
+    return null
 }

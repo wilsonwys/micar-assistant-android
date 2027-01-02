@@ -514,35 +514,117 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
             container.realtimePoller.resetForSwitch()
-            tripsJob?.cancel()
-            tracksJob?.cancel()
-            tripsLoadedAt = 0L
-            tracksLoadedAt = 0L
-            tripsRefreshPending = false
-            tracksRefreshPending = false
-            _state.update {
-                it.copy(
-                    dashboard = null,
-                    status = null,
-                    trips = null,
-                    tripsLoading = false,
-                    tripsDetailsLoadingMore = false,
-                    tripsTracksLoading = false,
-                    tripsTracksLoaded = false,
-                    charging = null,
-                    chargingLoading = false,
-                    efficiency = null,
-                    efficiencyLoading = false,
-                    selectedTripId = "",
-                    selectedTripData = null,
-                    tripFocusDate = "",
-                    realtime = it.realtime.copy(status = null, lastSuccessAt = null, lastError = null)
-                )
-            }
+            clearLoadedForCarSwitch()
             loadDashboardInternal()
             loadStatusInternal()
-            toast("已切换到「${cursor.vid.take(6)}…」，正在同步该车数据")
+            val vName = runCatching { repo.loadVehicle()?.displayName }.getOrNull()
+            toast("已切换到「${vName ?: cursor.vid.take(6)}」，正在同步该车数据")
             if (_state.value.bound) syncNow()
+        }
+    }
+
+    /** 切换车辆前清空上一辆车已加载的页面数据与进行中的行程/轨迹任务 */
+    private fun clearLoadedForCarSwitch() {
+        tripsJob?.cancel()
+        tracksJob?.cancel()
+        tripsLoadedAt = 0L
+        tracksLoadedAt = 0L
+        tripsRefreshPending = false
+        tracksRefreshPending = false
+        _state.update {
+            it.copy(
+                dashboard = null,
+                status = null,
+                trips = null,
+                tripsLoading = false,
+                tripsDetailsLoadingMore = false,
+                tripsTracksLoading = false,
+                tripsTracksLoaded = false,
+                charging = null,
+                chargingLoading = false,
+                efficiency = null,
+                efficiencyLoading = false,
+                selectedTripId = "",
+                selectedTripData = null,
+                tripFocusDate = "",
+                realtime = it.realtime.copy(status = null, lastSuccessAt = null, lastError = null)
+            )
+        }
+    }
+
+    // ---------- 开发者调试（设置页版本号连点 5 次进入） ----------
+
+    fun addDevVehicle(index: Int) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repo.addSimVehicle(index) }
+                .onSuccess { added ->
+                    if (added) {
+                        Diag.log("DEV", "添加模拟车辆 $index 完成")
+                        reloadAllLoaded()
+                        loadDashboardInternal()
+                        toast("已添加模拟车辆 $index")
+                    } else {
+                        toast("模拟车辆 $index 已存在")
+                    }
+                }
+                .onFailure { e ->
+                    Diag.error("DEV", "添加模拟车辆 $index 失败", e)
+                    toast("添加失败：${e.message ?: "未知错误"}")
+                }
+        }
+    }
+
+    fun removeDevVehicle(index: Int) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val before = runCatching { repo.activeVid() }.getOrDefault("")
+            runCatching { repo.deleteSimVehicle(index) }
+                .onSuccess { existed ->
+                    if (!existed) {
+                        toast("模拟车辆 $index 不存在")
+                        return@onSuccess
+                    }
+                    val after = runCatching { repo.activeVid() }.getOrDefault("")
+                    if (before != after) {
+                        container.realtimePoller.resetForSwitch()
+                        clearLoadedForCarSwitch()
+                        loadDashboardInternal()
+                        loadStatusInternal()
+                    } else {
+                        reloadAllLoaded()
+                    }
+                    Diag.log("DEV", "删除模拟车辆 $index 完成")
+                    toast("已删除模拟车辆 $index")
+                }
+                .onFailure { e ->
+                    Diag.error("DEV", "删除模拟车辆 $index 失败", e)
+                    toast("删除失败：${e.message ?: "未知错误"}")
+                }
+        }
+    }
+
+    fun devReloadAll() {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { reloadAllLoaded() }
+            loadDashboardInternal()
+            toast("已刷新当前数据")
+        }
+    }
+
+    /** 把当前页面关键状态写一条到实时日志，便于观察切换车辆/增删模拟车后的变化 */
+    fun logDevSnapshot() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val s = _state.value
+            val vid = runCatching { repo.activeVid() }.getOrDefault("")
+            val vehicles = runCatching { repo.loadVehicles() }.getOrNull().orEmpty()
+            val st = s.status
+            Diag.log(
+                "DEV",
+                "快照 当前车=${vid.ifBlank { "无" }} 可选车=${vehicles.size} " +
+                    "电量=${st?.batteryLevel ?: "-"} 续航=${st?.remainingRange ?: "-"} " +
+                    "累计=${st?.totalMileage ?: "-"} 行程=${s.trips?.details?.size ?: 0} " +
+                    "日志=${Diag.lines.value.size}"
+            )
+            toast("已写入当前状态日志")
         }
     }
 

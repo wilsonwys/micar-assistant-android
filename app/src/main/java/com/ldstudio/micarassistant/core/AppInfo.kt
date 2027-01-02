@@ -25,6 +25,16 @@ object AppInfo {
 
     val changelog: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.11.0",
+            commit = "PENDING",
+            date = "2027-01-02",
+            changes = listOf(
+                "总览顶部车辆大框改用车辆实拍图（压缩 WebP，约 137KB），高度调整为旧版的 90%；顶部标题栏与右侧按钮透明融入大框，随滚动渐隐并切回页面背景色",
+                "大框底部渐隐到页面背景色、下方内容上沿羽化 40dp，二者无缝融合；滚动停止时自动吸附：上移约 20% 高度收起、下拉至 50% 以内展开",
+                "设置→关于中版本号连点 5 次进入开发者调试界面：可添加/删除模拟第 2/3 辆车数据、刷新当前数据、写入状态快照与查看/复制/清空实时日志"
+            )
+        ),
+        ChangelogEntry(
             version = "1.10.0",
             commit = "a651d22",
             date = "2027-01-02",

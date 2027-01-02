@@ -159,7 +159,8 @@ fun SettingsScreen(
     state: AppUiState,
     vm: MainViewModel,
     onOpenRecords: () -> Unit,
-    onOpenAbout: () -> Unit
+    onOpenAbout: () -> Unit,
+    onOpenDevTools: () -> Unit = {}
 ) {
     LaunchedEffect(Unit) { vm.ensureDashboard() }
     val c = LocalMicarColors.current
@@ -173,6 +174,8 @@ fun SettingsScreen(
     var clearConfirmInput by remember { mutableStateOf("") }
     var showSourceCounts by remember { mutableStateOf(false) }
     var showDebug by remember { mutableStateOf(false) }
+    var versionTapCount by remember { mutableStateOf(0) }
+    var versionTapAt by remember { mutableStateOf(0L) }
     var showManualConfig by remember { mutableStateOf(false) }
     // 输入框始终回显当前生效间隔；切换预设、应用自定义值或恢复设置后同步刷新
     var customSyncInput by remember(settings.syncIntervalMinutes) { mutableStateOf(settings.syncIntervalMinutes.toString()) }
@@ -944,7 +947,26 @@ fun SettingsScreen(
                 Spacer(Modifier.height(1.dp))
                 Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
                     Text(AppInfo.APP_NAME, style = MaterialTheme.typography.titleMedium, color = c.text)
-                    Text("v${AppInfo.VERSION_NAME} (${AppInfo.VERSION_CODE})", style = MaterialTheme.typography.labelSmall, color = c.muted)
+                    Text(
+                        "v${AppInfo.VERSION_NAME} (${AppInfo.VERSION_CODE})",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.muted,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable {
+                                val now = System.currentTimeMillis()
+                                if (now - versionTapAt > 1500L) versionTapCount = 0
+                                versionTapAt = now
+                                versionTapCount++
+                                if (versionTapCount >= 5) {
+                                    versionTapCount = 0
+                                    onOpenDevTools()
+                                } else if (versionTapCount == 3) {
+                                    vm.notify("再点 ${5 - versionTapCount} 次打开开发者调试")
+                                }
+                            }
+                            .padding(vertical = 2.dp, horizontal = 2.dp)
+                    )
                 }
                 SecondaryButton(text = "关于与更新日志", onClick = onOpenAbout)
             }

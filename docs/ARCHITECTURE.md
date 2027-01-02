@@ -101,7 +101,8 @@
 - 数据隔离：`raw_records` 唯一键 `(source, vid, biz_key)`（DB v2，`MIGRATION_1_2` 重建表并将空 `vid` 回填为出现次数最多的车辆）；`DataRepository.activeVid()` = 同步游标 `vid`，为空时取数据最多的 `vid`；所有页面读取走 `bySourceVid*` / `byKey(source, vid, …)`，同一账号多辆车的同名键（`summary`、`catalog`、月度统计、车辆状态）各存一份。
 - 选车与游标：`CARS` 阶段更新 `vehicles`（`deleteNotIn` 清理已解绑车）并用 `CarSelection.choose`（显式选择 → `currentCar` → `defaultCarMark` → 游标 → 首辆）确定目标车，写入 `sync_state.selected_car_vid`；切换目标时把旧车游标存到 `sync_state.sync_cursor_car_<vid>`、载入新车游标（无则从头同步）。`switchCar(vid)` 供界面切换，互斥锁保护（同步中返回 null）。
 - 解绑恢复：非 `CARS` 阶段因业务错误（含详情阶段连续失败透传的 `SyncRetryableException.cause` 为 `ApiBusinessException`）失败时，游标 phase 重置回 `CARS`，下次同步重新确认车辆归属并切换，避免卡在已解绑车辆上。
-- 界面：总览顶部 `DashboardHero` 显示车名（`carName` 优先）与多车切换按钮（弹窗选择）、动态续航、电量条与侧视轮廓线稿；大框固定在底层，内容区（不透明渐变背景 + 圆角上沿）上滑时逐渐遮挡，滚动进度在 `graphicsLayer` 绘制阶段读取；切换车辆后清空上一辆车的页面与实时状态并按新车重载、立即同步。
+- 界面：总览顶部 `DashboardHero` 显示车名（`carName` 优先）与多车切换按钮（弹窗选择）、动态续航、电量条，背景为压缩后的车辆实拍图（`hero_car.webp`，1440×900 WebP）；大框本体高 270dp 并从屏幕顶（含状态栏）开始绘制，标题栏与右侧按钮透明叠入大框顶部并随滚动渐隐回常规配色；大框底部渐隐到页面背景色，内容区上沿向上羽化 40dp 融合；大框固定在底层，内容区上滑时逐渐遮挡，滚动停止时由 `HeroSnap` 按 20%（收起）/ 50%（展开）阈值自动吸附；滚动进度在 `graphicsLayer` 绘制阶段读取；切换车辆后清空上一辆车的页面与实时状态并按新车重载、立即同步。
+- 开发者调试（v1.11.0）：设置页关于卡片版本号 1.5 秒内连点 5 次进入 `DevToolsScreen`；`DevSimCars` 生成模拟第 2/3 辆车的车辆信息与状态、总览、月度、行程、充电 JSON，`DataRepository.addSimVehicle/deleteSimVehicle` 直接读写本地表（删除当前模拟车时切换到真实车辆游标）；界面支持写入当前状态快照到 `Diag`，并实时订阅 `Diag.lines` 展示、复制与清空日志。
 
 ## 行程加载
 
@@ -145,6 +146,6 @@
 ## 已知限制
 
 - 小米汽车接口为非公开协议，存在变更、限流或失效风险。
-- 当前只读展示，不包含控车等写操作；默认只展示账号下第一辆车。
+- 当前只读展示，不包含控车等写操作；多车时可在总览顶部大框切换车辆。
 - 同步依赖本机网络，登录态失效后需重新扫码。
 - 调试 ZIP 已脱敏但未加密，分享前建议自行检查。

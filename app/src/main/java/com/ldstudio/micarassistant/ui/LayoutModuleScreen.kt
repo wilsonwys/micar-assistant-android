@@ -8,6 +8,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -43,12 +46,15 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -73,6 +79,7 @@ import com.ldstudio.micarassistant.domain.CardSize
 import com.ldstudio.micarassistant.domain.DashboardInsights
 import com.ldstudio.micarassistant.domain.LayoutConfig
 import com.ldstudio.micarassistant.domain.LayoutDefaults
+import com.ldstudio.micarassistant.domain.HeroSnap
 import com.ldstudio.micarassistant.domain.LayoutGroup
 import com.ldstudio.micarassistant.domain.LayoutModule
 import com.ldstudio.micarassistant.domain.LayoutOps
@@ -100,7 +107,8 @@ fun LayoutModuleScreen(
     onOpenSettings: () -> Unit,
     onOpenTrip: (String, String) -> Unit,
     chipBounds: Map<String, Rect> = emptyMap(),
-    onGroupDropHover: (String?) -> Unit = {}
+    onGroupDropHover: (String?) -> Unit = {},
+    onHeroProgress: (Float) -> Unit = {}
 ) {
     LaunchedEffect(Unit) {
         vm.ensureDashboard()
@@ -319,10 +327,44 @@ fun LayoutModuleScreen(
 
     val hasContent = module.groups.any { it.cards.isNotEmpty() }
 
-    // 总览页顶部车辆大框：固定在底层不随滚动移动，下方内容区（带不透明背景与圆角上沿）滚动时逐渐遮挡它
+    // 总览页顶部车辆大框：固定在底层不随滚动移动，向下滚动时淡出并收缩；
+    // 滚动停止时按阈值自动吸附：上移超过大框高度 20% 收起，下拉超过 50% 展开。
     val showHero = moduleId == LayoutDefaults.DASHBOARD && !editing
     val scrollState = rememberScrollState()
     val heroPx = with(density) { DashboardHeroHeight.toPx() }.coerceAtLeast(1f)
+    // 顶部状态栏 + 顶栏高度：大框从屏幕顶（含状态栏）开始绘制，顶栏透明叠在其上
+    val heroTopInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + MicarTopBarHeight
+    val heroTotalHeight = heroTopInset + DashboardHeroHeight
+    var heroExpanded by remember(showHero) { mutableStateOf(true) }
+    LaunchedEffect(showHero) {
+        if (!showHero) {
+            onHeroProgress(0f)
+            return@LaunchedEffect
+        }
+        snapshotFlow { (scrollState.value / heroPx).coerceIn(0f, 1f) }
+            .collect { onHeroProgress(it) }
+    }
+    LaunchedEffect(showHero) {
+        if (!showHero) return@LaunchedEffect
+        snapshotFlow { scrollState.isScrollInProgress }
+            .collect { scrolling ->
+                if (!scrolling) {
+                    val v = scrollState.value
+                    val collapseTarget = heroPx.roundToInt().coerceIn(0, scrollState.maxValue)
+                    when {
+                        v <= 0 -> heroExpanded = true
+                        collapseTarget > 0 && v >= collapseTarget -> heroExpanded = false
+                        else -> {
+                            val target = HeroSnap.target(v, heroPx, collapseTarget, heroExpanded)
+                            if (target != null) {
+                                heroExpanded = target == 0
+                                scrollState.animateScrollTo(target)
+                            }
+                        }
+                    }
+                }
+            }
+    }
 
     Box(
         modifier = Modifier
@@ -333,17 +375,18 @@ fun LayoutModuleScreen(
             DashboardHero(
                 state = state,
                 onSwitchCar = { vid -> vm.switchCar(vid) },
+                topInset = heroTopInset,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(DashboardHeroHeight)
+                    .height(heroTotalHeight)
                     .graphicsLayer {
                         // 在绘制阶段读取滚动值，避免每帧滚动触发整页重组
                         val p = (scrollState.value / heroPx).coerceIn(0f, 1f)
-                        val scale = 1f - 0.06f * p
+                        val scale = 1f - 0.07f * p
                         scaleX = scale
                         scaleY = scale
                         transformOrigin = TransformOrigin(0.5f, 0f)
-                        alpha = 1f - 0.55f * p
+                        alpha = 1f - p
                     }
             )
         }
@@ -352,16 +395,26 @@ fun LayoutModuleScreen(
                 .fillMaxSize()
                 .verticalScroll(scrollState)
         ) {
-            if (showHero) Spacer(Modifier.height(DashboardHeroHeight - 16.dp))
+            if (showHero) Spacer(Modifier.height(heroTotalHeight))
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(
                         if (showHero) {
-                            Modifier.background(
-                                brush = Brush.verticalGradient(listOf(c.bgTop, c.bg)),
-                                shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
-                            )
+                            Modifier.drawBehind {
+                                // 内容上沿向上羽化 40dp 融入大框底部，避免图片与页面背景生硬分割
+                                val feather = 40.dp.toPx()
+                                drawRect(
+                                    brush = Brush.verticalGradient(
+                                        colors = listOf(c.bgTop.copy(alpha = 0f), c.bgTop),
+                                        startY = -feather,
+                                        endY = 0f
+                                    ),
+                                    topLeft = Offset(0f, -feather),
+                                    size = Size(size.width, feather)
+                                )
+                                drawRect(brush = Brush.verticalGradient(listOf(c.bgTop, c.bg)))
+                            }
                         } else {
                             Modifier
                         }

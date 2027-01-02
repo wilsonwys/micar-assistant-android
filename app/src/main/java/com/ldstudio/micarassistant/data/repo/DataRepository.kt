@@ -21,6 +21,7 @@ import com.ldstudio.micarassistant.domain.ChargingData
 import com.ldstudio.micarassistant.domain.DashboardData
 import com.ldstudio.micarassistant.domain.DataPageSummary
 import com.ldstudio.micarassistant.domain.DataParsers
+import com.ldstudio.micarassistant.domain.DevSimCars
 import com.ldstudio.micarassistant.domain.EfficiencyData
 import com.ldstudio.micarassistant.domain.ExtremesCalculator
 import com.ldstudio.micarassistant.domain.ImportResult
@@ -383,6 +384,60 @@ class DataRepository(
             failed = failed,
             message = "导入 $imported 条" + if (failed > 0) "，跳过 $failed 条" else ""
         )
+    }
+
+    /** 开发者调试：添加一辆本地模拟车辆（含车况、总览、月度、行程与充电记录），用于查看多车界面 */
+    suspend fun addSimVehicle(index: Int): Boolean {
+        val car = DevSimCars.byIndex(index) ?: return false
+        if (vehicleDao.byVid(car.vid) != null) return false
+        val now = System.currentTimeMillis()
+        vehicleDao.upsert(
+            VehicleEntity(
+                vid = car.vid,
+                carModel = car.model,
+                carPlate = car.plate,
+                vin = "SIMVIN${car.index}",
+                rawJson = DevSimCars.vehicleRawJson(car),
+                updatedAt = now
+            )
+        )
+        for (r in DevSimCars.records(car, now)) {
+            rawDao.upsert(
+                RawRecordEntity(
+                    source = r.source,
+                    bizKey = r.bizKey,
+                    vid = car.vid,
+                    occurredOn = r.occurredOn,
+                    rawJson = r.rawJson,
+                    firstSeen = now,
+                    updatedAt = now
+                )
+            )
+        }
+        return true
+    }
+
+    /** 开发者调试：删除模拟车辆及其全部模拟记录；若当前正在查看模拟车，先切回真实车辆继承游标 */
+    suspend fun deleteSimVehicle(index: Int): Boolean {
+        val car = DevSimCars.byIndex(index) ?: return false
+        val existed = vehicleDao.byVid(car.vid) != null || rawDao.countByVid(car.vid) > 0
+        if (!existed) return false
+        if (activeVid() == car.vid) {
+            val real = vehicleDao.all().map { it.vid }.firstOrNull { !DevSimCars.isSimVid(it) }
+            if (real != null) {
+                syncEngine.switchCar(real) ?: throw IllegalStateException("正在同步中，请稍后再试")
+            } else {
+                syncEngine.resetCursor()
+            }
+        }
+        rawDao.deleteByVid(car.vid)
+        vehicleDao.deleteByVid(car.vid)
+        val stateDao = db.syncStateDao()
+        stateDao.deleteLike("${SyncEngine.CURSOR_KEY}_car_${car.vid}")
+        if (stateDao.get(SyncEngine.SELECTED_VID_KEY) == car.vid) {
+            stateDao.delete(SyncEngine.SELECTED_VID_KEY)
+        }
+        return true
     }
 
     suspend fun clearData() {
