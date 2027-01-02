@@ -2,7 +2,7 @@
 
 本文件保留各版本详细开发记录，最新版本位于最上方；App 内「关于 → 更新日志」展示与之对应的精简摘要（每版两三句话）。
 
-## 1.13.4（待回填 commit）
+## 1.13.4（commit `2cfd143`）
 
 - 应用内通知条（`ui/AppToastHost`）：
   - 左侧图标由旧绿色矢量图标改为当前 APP 图标的车辆轮廓图（`ic_launcher_new_preview`），并从资源中删除 `ic_launcher_foreground.xml`，登录页与关于页同步替换。
